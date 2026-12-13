@@ -19,7 +19,7 @@ export default function WorkspaceAiCard({
 }) {
   const usedUp = workspaceBuildsLeft(access) === 0;
   return (
-    <div className={`lm-card p-20 ${usedUp ? '!border-[#f0c48a] bg-[#fffaf0]' : ''}`}>
+    <div className={`lm-card p-20 ${usedUp ? '!border-[var(--lm-warn-line)] !bg-[var(--lm-warn-bg)]' : ''}`}>
       <div className="flex items-start gap-12">
         <div className="w-36 h-36 rounded-10 bg-[var(--lm-chip)] flex items-center justify-center shrink-0">
           <KeyRound className="w-18 h-18" aria-hidden />

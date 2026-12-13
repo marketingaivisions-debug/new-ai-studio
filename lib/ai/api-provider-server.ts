@@ -1,0 +1,272 @@
+/**
+ * Server side of the OpenAI-compatible providers in lib/ai/api-providers.ts: their AI SDK clients, their model
+ * lists, and their errors in plain words. Server only: it reads keys from the server's variables.
+ *
+ * - Every client uses the AI SDK's Chat Completions model (never the Responses API), with the provider's own
+ *   fixed address and key. The AI Gateway (AI_GATEWAY_API_KEY) never applies to these providers.
+ * - A request never follows a redirect, so a key only ever goes to its provider's own address.
+ * - When a provider refuses the output-token limit (400 naming max_tokens or max_completion_tokens), that
+ *   request is sent once more without a limit.
+ * - Keys are never returned, logged or put in an error message.
+ */
+import { createOpenAI, type OpenAIProvider } from '@ai-sdk/openai';
+import { APICallError, RetryError } from 'ai';
+import {
+  API_PROVIDERS,
+  apiProviderSettings,
+  chatModelsFromList,
+  parseApiModelId,
+  type ApiModelOption,
+  type ApiModelRef,
+  type ApiProvider,
+  type ApiProviderSettings,
+  type ServerEnv,
+} from './api-providers';
+
+type ChatModel = ReturnType<OpenAIProvider['chat']>;
+
+/** The providers the app owner set up on this server, with how to reach each */
+export function configuredApiProviders(env: ServerEnv = process.env): { provider: ApiProvider; settings: ApiProviderSettings }[] {
+  return API_PROVIDERS.flatMap((provider) => {
+    const settings = apiProviderSettings(provider, env);
+    return settings ? [{ provider, settings }] : [];
+  });
+}
+
+/** Whether each provider is set up: true or false only, never a key or an address (for /api/ai-config) */
+export function apiProvidersStatus(env: ServerEnv = process.env): Record<string, boolean> {
+  return Object.fromEntries(API_PROVIDERS.map((p) => [p.id, apiProviderSettings(p, env) !== null]));
+}
+
+// ---------------------------------------------------------------------------
+// Errors in plain words
+// ---------------------------------------------------------------------------
+
+/** Hides keys and anything shaped like one (also partly masked ones, as "sk-abc***xyz") */
+export function redactSecrets(text: string, secret?: string): string {
+  let out = text;
+  if (secret) out = out.split(secret).join('[hidden]');
+  return out
+    .replace(/\bbearer\s+\S+/gi, 'Bearer [hidden]')
+    .replace(/\b(?:sk|pk|rk|gsk|xai|key|tok|token|api[-_]?key)[-_][A-Za-z0-9*._~+/=-]{4,}/gi, '[hidden]')
+    .replace(/[A-Za-z0-9_-]{32,}/g, '[hidden]');
+}
+
+function isTimeout(error: unknown, depth = 0): boolean {
+  if (!(error instanceof Error) || depth > 3) return false;
+  return error.name === 'TimeoutError' || error.name === 'AbortError' || isTimeout(error.cause, depth + 1);
+}
+
+/** The provider's own words, without keys, kept short */
+function providerDetail(error: unknown, secret?: string): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const text = redactSecrets(raw, secret).replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '');
+  return text.length > 160 ? `${text.slice(0, 157)}...` : text;
+}
+
+const keyRefused = (p: ApiProvider, label: string) =>
+  p.kind === 'local' ? `${label} refused the request.` : `${label} didn't accept the server's API key (${p.keyEnv}).`;
+
+const unreachable = (p: ApiProvider, label: string) =>
+  p.kind === 'cloud' ? `Couldn't reach ${label}. Try again in a moment.` : `Couldn't reach ${label}. Check that it's running and that ${p.urlEnv} is right.`;
+
+/** A provider's error as a short message people can act on. Never contains the key. */
+export function describeApiError(error: unknown, provider: ApiProvider, settings: ApiProviderSettings): string {
+  // The AI SDK tries busy (429), failing (5xx) and unreachable providers again, then reports the last error
+  if (RetryError.isInstance(error) && error.lastError !== undefined) error = error.lastError;
+  const label = settings.label;
+  if (isTimeout(error)) return `${label} took too long to answer. Try again in a moment.`;
+  const status = APICallError.isInstance(error) ? error.statusCode : undefined;
+  if (status === 401 || status === 403) return keyRefused(provider, label);
+  if (status === 404) return `${label} couldn't find this model. Choose another model.`;
+  if (status === 429) return `${label} is busy, or the server's account has reached its limit. Try again later.`;
+  if (status !== undefined && status >= 500) return `${label} had a problem on its side (error ${status}). Try again in a moment.`;
+  if (status === undefined && APICallError.isInstance(error)) return unreachable(provider, label);
+  const detail = providerDetail(error, settings.apiKey);
+  return `${label} couldn't run this request${detail ? `: ${detail}` : status ? ` (error ${status})` : ''}.`;
+}
+
+// ---------------------------------------------------------------------------
+// Chat clients
+// ---------------------------------------------------------------------------
+
+const OUTPUT_LIMIT = /max_(?:completion_)?tokens/i;
+
+/** The same request without an output-token limit, or null when it had none */
+function withoutOutputLimit(body: string): string | null {
+  try {
+    const json = JSON.parse(body);
+    if (!json || typeof json !== 'object' || (json.max_tokens == null && json.max_completion_tokens == null)) return null;
+    delete json.max_tokens;
+    delete json.max_completion_tokens;
+    return JSON.stringify(json);
+  } catch {
+    return null;
+  }
+}
+
+/** The AI SDK sends OpenAI's "developer" role for model ids that start with "o"; other providers expect "system". */
+function forProvider(provider: ApiProvider, body: string): string {
+  if (provider.id === 'openai' || !body.includes('"developer"')) return body;
+  try {
+    const json = JSON.parse(body);
+    if (!Array.isArray(json?.messages)) return body;
+    for (const m of json.messages) if (m && m.role === 'developer') m.role = 'system';
+    return JSON.stringify(json);
+  } catch {
+    return body;
+  }
+}
+
+/**
+ * fetch for one provider's requests: never follows a redirect, sends no Authorization header when the provider
+ * has no key, and when the provider refuses the output-token limit, sends that request once more without one.
+ */
+function providerFetch(provider: ApiProvider, settings: ApiProviderSettings): typeof fetch {
+  const send = (input: RequestInfo | URL, init: RequestInit | undefined, body: BodyInit | null | undefined) => {
+    const headers = new Headers(init?.headers);
+    if (!settings.apiKey) headers.delete('authorization');
+    return fetch(input, { ...init, headers, body, redirect: 'error' });
+  };
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof init?.body !== 'string') return send(input, init, init?.body);
+    const body = forProvider(provider, init.body);
+    const res = await send(input, init, body);
+    if (res.status !== 400 && res.status !== 422) return res;
+    const text = await res.text();
+    const again = OUTPUT_LIMIT.test(text) ? withoutOutputLimit(body) : null;
+    if (!again) return new Response(text, { status: res.status, statusText: res.statusText, headers: res.headers });
+    console.warn(`[ai-providers] ${provider.id} refused the output-token limit; sending the request once more without one`);
+    return send(input, init, again);
+  }) as typeof fetch;
+}
+
+/** A provider's client. Calling it, or languageModel(), makes a Chat Completions model, never a Responses API one. */
+function chatClient(provider: ApiProvider, settings: ApiProviderSettings): OpenAIProvider {
+  const openai = createOpenAI({
+    name: provider.id,
+    baseURL: settings.baseURL,
+    // Always a string: left out, the AI SDK would use OPENAI_API_KEY instead. A provider with no key gets no
+    // Authorization header at all (providerFetch removes it).
+    apiKey: settings.apiKey ?? 'none',
+    fetch: providerFetch(provider, settings),
+  });
+  const chat = (modelId: string) => openai.chat(modelId);
+  return Object.assign(chat, openai, { languageModel: chat });
+}
+
+export type ApiChatModel =
+  | {
+      ok: true;
+      ref: ApiModelRef;
+      /** The provider's name people see */
+      label: string;
+      /** Chat Completions client for this provider */
+      client: OpenAIProvider;
+      /** The model to pass to streamText, generateText or generateObject */
+      model: ChatModel;
+      /** An error from this provider in plain words, without the key */
+      explain: (error: unknown) => string;
+    }
+  | { ok: false; status: number; reason: string; error: string };
+
+export type ApiChatModelReady = Extract<ApiChatModel, { ok: true }>;
+
+/**
+ * The AI SDK model for an "api:<provider>/<model>" id, or why it can't be used: the id isn't valid, or the app
+ * owner hasn't set that provider up. Call it after checkAiAccess, before anything is sent.
+ */
+export function apiChatModel(id: string, env: ServerEnv = process.env): ApiChatModel {
+  const ref = parseApiModelId(id, env);
+  if (!ref) {
+    const known = parseApiModelId(id);
+    return known
+      ? {
+          ok: false,
+          status: 400,
+          reason: 'provider_not_set_up',
+          error: `${known.provider.label} isn't set up on this server. Choose another model from the model menu.`,
+        }
+      : { ok: false, status: 400, reason: 'unknown_model', error: "AI Studio can't use this model. Choose one from the model menu, then try again." };
+  }
+  const { settings, ...plainRef } = ref;
+  const client = chatClient(ref.provider, settings);
+  return {
+    ok: true,
+    ref: plainRef,
+    label: settings.label,
+    client,
+    model: client.chat(ref.model),
+    explain: (error) => describeApiError(error, ref.provider, settings),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Model lists
+// ---------------------------------------------------------------------------
+
+const LIST_TIMEOUT_MS = 8_000;
+const LIST_FRESH_MS = 10 * 60_000;
+/** A list that failed is asked for again sooner */
+const FAILED_LIST_FRESH_MS = 60_000;
+const MAX_LIST_CHARS = 8 * 1024 * 1024;
+
+export interface ProviderModelList {
+  models: ApiModelOption[];
+  /** Why the list couldn't be loaded, in plain words */
+  error?: string;
+}
+
+async function fetchModelList(provider: ApiProvider, settings: ApiProviderSettings): Promise<ProviderModelList> {
+  const label = settings.label;
+  const unreadable = { models: [], error: `${label} sent a model list AI Studio can't read.` };
+  let res: Response;
+  try {
+    res = await fetch(`${settings.baseURL}/models`, {
+      headers: { Accept: 'application/json', ...(settings.apiKey ? { Authorization: `Bearer ${settings.apiKey}` } : {}) },
+      redirect: 'error',
+      signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const slow = isTimeout(error);
+    console.warn(`[ai-providers] ${provider.id}: model list ${slow ? 'timed out' : 'unreachable'}`);
+    return { models: [], error: slow ? `${label} took too long to answer.` : unreachable(provider, label) };
+  }
+  if (!res.ok) {
+    console.warn(`[ai-providers] ${provider.id}: model list answered ${res.status}`);
+    await res.body?.cancel().catch(() => {});
+    return { models: [], error: res.status === 401 || res.status === 403 ? keyRefused(provider, label) : `${label} answered with an error (${res.status}).` };
+  }
+  let payload: unknown;
+  try {
+    const text = await res.text();
+    if (text.length > MAX_LIST_CHARS) return unreadable;
+    payload = JSON.parse(text);
+  } catch (error) {
+    return isTimeout(error) ? { models: [], error: `${label} took too long to answer.` } : unreadable;
+  }
+  const models = chatModelsFromList(provider, payload);
+  return models ? { models } : unreadable;
+}
+
+const lists = new Map<string, { at: number; failed: boolean; list: Promise<ProviderModelList> }>();
+
+/**
+ * A provider's chat models (GET {base}/models with the server's key), kept in this server's memory for about
+ * 10 minutes per provider. Requests that arrive while one is on its way share it.
+ */
+export function providerModels(provider: ApiProvider, settings: ApiProviderSettings): Promise<ProviderModelList> {
+  const key = `${provider.id} ${settings.baseURL}`;
+  const hit = lists.get(key);
+  if (hit && Date.now() - hit.at < (hit.failed ? FAILED_LIST_FRESH_MS : LIST_FRESH_MS)) return hit.list;
+  const entry = {
+    at: Date.now(),
+    failed: false,
+    list: fetchModelList(provider, settings).catch((): ProviderModelList => ({ models: [], error: `${settings.label} sent a model list AI Studio can't read.` })),
+  };
+  void entry.list.then((result) => {
+    entry.failed = !!result.error;
+  });
+  lists.set(key, entry);
+  return entry.list;
+}

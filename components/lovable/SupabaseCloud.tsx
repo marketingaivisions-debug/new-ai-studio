@@ -62,7 +62,7 @@ async function fetchStatus(c: SupabaseConnection): Promise<Status> {
 
 function Pill({ tone, children }: { tone: 'ok' | 'off' | 'warn'; children: React.ReactNode }) {
   const cls =
-    tone === 'ok' ? 'bg-[#e8f6ee] text-[var(--lm-ok)]' : tone === 'warn' ? 'bg-[#fdf3dc] text-[var(--lm-warn)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink-3)]';
+    tone === 'ok' ? 'bg-[var(--lm-ok-bg)] text-[var(--lm-ok)]' : tone === 'warn' ? 'bg-[var(--lm-warn-bg)] text-[var(--lm-warn)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink-3)]';
   return <span className={`inline-flex items-center h-24 px-10 rounded-full text-[12px] font-medium shrink-0 ${cls}`}>{children}</span>;
 }
 
@@ -143,7 +143,7 @@ function ConnectForm({ initial, onConnected, onCancel }: { initial?: SupabaseCon
           </a>
         </span>
       </label>
-      {error && <div className="text-[13px] text-red-600">{error}</div>}
+      {error && <div className="text-[13px] text-[var(--lm-danger-ink)]">{error}</div>}
       <div className="flex items-center gap-8">
         <button className="lm-btn lm-btn-dark !h-36 !px-16" disabled={busy || !url.trim() || !anonKey.trim()}>
           {busy ? <Loader2 className="w-14 h-14 animate-spin" /> : 'Test and connect'}
@@ -251,7 +251,7 @@ export default function SupabaseCloud({ sandboxUrl }: { sandboxUrl?: string }) {
             )
           }
         />
-        {status && !status.connected && <div className="mt-12 text-[13px] text-red-600">{status.error}</div>}
+        {status && !status.connected && <div className="mt-12 text-[13px] text-[var(--lm-danger-ink)]">{status.error}</div>}
         {status?.managementError && <div className="mt-12 text-[13px] text-[var(--lm-warn)]">Access token problem: {status.managementError}</div>}
         <div className="mt-14 flex flex-wrap gap-8">
           <a className="lm-btn lm-btn-outline" href={dash} target="_blank" rel="noopener noreferrer">
@@ -308,7 +308,7 @@ export default function SupabaseCloud({ sandboxUrl }: { sandboxUrl?: string }) {
                       <Shield className="w-12 h-12" /> RLS on
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-4 text-[12px] text-red-600" title="Anyone with the anon key can read and change this table">
+                    <span className="inline-flex items-center gap-4 text-[12px] text-[var(--lm-danger-ink)]" title="Anyone with the anon key can read and change this table">
                       <ShieldAlert className="w-12 h-12" /> RLS off
                     </span>
                   )}
@@ -350,7 +350,7 @@ export default function SupabaseCloud({ sandboxUrl }: { sandboxUrl?: string }) {
             {sqlResult && (
               <div className="mt-10">
                 {!sqlResult.ok ? (
-                  <div className="text-[12px] text-red-600 font-mono whitespace-pre-wrap">{sqlResult.error}</div>
+                  <div className="text-[12px] text-[var(--lm-danger-ink)] font-mono whitespace-pre-wrap">{sqlResult.error}</div>
                 ) : sqlResult.rows && sqlResult.rows.length > 0 ? (
                   <div className="overflow-auto max-h-[260px] border border-[var(--lm-line)] rounded-10 lm-scroll">
                     <table className="text-[12px] font-mono w-full">

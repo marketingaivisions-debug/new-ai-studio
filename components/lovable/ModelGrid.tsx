@@ -50,7 +50,7 @@ export default function ModelGrid({
               aria-pressed={active}
               onClick={() => onChange(id)}
               className={`text-left rounded-12 border px-12 py-10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                active ? 'border-[var(--lm-ink)] bg-white' : 'border-[var(--lm-line)] hover:border-[var(--lm-line-2)] bg-[var(--lm-bg)]'
+                active ? 'border-[var(--lm-ink)] bg-[var(--lm-tab-on)]' : 'border-[var(--lm-line)] hover:border-[var(--lm-line-2)] bg-[var(--lm-bg)]'
               }`}
             >
               <span className="flex items-center justify-between gap-6">

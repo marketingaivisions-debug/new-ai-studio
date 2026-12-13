@@ -39,7 +39,7 @@ function Row({ icon, title, sub, right }: { icon: React.ReactNode; title: string
 function Pill({ tone, children }: { tone: 'ok' | 'off' | 'soon'; children: React.ReactNode }) {
   const cls =
     tone === 'ok'
-      ? 'bg-[#e8f6ee] text-[var(--lm-ok)]'
+      ? 'bg-[var(--lm-ok-bg)] text-[var(--lm-ok)]'
       : tone === 'soon'
         ? 'lm-badge'
         : 'bg-[var(--lm-chip)] text-[var(--lm-ink-3)]';
@@ -72,7 +72,7 @@ export default function CloudPanel(props: Props) {
 
         {/* Technical details most people never need: collapsed by default */}
         <details className="group">
-          <summary className="list-none cursor-pointer select-none flex items-center justify-between gap-12 h-44 px-16 rounded-12 border border-[var(--lm-line)] bg-white hover:bg-[var(--lm-chip)] [&::-webkit-details-marker]:hidden">
+          <summary className="list-none cursor-pointer select-none flex items-center justify-between gap-12 h-44 px-16 rounded-12 border border-[var(--lm-line)] bg-[var(--lm-surface)] hover:bg-[var(--lm-chip)] [&::-webkit-details-marker]:hidden">
             <span className="text-[14px] font-medium">Advanced</span>
             <span className="text-[12px] text-[var(--lm-ink-3)]">Preview server, services and your own Supabase</span>
           </summary>

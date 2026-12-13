@@ -2,6 +2,9 @@ import { Sandbox } from '@vercel/sandbox';
 import { SandboxProvider, SandboxInfo, CommandResult } from '../types';
 // SandboxProviderConfig available through parent class
 
+/** Vercel ends a sandbox after this long (set when it is created) */
+const SANDBOX_TIMEOUT_MS = 300000; // 5 minutes
+
 export class VercelProvider extends SandboxProvider {
   private existingFiles: Set<string> = new Set();
 
@@ -24,7 +27,7 @@ export class VercelProvider extends SandboxProvider {
       // Create Vercel sandbox
       
       const sandboxConfig: any = {
-        timeout: 300000, // 5 minutes in ms
+        timeout: SANDBOX_TIMEOUT_MS,
         runtime: 'node22', // Use node22 runtime for Vercel sandboxes
         ports: [5173] // Vite port
       };
@@ -572,6 +575,10 @@ body {
     
     // Wait for Vite to be ready
     await new Promise(resolve => setTimeout(resolve, 7000));
+  }
+
+  maxLifetimeMs(): number | null {
+    return SANDBOX_TIMEOUT_MS;
   }
 
   getSandboxUrl(): string | null {

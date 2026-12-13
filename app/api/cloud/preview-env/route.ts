@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
 export const dynamic = 'force-dynamic';
-
-declare global {
-  var activeSandboxProvider: any;
-}
 
 const VITE_KEY = /^VITE_[A-Z0-9_]{1,60}$/;
 
@@ -14,7 +11,10 @@ const VITE_KEY = /^VITE_[A-Z0-9_]{1,60}$/;
  * live preview can use them. Secret values never come here: they only exist on the host.
  */
 export async function POST(request: NextRequest) {
-  const provider = sandboxManager.getActiveProvider() || global.activeSandboxProvider;
+  // Only the signed-in person's own sandbox
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+  const provider = await sandboxManager.getReadyProvider(who.owner);
   if (!provider) return NextResponse.json({ ok: false, error: 'No active sandbox' }, { status: 400 });
   const body = await request.json().catch(() => ({}));
   const values: Record<string, string> = {};

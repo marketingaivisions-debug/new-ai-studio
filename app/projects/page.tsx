@@ -8,8 +8,9 @@ import ProjectsGallery from '@/components/lovable/ProjectsGallery';
 
 export default function ProjectsPage() {
   return (
-    <div className="lm-app min-h-screen">
-      <header className="h-60 border-b border-[var(--lm-line)] bg-white/90 backdrop-blur sticky top-0 z-30">
+    <div className="lm-app min-h-screen relative overflow-x-clip">
+      <div className="lm-sky lm-sky-soft" aria-hidden />
+      <header className="h-60 border-b border-[var(--lm-line)] bg-[var(--lm-glass)] backdrop-blur sticky top-0 z-30">
         <div className="max-w-[1200px] mx-auto h-full px-16 sm:px-20 flex items-center justify-between">
           <Logo />
           <div className="flex items-center gap-6">
@@ -26,7 +27,7 @@ export default function ProjectsPage() {
         </div>
       </header>
 
-      <main className="max-w-[1200px] mx-auto px-16 sm:px-20 py-32">
+      <main className="relative z-10 max-w-[1200px] mx-auto px-16 sm:px-20 py-32">
         <ProjectsGallery browseAll={false} title="All projects" />
       </main>
     </div>

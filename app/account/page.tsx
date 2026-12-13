@@ -89,8 +89,9 @@ export default function AccountPage() {
   const mismatch = pwTouched && confirm !== password ? "The passwords don't match." : undefined;
 
   return (
-    <div className="lm-app min-h-screen">
-      <header className="h-60 border-b border-[var(--lm-line)] bg-white/90 backdrop-blur sticky top-0 z-30">
+    <div className="lm-app min-h-screen relative overflow-x-clip">
+      <div className="lm-sky lm-sky-soft" aria-hidden />
+      <header className="h-60 border-b border-[var(--lm-line)] bg-[var(--lm-glass)] backdrop-blur sticky top-0 z-30">
         <div className="max-w-[1200px] mx-auto h-full px-16 sm:px-20 flex items-center justify-between">
           <Logo />
           <div className="flex items-center gap-6">
@@ -103,7 +104,7 @@ export default function AccountPage() {
         </div>
       </header>
 
-      <main className="max-w-[760px] mx-auto px-16 sm:px-20 py-32">
+      <main className="relative z-10 max-w-[760px] mx-auto px-16 sm:px-20 py-32">
         <h1 className="text-[24px] leading-[30px] font-semibold tracking-[-0.02em]">Account & security</h1>
         <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">Your profile, the device you&apos;re signed in on, and your sign-in history.</p>
 

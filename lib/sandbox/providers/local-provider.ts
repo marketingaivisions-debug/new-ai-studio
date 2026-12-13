@@ -50,6 +50,14 @@ const PACKAGE_SPEC = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(@[\w.^~<>=*|-]+)?$/i
 
 let baseInstall: Promise<void> | null = null;
 
+// Several people can have a local sandbox at once: each keeps its own preview port, and its folder is
+// never removed by the clean-up of old folders while it is in use. On globalThis so every route bundle
+// in this server process shares them.
+const localShared = globalThis as typeof globalThis & {
+  __aiStudioLocalSandboxes?: { reservedPorts: Set<number>; liveDirs: Set<string> };
+};
+const { reservedPorts, liveDirs } = (localShared.__aiStudioLocalSandboxes ??= { reservedPorts: new Set(), liveDirs: new Set() });
+
 // Stop every local preview server when Lumen itself exits, so none are left running
 const liveViteProcesses = new Set<ChildProcess>();
 let exitHookInstalled = false;
@@ -144,13 +152,21 @@ async function ensureBaseInstall() {
   return baseInstall;
 }
 
+/** A free port, reserved for the caller until it releases it (another sandbox starting meanwhile skips it). */
 function freePort(start: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const tryPort = (port: number) => {
       if (port > start + 200) return reject(new Error('No free port for the local preview'));
+      if (reservedPorts.has(port)) return tryPort(port + 1);
       const srv = net.createServer();
       srv.once('error', () => tryPort(port + 1));
-      srv.once('listening', () => srv.close(() => resolve(port)));
+      srv.once('listening', () =>
+        srv.close(() => {
+          if (reservedPorts.has(port)) return tryPort(port + 1);
+          reservedPorts.add(port);
+          resolve(port);
+        })
+      );
       srv.listen(port, '127.0.0.1');
     };
     tryPort(start);
@@ -177,17 +193,20 @@ export class LocalProvider extends SandboxProvider {
 
   async createSandbox(): Promise<SandboxInfo> {
     await this.terminate();
-    const sandboxId = `local-${Date.now().toString(36)}`;
-    // Remove sandbox folders older than a day (left behind if Lumen was stopped abruptly)
+    // Unique even when two people start a sandbox in the same millisecond
+    const sandboxId = `local-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    // Remove sandbox folders older than a day (left behind if Lumen was stopped abruptly), never one in use
     try {
       for (const entry of await fs.readdir(ROOT, { withFileTypes: true })) {
         if (!entry.isDirectory() || !entry.name.startsWith('local-')) continue;
         const full = path.join(ROOT, entry.name);
+        if (liveDirs.has(full)) continue;
         const { mtimeMs } = await fs.stat(full);
         if (Date.now() - mtimeMs > 24 * 3600_000) await fs.rm(full, { recursive: true, force: true }).catch(() => {});
       }
     } catch {}
     this.dir = path.join(ROOT, sandboxId);
+    liveDirs.add(this.dir);
     await fs.mkdir(path.join(this.dir, 'src'), { recursive: true });
     this.port = await freePort(appConfig.e2b.vitePort);
     this.sandboxInfo = { sandboxId, url: `http://localhost:${this.port}`, provider: 'local', createdAt: new Date() };
@@ -436,6 +455,9 @@ body {
     this.dir = '';
     this.sandbox = null;
     this.sandboxInfo = null;
+    if (this.port) reservedPorts.delete(this.port);
+    this.port = 0;
+    if (dir) liveDirs.delete(dir);
     if (dir && dir.startsWith(ROOT + path.sep)) {
       // Give Windows a moment to release file handles held by Vite
       setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 1500);

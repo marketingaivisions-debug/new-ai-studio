@@ -144,7 +144,7 @@ export default function ConnectorsPanel({ sandboxId, defaultName, onAskClaude, b
                   <div className="flex items-center justify-between gap-8">
                     <span className="text-[14px] font-semibold truncate">{c.name}</span>
                     {row ? (
-                      <span className="inline-flex items-center h-22 px-8 rounded-full text-[11px] font-medium bg-[#e8f6ee] text-[var(--lm-ok)] shrink-0">Connected</span>
+                      <span className="inline-flex items-center h-22 px-8 rounded-full text-[11px] font-medium bg-[var(--lm-ok-bg)] text-[var(--lm-ok)] shrink-0">Connected</span>
                     ) : (
                       <span className="text-[11px] text-[var(--lm-ink-3)] shrink-0">{c.category}</span>
                     )}
@@ -267,7 +267,7 @@ function ConnectorDialog({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-16">
-      <div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-[var(--lm-scrim)] backdrop-blur-[2px]" onClick={onClose} aria-hidden />
       <form
         ref={dialogRef}
         role="dialog"
@@ -348,7 +348,7 @@ function ConnectorDialog({
                     <span
                       title={kindHelp}
                       className={`ml-auto inline-flex items-center h-20 px-6 rounded-6 text-[11px] font-medium ${
-                        f.kind === 'secret' ? 'bg-[#fdecea] text-[#a93226]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink-2)]'
+                        f.kind === 'secret' ? 'bg-[var(--lm-danger-bg)] text-[var(--lm-danger-ink)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink-2)]'
                       }`}
                     >
                       {kind}
@@ -373,7 +373,7 @@ function ConnectorDialog({
 
         <div className="flex items-center justify-between gap-8 mt-20">
           {row ? (
-            <button type="button" className="lm-btn lm-btn-ghost text-[#a93226]" onClick={remove} disabled={removing || saving}>
+            <button type="button" className="lm-btn lm-btn-ghost text-[var(--lm-danger-ink)]" onClick={remove} disabled={removing || saving}>
               {removing ? <Loader2 className="w-14 h-14 animate-spin" /> : <Trash2 className="w-14 h-14" />} Disconnect
             </button>
           ) : (

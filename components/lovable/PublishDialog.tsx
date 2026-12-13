@@ -69,9 +69,9 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
 
 export function SiteStatus({ site }: { site: Pick<Site, 'status'> }) {
   const map = {
-    live: ['bg-[#e8f6ee] text-[var(--lm-ok)]', 'Live'],
-    building: ['bg-[#fff6e0] text-[var(--lm-warn)]', 'Publishing…'],
-    error: ['bg-[#fdecea] text-[#c0392b]', 'Last publish failed'],
+    live: ['bg-[var(--lm-ok-bg)] text-[var(--lm-ok)]', 'Live'],
+    building: ['bg-[var(--lm-warn-bg)] text-[var(--lm-warn)]', 'Publishing…'],
+    error: ['bg-[var(--lm-danger-bg)] text-[var(--lm-danger-ink)]', 'Last publish failed'],
     new: ['bg-[var(--lm-chip)] text-[var(--lm-ink-3)]', 'Not published'],
   } as const;
   const [cls, label] = map[site.status] ?? map.new;
@@ -216,7 +216,7 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, i
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-16">
-      <div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" onClick={busy ? undefined : onClose} aria-hidden />
+      <div className="absolute inset-0 bg-[var(--lm-scrim)] backdrop-blur-[2px]" onClick={busy ? undefined : onClose} aria-hidden />
       <div
         ref={dialogRef}
         role="dialog"
@@ -323,8 +323,8 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, i
               )}
 
               {phase === 'error' && error && (
-                <div className="rounded-14 border border-[#f5c6c0] bg-[#fdf3f1] p-14">
-                  <div className="flex items-center gap-8 text-[13px] font-semibold text-[#a93226]">
+                <div className="rounded-14 border border-[var(--lm-danger-line)] bg-[var(--lm-danger-bg)] p-14">
+                  <div className="flex items-center gap-8 text-[13px] font-semibold text-[var(--lm-danger-ink)]">
                     <AlertTriangle className="w-16 h-16" /> Publishing didn&apos;t finish
                   </div>
                   <pre className="mt-8 text-[12px] whitespace-pre-wrap break-words font-mono text-[var(--lm-ink-2)] max-h-[180px] overflow-y-auto lm-scroll">{error}</pre>
@@ -465,7 +465,7 @@ function DomainCard({ site, d, onChange }: { site: Site; d: SiteDomain; onChange
           </a>
           <span
             className={`inline-flex items-center h-22 px-8 rounded-full text-[11px] font-medium shrink-0 ${
-              active ? 'bg-[#e8f6ee] text-[var(--lm-ok)]' : 'bg-[#fff6e0] text-[var(--lm-warn)]'
+              active ? 'bg-[var(--lm-ok-bg)] text-[var(--lm-ok)]' : 'bg-[var(--lm-warn-bg)] text-[var(--lm-warn)]'
             }`}
           >
             {active ? 'Active' : !d.verified ? 'Waiting for verification' : 'Waiting for DNS'}
@@ -552,9 +552,9 @@ export function SeoSection({ site, onSaved }: { site: Site | null; onSaved: () =
     <div className="flex flex-col gap-12">
       <div className="rounded-14 border border-[var(--lm-line)] p-14">
         <div className="text-[11px] text-[var(--lm-ink-3)] font-medium mb-6">Search preview</div>
-        <div className="text-[12px] text-[#4d5156] truncate">{hostOf(url) || 'your-site.vercel.app'}</div>
-        <div className="text-[17px] text-[#1a0dab] leading-tight truncate">{seo.title || site.name}</div>
-        <div className="text-[13px] text-[#4d5156] line-clamp-2">{seo.description || 'Add a description to tell people what your site is about.'}</div>
+        <div className="text-[12px] lm-serp-url truncate">{hostOf(url) || 'your-site.vercel.app'}</div>
+        <div className="text-[17px] lm-serp-title leading-tight truncate">{seo.title || site.name}</div>
+        <div className="text-[13px] lm-serp-url line-clamp-2">{seo.description || 'Add a description to tell people what your site is about.'}</div>
       </div>
 
       <label className="block">

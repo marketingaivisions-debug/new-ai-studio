@@ -37,7 +37,7 @@ export default function SettingsDialog({ open, onClose }: { open: boolean; onClo
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-16">
-      <div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-[var(--lm-scrim)] backdrop-blur-[2px]" onClick={onClose} aria-hidden />
       <div
         ref={ref}
         role="dialog"

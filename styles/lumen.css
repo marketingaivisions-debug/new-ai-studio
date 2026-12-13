@@ -28,6 +28,22 @@
   --lm-on-ink: #ffffff;
   --lm-danger-ink: #c2410c;
   --lm-tab-on: #ffffff;
+  /* Surfaces: menus and dialogs, frosted bars over the page, and the dimmed page behind a dialog */
+  --lm-raised: #ffffff;
+  --lm-glass: rgba(255, 255, 255, 0.9);
+  --lm-glass-soft: rgba(255, 255, 255, 0.6);
+  --lm-scrim: rgba(20, 20, 20, 0.35);
+  --lm-veil: rgba(255, 255, 255, 0.95);
+  /* Notes and badges: a tint, its outline and its text, for success, warnings and errors.
+     Red text uses --lm-danger-ink; --lm-danger stays the fill of red buttons. */
+  --lm-ok-bg: #e8f6ee;
+  --lm-ok-line: #bfe3cd;
+  --lm-ok-ink: #1d6b3c;
+  --lm-warn-bg: #fdf1d8;
+  --lm-warn-line: #f0c48a;
+  --lm-warn-ink: #8a5d00;
+  --lm-danger-bg: #fdecea;
+  --lm-danger-line: #f0b8ab;
   /* One radius scale and one shadow, used everywhere */
   --lm-r-sm: 8px;
   --lm-r-md: 12px;
@@ -68,23 +84,6 @@
   background: var(--lm-chip);
   color: var(--lm-ink-2);
   box-shadow: inset 0 0 0 1px var(--lm-line-2);
-}
-
-/* Quiet backdrop behind the home hero and sign-in pages: a faint dot grid that fades out */
-.lm-aurora {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-  background-image: radial-gradient(circle at 1px 1px, rgba(11, 11, 11, 0.07) 1px, transparent 0);
-  background-size: 22px 22px;
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.6) 35%, transparent 75%);
-  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.6) 35%, transparent 75%);
-}
-.lm-aurora > span,
-.lm-aurora-fade {
-  display: none;
 }
 
 .lm-card {
@@ -372,7 +371,7 @@
 
 /* Dropdown menus (account, project) */
 .lm-menu {
-  background: #fff;
+  background: var(--lm-raised);
   border: 1px solid var(--lm-line);
   border-radius: var(--lm-r-md);
   box-shadow: var(--lm-shadow-pop);
@@ -487,9 +486,10 @@
   .lm-mark, .lm-wordmark-name { transition: none; }
 }
 
-/* ───────── Night: the dark look (home page) ─────────
-   Put .lm-night on a page's .lm-app wrapper. It swaps the colour variables, so cards, buttons,
-   menus and inputs inside follow; the rules after it cover the few places that name a colour. */
+/* ───────── Night: the dark look of the whole app ─────────
+   The root layout puts .lm-night on <body>, so every page, menu and dialog has it. It swaps the colour
+   variables, so cards, buttons, menus and inputs follow; the rules after it cover the few places that
+   name a colour. */
 .lm-night {
   --lm-bg: #07080c;
   --lm-surface: #13151b;
@@ -510,6 +510,19 @@
   --lm-ok: #4ade80;
   --lm-warn: #fbbf24;
   --lm-danger-ink: #ff9d87;
+  --lm-raised: #1a1d25;
+  --lm-glass: rgba(12, 13, 18, 0.78);
+  --lm-glass-soft: rgba(255, 255, 255, 0.025);
+  --lm-scrim: rgba(2, 3, 6, 0.66);
+  --lm-veil: rgba(7, 8, 12, 0.9);
+  --lm-ok-bg: rgba(74, 222, 128, 0.1);
+  --lm-ok-line: rgba(74, 222, 128, 0.3);
+  --lm-ok-ink: #4ade80;
+  --lm-warn-bg: rgba(251, 191, 36, 0.1);
+  --lm-warn-line: rgba(251, 191, 36, 0.32);
+  --lm-warn-ink: #fcd34d;
+  --lm-danger-bg: rgba(248, 113, 113, 0.1);
+  --lm-danger-line: rgba(248, 113, 113, 0.42);
   --lm-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
   --lm-shadow-pop: 0 20px 50px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
   color-scheme: dark;
@@ -519,19 +532,19 @@ html:has(.lm-night) {
   color-scheme: dark;
   background-color: #07080c;
 }
+/* Also paints the window where :has() is missing, and gives text outside the app's pages (such as the
+   built-in "page not found") a readable colour */
+body.lm-night,
 html:has(.lm-night) body {
   background-color: #07080c;
-}
-/* Dialogs opened from a night page keep the light look */
-.lm-day {
-  color-scheme: light;
+  color: #f5f6f8;
 }
 
 /* Menus float a step above the page */
 .lm-night .lm-card[role="menu"],
 .lm-night .lm-card[role="dialog"],
 .lm-night .lm-menu {
-  background: #1a1d25;
+  background: var(--lm-raised);
   border-color: var(--lm-line-2);
   box-shadow: var(--lm-shadow-pop);
 }
@@ -645,6 +658,35 @@ html:has(.lm-night) body {
 @keyframes lm-sky-drift {
   from { transform: translate3d(-2.5%, -1%, 0) scale(1); }
   to { transform: translate3d(2.5%, 3%, 0) scale(1.07); }
+}
+/* Every other page: the same sky, shorter and a little quieter, behind its header and the top of its
+   content. The glow sits lower, so it shows below the frosted header bar instead of behind it.
+   The page's wrapper is position: relative, and its content sits above the sky (z-index 10). */
+.lm-sky-soft {
+  height: 560px;
+}
+.lm-sky-soft::before {
+  inset: -4% -12% 8% -12%;
+  opacity: 0.8;
+}
+
+/* The search-result preview in the publish dialog, in Google's own colours */
+.lm-serp-url { color: #4d5156; }
+.lm-serp-title { color: #1a0dab; }
+.lm-night .lm-serp-url { color: #bdc1c6; }
+.lm-night .lm-serp-title { color: #8ab4f8; }
+
+/* A frosted card over the sky (sign-in and sign-up) */
+.lm-glass-card {
+  background: var(--lm-glass);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.lm-night .lm-glass-card {
+  background: rgba(19, 21, 27, 0.84);
+  border-color: rgba(255, 255, 255, 0.12);
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 28px 70px -28px rgba(0, 0, 0, 0.85);
 }
 
 /* Announcement pill above the headline */

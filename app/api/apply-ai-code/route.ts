@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseMorphEdits, applyMorphEditToFile } from '@/lib/morph-fast-apply';
-import type { SandboxState } from '@/types/sandbox';
-import type { ConversationState } from '@/types/conversation';
 import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
-
-declare global {
-  var conversationState: ConversationState | null;
-}
+import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
 interface ParsedResponse {
   explanation: string;
@@ -128,14 +124,12 @@ function parseAIResponse(response: string): ParsedResponse {
   return sections;
 }
 
-declare global {
-  var activeSandbox: any;
-  var activeSandboxProvider: any;
-  var existingFiles: Set<string>;
-  var sandboxState: SandboxState;
-}
-
+// Older entry point (the app uses /api/apply-ai-code-stream). Writes only into the signed-in person's own sandbox.
 export async function POST(request: NextRequest) {
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+  const me = sandboxManager.person(who.owner);
+
   try {
     const { response, isEdit = false, packages = [] } = await request.json();
     
@@ -154,13 +148,11 @@ export async function POST(request: NextRequest) {
       console.log('[apply-ai-code] Morph edits found:', morphEdits.length);
     }
     
-    // Initialize existingFiles if not already
-    if (!global.existingFiles) {
-      global.existingFiles = new Set<string>();
-    }
-    
-    // Get the active sandbox or provider
-    const sandbox = global.activeSandbox || global.activeSandboxProvider;
+    // The caller's own sandbox, and the state that belongs to it
+    // (any: the code below also handles the older raw sandbox objects)
+    const sandbox: any = sandboxManager.getProvider(who.owner);
+    const trackedFiles = me.existingFiles;
+    const fileCache = me.sandboxState?.fileCache ?? null;
     
     // If no active sandbox, just return parsed results
     if (!sandbox) {
@@ -207,7 +199,7 @@ export async function POST(request: NextRequest) {
     console.log('[apply-ai-code] Applying code to sandbox...');
     console.log('[apply-ai-code] Is edit mode:', isEdit);
     console.log('[apply-ai-code] Files to write:', parsed.files.map(f => f.path));
-    console.log('[apply-ai-code] Existing files:', Array.from(global.existingFiles));
+    console.log('[apply-ai-code] Existing files:', Array.from(trackedFiles));
     if (morphEnabled) {
       console.log('[apply-ai-code] Morph Fast Apply enabled');
       if (morphEdits.length > 0) {
@@ -344,17 +336,18 @@ export async function POST(request: NextRequest) {
     const morphUpdatedPaths = new Set<string>();
 
     if (morphEnabled && morphEdits.length > 0) {
-      if (!global.activeSandbox) {
+      if (!sandbox) {
         console.warn('[apply-ai-code] Morph edits found but no active sandbox; skipping Morph application');
       } else {
         console.log(`[apply-ai-code] Applying ${morphEdits.length} fast edits via Morph...`);
         for (const edit of morphEdits) {
           try {
             const result = await applyMorphEditToFile({
-              sandbox: global.activeSandbox,
+              sandbox,
               targetPath: edit.targetFile,
               instructions: edit.instructions,
-              updateSnippet: edit.update
+              updateSnippet: edit.update,
+              state: { fileCache, existingFiles: trackedFiles }
             });
 
             if (result.success && result.normalizedPath) {
@@ -424,7 +417,7 @@ export async function POST(request: NextRequest) {
         }
         
         const fullPath = `/home/user/app/${normalizedPath}`;
-        const isUpdate = global.existingFiles.has(normalizedPath);
+        const isUpdate = trackedFiles.has(normalizedPath);
         
         // Remove any CSS imports from JSX/JS files (we're using Tailwind)
         let fileContent = file.content;
@@ -457,8 +450,8 @@ export async function POST(request: NextRequest) {
           console.log(`[apply-ai-code] Successfully wrote file: ${fullPath}`);
           
           // Update file cache
-          if (global.sandboxState?.fileCache) {
-            global.sandboxState.fileCache.files[normalizedPath] = {
+          if (fileCache) {
+            fileCache.files[normalizedPath] = {
               content: fileContent,
               lastModified: Date.now()
             };
@@ -475,7 +468,7 @@ export async function POST(request: NextRequest) {
           results.filesUpdated.push(normalizedPath);
         } else {
           results.filesCreated.push(normalizedPath);
-          global.existingFiles.add(normalizedPath);
+          trackedFiles.add(normalizedPath);
         }
       } catch (error) {
         results.errors.push(`Failed to create ${file.path}: ${(error as Error).message}`);
@@ -488,10 +481,10 @@ export async function POST(request: NextRequest) {
       return normalized === 'App.jsx' || normalized === 'App.tsx';
     });
     
-    const appFileExists = global.existingFiles.has('src/App.jsx') || 
-                         global.existingFiles.has('src/App.tsx') ||
-                         global.existingFiles.has('App.jsx') ||
-                         global.existingFiles.has('App.tsx');
+    const appFileExists = trackedFiles.has('src/App.jsx') || 
+                         trackedFiles.has('src/App.tsx') ||
+                         trackedFiles.has('App.jsx') ||
+                         trackedFiles.has('App.tsx');
     
     if (!isEdit && !appFileInParsed && !appFileExists && parsed.files.length > 0) {
       // Find all component files
@@ -569,8 +562,8 @@ export default App;`;
         return normalized === 'index.css' || f.path === 'src/index.css';
       });
       
-      const indexCssExists = global.existingFiles.has('src/index.css') || 
-                            global.existingFiles.has('index.css');
+      const indexCssExists = trackedFiles.has('src/index.css') || 
+                            trackedFiles.has('index.css');
       
       if (!isEdit && !indexCssInParsed && !indexCssExists) {
         try {
@@ -761,9 +754,10 @@ body {
     }
     
     // Track applied files in conversation state
-    if (global.conversationState && results.filesCreated.length > 0) {
+    const conversation = me.conversationState;
+    if (conversation && results.filesCreated.length > 0) {
       // Update the last message metadata with edited files
-      const messages = global.conversationState.context.messages;
+      const messages = conversation.context.messages;
       if (messages.length > 0) {
         const lastMessage = messages[messages.length - 1];
         if (lastMessage.role === 'user') {
@@ -775,8 +769,8 @@ body {
       }
       
       // Track applied code in project evolution
-      if (global.conversationState.context.projectEvolution) {
-        global.conversationState.context.projectEvolution.majorChanges.push({
+      if (conversation.context.projectEvolution) {
+        conversation.context.projectEvolution.majorChanges.push({
           timestamp: Date.now(),
           description: parsed.explanation || 'Code applied',
           filesAffected: results.filesCreated
@@ -784,7 +778,7 @@ body {
       }
       
       // Update last updated timestamp
-      global.conversationState.lastUpdated = Date.now();
+      conversation.lastUpdated = Date.now();
       
       console.log('[apply-ai-code] Updated conversation state with applied files:', results.filesCreated);
     }

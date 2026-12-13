@@ -7,21 +7,18 @@ import Logo from '@/components/lovable/Logo';
 import { PASSWORD_RULES } from '@/lib/auth/browser';
 import { useDialogFocus } from '@/lib/a11y/useDialogFocus';
 
-/** Centered card on Lumen's soft gradient background, used by every sign-in page. */
+/** Centered card under the home page's aurora sky, used by every sign-in page. */
 export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="lm-app min-h-screen relative flex flex-col">
-      <div className="lm-aurora">
-        <span />
-        <div className="lm-aurora-fade" />
-      </div>
+    <div className="lm-app min-h-screen relative overflow-x-clip flex flex-col">
+      <div className="lm-sky" aria-hidden />
       <header className="relative z-10">
         <div className="max-w-[1200px] mx-auto px-20 h-64 flex items-center">
           <Logo />
         </div>
       </header>
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-16 pb-56">
-        <div className="mb-18 inline-flex items-center gap-8 h-30 px-12 rounded-full bg-white/70 border border-[var(--lm-line-2)] text-[13px] text-[var(--lm-ink-2)] backdrop-blur">
+        <div className="mb-18 inline-flex items-center gap-8 h-30 px-12 rounded-full bg-[var(--lm-chip)] border border-[var(--lm-line-2)] text-[13px] text-[var(--lm-ink-2)] backdrop-blur">
           <Sparkles className="w-14 h-14" />
           {brand.tagline}
         </div>
@@ -33,7 +30,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
 
 export function AuthCard({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className={`lm-card w-full ${wide ? 'max-w-[440px]' : 'max-w-[400px]'} p-24 sm:p-32 bg-white/90 backdrop-blur lm-fade-in`}>
+    <div className={`lm-card lm-glass-card w-full ${wide ? 'max-w-[440px]' : 'max-w-[400px]'} p-24 sm:p-32 lm-fade-in`}>
       {children}
     </div>
   );
@@ -77,7 +74,7 @@ export function Field({
       </div>
       {children(id, error ? errId : undefined)}
       {error && (
-        <span id={errId} className="text-[12px] text-[#b3361d]">
+        <span id={errId} className="text-[12px] text-[var(--lm-danger-ink)]">
           {error}
         </span>
       )}
@@ -112,7 +109,7 @@ export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement> & {
     <input
       {...rest}
       aria-invalid={invalid || undefined}
-      className={`lm-input h-42 ${invalid ? '!border-[#e3a08f]' : ''} ${className}`}
+      className={`lm-input h-42 ${invalid ? '!border-[var(--lm-danger-ink)]' : ''} ${className}`}
     />
   );
 }
@@ -142,7 +139,7 @@ export function PasswordChecklist({ password }: { password: string }) {
         const ok = r.test(password);
         return (
           <li key={r.label} className={`flex items-center gap-6 text-[12px] ${ok ? 'text-[var(--lm-ok)]' : 'text-[var(--lm-ink-3)]'}`}>
-            <span className={`w-14 h-14 rounded-full flex items-center justify-center ${ok ? 'bg-[#e3f4ea]' : 'bg-[var(--lm-chip)]'}`}>
+            <span className={`w-14 h-14 rounded-full flex items-center justify-center ${ok ? 'bg-[var(--lm-ok-bg)]' : 'bg-[var(--lm-chip)]'}`}>
               {ok && <Check className="w-10 h-10" />}
             </span>
             {r.label}
@@ -170,7 +167,7 @@ export function Checkbox({
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className={`mt-2 w-16 h-16 shrink-0 accent-[#1c1c1c] ${invalid ? 'outline outline-1 outline-[#e3a08f] rounded-4' : ''}`}
+        className={`mt-2 w-16 h-16 shrink-0 accent-[var(--lm-brand)] ${invalid ? 'outline outline-1 outline-[color:var(--lm-danger-ink)] rounded-4' : ''}`}
       />
       <span>{children}</span>
     </label>
@@ -179,7 +176,7 @@ export function Checkbox({
 
 export function ErrorNote({ children }: { children: React.ReactNode }) {
   return (
-    <div role="alert" className="rounded-10 border border-[#f3c9bf] bg-[#fff4f1] px-12 py-10 text-[13px] leading-[19px] text-[#a4321b]">
+    <div role="alert" className="rounded-10 border border-[var(--lm-danger-line)] bg-[var(--lm-danger-bg)] px-12 py-10 text-[13px] leading-[19px] text-[var(--lm-danger-ink)]">
       {children}
     </div>
   );
@@ -188,8 +185,8 @@ export function ErrorNote({ children }: { children: React.ReactNode }) {
 export function InfoNote({ children, tone = 'info' }: { children: React.ReactNode; tone?: 'info' | 'warn' | 'ok' }) {
   const styles = {
     info: 'border-[var(--lm-line-2)] bg-[var(--lm-chip)] text-[var(--lm-ink-2)]',
-    warn: 'border-[#f0dca8] bg-[#fdf7e7] text-[#7a5a06]',
-    ok: 'border-[#bfe3cd] bg-[#eef9f2] text-[#1d6b3c]',
+    warn: 'border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]',
+    ok: 'border-[var(--lm-ok-line)] bg-[var(--lm-ok-bg)] text-[var(--lm-ok-ink)]',
   }[tone];
   return (
     <div role="status" className={`flex gap-8 rounded-10 border px-12 py-10 text-[13px] leading-[19px] ${styles}`}>
@@ -243,13 +240,13 @@ export function Dialog({ open, onClose, children, labelledBy }: { open: boolean;
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-16">
-      <div className="absolute inset-0 bg-[rgba(20,20,20,0.35)] backdrop-blur-[2px] lm-fade-in" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-[var(--lm-scrim)] backdrop-blur-[2px] lm-fade-in" onClick={onClose} aria-hidden />
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}
-        className="lm-card relative w-full max-w-[420px] max-h-[calc(100dvh-32px)] overflow-y-auto lm-scroll p-24 bg-white lm-pop-in"
+        className="lm-card relative w-full max-w-[420px] max-h-[calc(100dvh-32px)] overflow-y-auto lm-scroll p-24 bg-[var(--lm-raised)] lm-pop-in"
       >
         {children}
       </div>

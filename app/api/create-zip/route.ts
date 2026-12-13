@@ -1,12 +1,8 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
 export const dynamic = 'force-dynamic';
-
-declare global {
-  var activeSandbox: any;
-  var activeSandboxProvider: any;
-}
 
 // Lumen: the original route only worked with the legacy raw Vercel sandbox (`global.activeSandbox`)
 // and ran `zip`/`base64` inside it, so Export failed with "No active sandbox" for the sandbox
@@ -87,9 +83,13 @@ function buildZip(files: { name: string; data: Buffer }[]) {
   return Buffer.concat([...locals, ...centrals, end]);
 }
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+
   try {
-    const provider = sandboxManager.getActiveProvider() || global.activeSandboxProvider;
+    // Only the signed-in person's own app
+    const provider = sandboxManager.getProvider(who.owner);
     if (!provider) {
       return NextResponse.json({ success: false, error: 'No active sandbox. Build something first, then export.' }, { status: 400 });
     }

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { appConfig } from '@/config/app.config';
+import { apiProvidersStatus } from '@/lib/ai/api-provider-server';
 import { SandboxFactory } from '@/lib/sandbox/factory';
 
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,8 @@ export async function GET() {
         groq: isSet(process.env.GROQ_API_KEY),
         morph: isSet(process.env.MORPH_API_KEY),
       },
+      // OpenAI-compatible providers (lib/ai/api-providers.ts), by id: set up or not
+      apiProviders: apiProvidersStatus(),
     },
     cloud: {
       sandboxProvider,

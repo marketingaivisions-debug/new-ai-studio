@@ -1,7 +1,8 @@
 'use client';
 
-import { Bot, Cpu, PauseCircle, Sparkles } from 'lucide-react';
-import { appConfig } from '@/config/app.config';
+import { Bot, Cpu, PauseCircle, Plug, Sparkles } from 'lucide-react';
+import { modelDisplayName } from '@/config/app.config';
+import { API_PROVIDERS, apiProviderSetupVar, parseApiModelId } from '@/lib/ai/api-providers';
 import ApiKeySettings, { useStoredAnthropicKey } from './ApiKeySettings';
 import ModelGrid from './ModelGrid';
 import SubscriptionSettings from './SubscriptionSettings';
@@ -21,7 +22,7 @@ function StatusPill({ on, onText = 'Connected', offText = 'Not set' }: { on: boo
   return (
     <span
       className={`inline-flex items-center gap-6 h-24 px-10 rounded-full text-[12px] font-medium ${
-        on ? 'bg-[#e8f6ee] text-[var(--lm-ok)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink-3)]'
+        on ? 'bg-[var(--lm-ok-bg)] text-[var(--lm-ok)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink-3)]'
       }`}
     >
       <span className={`lm-dot !w-6 !h-6 ${on ? 'bg-[var(--lm-ok)]' : 'bg-[var(--lm-ink-3)]'}`} />
@@ -36,11 +37,13 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
   const { access } = useAiAccess(true);
   const userKey = useStoredAnthropicKey();
   const isClaude = model.startsWith('anthropic/');
+  // A model of one of the OpenAI-compatible providers set up on the server ("api:<provider>/<model>")
+  const apiProvider = parseApiModelId(model)?.provider;
   const workspace = workspaceAiReady(access);
 
   const pausedCard = access?.ai_paused && (
-    <div className="lm-card p-16 flex items-start gap-12 !border-[#f0c48a] bg-[#fffaf0]">
-      <PauseCircle className="w-18 h-18 text-[#a76200] shrink-0 mt-2" />
+    <div className="lm-card p-16 flex items-start gap-12 !border-[var(--lm-warn-line)] !bg-[var(--lm-warn-bg)]">
+      <PauseCircle className="w-18 h-18 text-[var(--lm-warn-ink)] shrink-0 mt-2" />
       <div className="text-[13px] text-[var(--lm-ink-2)]">{pausedMessage(access)}</div>
     </div>
   );
@@ -57,8 +60,8 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             <h2 className="text-[26px] font-semibold tracking-tight mt-4">{workspace ? 'Your AI access' : 'Your AI plan'}</h2>
             <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">
               {workspace
-                ? 'Build with the workspace AI key your admin gave you, or connect your own AI plan on this computer. Choose a model from either one.'
-                : 'AI Studio builds your apps with your own AI plan. Connect it once on this computer, then choose the model you want.'}
+                ? 'Build with the workspace AI key your admin gave you, or connect your own AI plan. Choose a model from either one.'
+                : 'AI Studio builds your apps with your own AI plan. Connect it once, then choose the model you want.'}
             </p>
           </div>
           {pausedCard}
@@ -111,19 +114,24 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
                 <Bot className="w-18 h-18" />
               </div>
               <div>
-                <div className="text-[15px] font-semibold">{appConfig.ai.modelDisplayNames[model] || model}</div>
+                <div className="text-[15px] font-semibold [overflow-wrap:anywhere]">{modelDisplayName(model)}</div>
                 <div className="text-[13px] text-[var(--lm-ink-2)]">
                   {isClaude
                     ? `Billed to: ${claudeSource}`
                     : model.startsWith('claude-code/')
-                      ? 'Uses your own AI plan on this computer'
+                      ? 'Uses your own AI plan'
                       : model.startsWith('codex/')
                         ? 'Uses your ChatGPT plan through Codex on this computer'
-                        : 'Uses the server key for its provider'}
+                        : apiProvider?.kind === 'local'
+                          ? `Runs on ${apiProvider.label}, set up by the app owner`
+                          : apiProvider?.kind === 'custom'
+                            ? "Uses the app owner's own AI server"
+                            : 'Uses the server key for its provider'}
                 </div>
               </div>
             </div>
             {isClaude && <StatusPill on={claudeReady} onText="Ready" offText={workspaceUsedUp ? 'No builds left' : 'Needs a key'} />}
+            {apiProvider && config && <StatusPill on={!!config.ai.apiProviders?.[apiProvider.id]} onText="Ready" offText="Not set up" />}
             {(model.startsWith('claude-code/') || model.startsWith('codex/')) && <StatusPill on onText="Your plan" />}
           </div>
         </div>
@@ -166,6 +174,32 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
                   <div className="text-[12px] font-mono text-[var(--lm-ink-3)]">{p.env}</div>
                 </div>
                 <StatusPill on={!!config?.ai.providers[p.key]} />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* OpenAI-compatible providers (lib/ai/api-providers.ts) */}
+        <div className="lm-card p-20">
+          <div className="flex items-center gap-12 mb-12">
+            <div className="w-36 h-36 rounded-10 bg-[var(--lm-chip)] flex items-center justify-center">
+              <Plug className="w-18 h-18" />
+            </div>
+            <div>
+              <div className="text-[15px] font-semibold">More AI providers</div>
+              <div className="text-[13px] text-[var(--lm-ink-2)]">
+                Set by the app owner on the server. Their models are in the model menu, under Other.
+              </div>
+            </div>
+          </div>
+          <div className="divide-y divide-[var(--lm-line)]">
+            {API_PROVIDERS.map((p) => (
+              <div key={p.id} className="flex items-center justify-between py-10">
+                <div>
+                  <div className="text-[14px]">{p.label}</div>
+                  <div className="text-[12px] font-mono text-[var(--lm-ink-3)]">{apiProviderSetupVar(p)}</div>
+                </div>
+                <StatusPill on={!!config?.ai.apiProviders?.[p.id]} onText="Set up" offText="Not set up" />
               </div>
             ))}
           </div>

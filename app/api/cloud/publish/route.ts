@@ -5,13 +5,10 @@ import { BASE_PACKAGE_JSON } from '@/lib/sandbox/providers/local-provider';
 import { authForRequest } from '@/lib/auth/server';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL } from '@/lib/auth/config';
 import { applySeo, findRoutes, robotsTxt, sitemapXml, SPA_VERCEL_JSON, type SiteSeo } from '@/lib/cloud/seo';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
-
-declare global {
-  var activeSandboxProvider: any;
-}
 
 const SKIP = /(^|\/)(node_modules|\.git|\.next|dist|build|\.vite|\.vercel)(\/|$)/;
 const PRIVATE = /(^|\/)\.env(\..*)?$|\.(log|pem|key)$/i;
@@ -31,7 +28,10 @@ export async function POST(request: NextRequest) {
   const token = sess.session?.access_token;
   if (!token) return NextResponse.json({ error: 'Sign in again to publish.' }, { status: 401 });
 
-  const provider = sandboxManager.getActiveProvider() || global.activeSandboxProvider;
+  // The app in the signed-in person's own sandbox (their user id as the sign-in service confirms it)
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+  const provider = sandboxManager.getProvider(who.owner);
   if (!provider) return NextResponse.json({ error: 'There is no app to publish yet. Build something first.' }, { status: 400 });
 
   const body = await request.json().catch(() => ({}));

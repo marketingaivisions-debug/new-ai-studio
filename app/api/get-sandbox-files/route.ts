@@ -1,18 +1,20 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { parseJavaScriptFile, buildComponentTree } from '@/lib/file-parser';
 import { FileManifest, FileInfo, RouteInfo } from '@/types/file-manifest';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
-declare global {
-  var activeSandboxProvider: any;
-}
+export async function GET(request: NextRequest) {
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
 
-export async function GET() {
   try {
     // Lumen: use the sandbox provider the app actually creates (local, E2B or Vercel). The original
     // only knew the legacy raw Vercel sandbox (`global.activeSandbox`) and always answered
     // "No active sandbox", so file sync and edit recovery after a restart did not work.
-    const provider = sandboxManager.getActiveProvider() || global.activeSandboxProvider;
+    // Only the signed-in person's own sandbox.
+    const me = sandboxManager.person(who.owner);
+    const provider = sandboxManager.getProvider(who.owner);
     if (!provider) {
       return NextResponse.json({
         success: false,
@@ -100,9 +102,9 @@ export async function GET() {
     // Extract routes (simplified - looks for Route components or page pattern)
     fileManifest.routes = extractRoutes(fileManifest.files);
     
-    // Update global file cache with manifest
-    if (global.sandboxState?.fileCache) {
-      global.sandboxState.fileCache.manifest = fileManifest;
+    // Update this person's file cache with the manifest (only if it still describes this sandbox)
+    if (me.provider === provider && me.sandboxState?.fileCache) {
+      me.sandboxState.fileCache.manifest = fileManifest;
     }
 
     return NextResponse.json({

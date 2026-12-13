@@ -1,4 +1,5 @@
-// Global types for sandbox file management
+// Types for sandbox file management. Each person's sandbox keeps its own state in
+// lib/sandbox/sandbox-manager.ts; there is no server-wide sandbox state.
 
 export interface SandboxFile {
   content: string;
@@ -14,18 +15,9 @@ export interface SandboxFileCache {
 
 export interface SandboxState {
   fileCache: SandboxFileCache | null;
-  sandbox: any; // E2B sandbox instance
+  sandbox: any; // the sandbox provider
   sandboxData: {
     sandboxId: string;
     url: string;
   } | null;
 }
-
-// Declare global types
-declare global {
-  var activeSandbox: any;
-  var sandboxState: SandboxState;
-  var existingFiles: Set<string>;
-}
-
-export {};

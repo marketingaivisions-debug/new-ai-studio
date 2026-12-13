@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-
-declare global {
-  var activeSandbox: any;
-  var activeSandboxProvider: any;
-  var sandboxData: any;
-}
+import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
 export async function POST(request: NextRequest) {
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+
   try {
     const { packages } = await request.json();
-    // sandboxId not used - using global sandbox
+    // sandboxId not used: packages always go into the signed-in person's own sandbox
     
     if (!packages || !Array.isArray(packages) || packages.length === 0) {
       return NextResponse.json({ 
@@ -37,8 +36,8 @@ export async function POST(request: NextRequest) {
       console.log(`[install-packages] Cleaned:`, validPackages);
     }
     
-    // Get active sandbox provider
-    const provider = global.activeSandboxProvider;
+    // The caller's own sandbox (waiting for it if it is still being prepared)
+    const provider = await sandboxManager.getReadyProvider(who.owner);
     
     if (!provider) {
       return NextResponse.json({ 

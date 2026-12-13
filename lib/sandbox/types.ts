@@ -62,4 +62,9 @@ export abstract class SandboxProvider {
     // Default implementation for restarting Vite
     throw new Error('restartViteServer not implemented for this provider');
   }
+
+  /** How long a sandbox lives before the provider itself ends it (null: until it is stopped). */
+  maxLifetimeMs(): number | null {
+    return null;
+  }
 }

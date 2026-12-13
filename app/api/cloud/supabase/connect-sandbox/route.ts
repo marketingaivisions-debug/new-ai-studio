@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { getSupabaseContext } from '@/lib/cloud/supabase';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
 export const dynamic = 'force-dynamic';
-
-declare global {
-  var activeSandboxProvider: any;
-}
 
 /**
  * Wires the active sandbox app to the user's Supabase project:
@@ -19,7 +16,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Supabase is not connected' }, { status: 400 });
   }
 
-  const provider = sandboxManager.getActiveProvider() || global.activeSandboxProvider;
+  // Only the signed-in person's own sandbox
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+  const provider = await sandboxManager.getReadyProvider(who.owner);
   if (!provider) {
     return NextResponse.json({ success: false, error: 'No active sandbox' }, { status: 400 });
   }

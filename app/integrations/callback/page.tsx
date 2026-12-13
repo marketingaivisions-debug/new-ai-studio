@@ -24,7 +24,7 @@ export default function IntegrationCallback() {
       <div className="lm-card p-24 max-w-[380px] text-center">
         {status === null ? null : status === 'success' ? (
           <>
-            <div className="mx-auto w-40 h-40 rounded-full bg-[#e8f6ee] text-[var(--lm-ok)] flex items-center justify-center">
+            <div className="mx-auto w-40 h-40 rounded-full bg-[var(--lm-ok-bg)] text-[var(--lm-ok)] flex items-center justify-center">
               <Check className="w-20 h-20" />
             </div>
             <div className="text-[17px] font-semibold mt-12">Connected</div>
@@ -32,7 +32,7 @@ export default function IntegrationCallback() {
           </>
         ) : (
           <>
-            <div className="mx-auto w-40 h-40 rounded-full bg-[#fdecec] text-[#c2410c] flex items-center justify-center">
+            <div className="mx-auto w-40 h-40 rounded-full bg-[var(--lm-danger-bg)] text-[var(--lm-danger-ink)] flex items-center justify-center">
               <X className="w-20 h-20" />
             </div>
             <div className="text-[17px] font-semibold mt-12">Not connected</div>

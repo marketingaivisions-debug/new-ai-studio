@@ -146,7 +146,7 @@ export const ASSIGNED_ACCOUNT_MESSAGE =
 
 /** Same text as AI_ACCOUNT_CONNECT_FIRST in lib/auth/server.ts (that file is server-only) */
 export const CONNECT_ACCOUNT_MESSAGE =
-  'Connect your AI plan first: open the AI tab and sign in with your own account on this computer. The first AI account you connect becomes yours, then try again.';
+  'Connect your AI plan first: open the AI tab and connect it with your own account. The first AI account you connect becomes yours, then try again.';
 
 /** What to tell a customer with no assigned AI account: with automatic linking on, connecting their plan is enough. */
 export const assignedAccountMessage = (a: AiAccessInfo | null) => (a?.auto_link_ai ? CONNECT_ACCOUNT_MESSAGE : ASSIGNED_ACCOUNT_MESSAGE);
@@ -198,6 +198,8 @@ export interface AiConfig {
     defaultModel: string;
     models: { id: string; name: string; provider: string }[];
     providers: Record<'anthropic' | 'aiGateway' | 'openai' | 'google' | 'groq' | 'morph', boolean>;
+    /** OpenAI-compatible providers (lib/ai/api-providers.ts), by id: set up on the server or not */
+    apiProviders?: Record<string, boolean>;
   };
   cloud: {
     sandboxProvider: string;
@@ -223,6 +225,61 @@ export function useAiConfig() {
   }, []);
 
   return { config, error };
+}
+
+/** One OpenAI-compatible provider the server has set up, with its chat models (from /api/ai-models) */
+export interface ApiModelGroup {
+  id: string;
+  label: string;
+  /** Model ids are "api:<provider>/<model>" */
+  models: { id: string; label: string }[];
+  /** Why its models couldn't be loaded, in plain words */
+  error?: string;
+}
+
+const API_MODELS_FRESH_MS = 5 * 60_000;
+let apiModelsRequest: { at: number; groups: Promise<ApiModelGroup[] | null> } | null = null;
+
+/** The models of the providers the server has set up; null when they couldn't be loaded. Kept for a few minutes. */
+export function loadApiModels(force = false): Promise<ApiModelGroup[] | null> {
+  if (!force && apiModelsRequest && Date.now() - apiModelsRequest.at < API_MODELS_FRESH_MS) return apiModelsRequest.groups;
+  const request = {
+    at: Date.now(),
+    groups: fetch('/api/ai-models', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => (Array.isArray(d?.providers) ? (d.providers as ApiModelGroup[]) : null))
+      .catch(() => null),
+  };
+  apiModelsRequest = request;
+  // A failed load isn't kept: the next look asks again
+  void request.groups.then((groups) => {
+    if (!groups && apiModelsRequest === request) apiModelsRequest = null;
+  });
+  return request.groups;
+}
+
+/** The providers' models, loaded only once `wanted` (for example when the model menu opens) */
+export function useApiModels(wanted: boolean) {
+  const [groups, setGroups] = useState<ApiModelGroup[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!wanted) return;
+    let alive = true;
+    loadApiModels(attempt > 0).then((list) => {
+      if (!alive) return;
+      if (list) setGroups(list);
+      setFailed(!list);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [wanted, attempt]);
+  const retry = useCallback(() => {
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  }, []);
+  return { groups, loading: wanted && !groups && !failed, failed: failed && !groups, retry };
 }
 
 /**

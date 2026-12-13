@@ -118,7 +118,7 @@ export default function ApiKeySettings({ compact = false }: { compact?: boolean 
       {status.state !== 'idle' && status.state !== 'checking' && (
         <div
           className={`mt-10 flex items-center gap-6 text-[13px] ${
-            status.state === 'valid' ? 'text-[var(--lm-ok)]' : 'text-red-600'
+            status.state === 'valid' ? 'text-[var(--lm-ok)]' : 'text-[var(--lm-danger-ink)]'
           }`}
         >
           {status.state === 'valid' ? <CheckCircle2 className="w-14 h-14" /> : <XCircle className="w-14 h-14" />}

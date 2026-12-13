@@ -1,21 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import type { SandboxProvider } from '@/lib/sandbox/types';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
-declare global {
-  var activeSandbox: any;
+/** Packages listed in the sandbox app's package.json (what npm has installed there). */
+async function listedPackages(provider: SandboxProvider): Promise<Set<string>> {
+  try {
+    const pkg = JSON.parse(await provider.readFile('package.json'));
+    return new Set(Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }));
+  } catch {
+    return new Set();
+  }
 }
 
+// Installs the packages the given files import, in the signed-in person's own sandbox
 export async function POST(request: NextRequest) {
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+
   try {
     const { files } = await request.json();
-    
+
     if (!files || typeof files !== 'object') {
-      return NextResponse.json({ 
-        success: false, 
-        error: 'Files object is required' 
+      return NextResponse.json({
+        success: false,
+        error: 'Files object is required'
       }, { status: 400 });
     }
 
-    if (!global.activeSandbox) {
+    const provider = sandboxManager.getProvider(who.owner);
+    if (!provider) {
       return NextResponse.json({
         success: false,
         error: 'No active sandbox'
@@ -92,25 +106,15 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Check which packages are already installed
+    // Check which packages are already installed (React itself comes with every sandbox)
+    const present = await listedPackages(provider);
     const installed: string[] = [];
     const missing: string[] = [];
-    
+
     for (const packageName of uniquePackages) {
-      try {
-        const checkResult = await global.activeSandbox.runCommand({
-          cmd: 'test',
-          args: ['-d', `node_modules/${packageName}`]
-        });
-        
-        if (checkResult.exitCode === 0) {
-          installed.push(packageName);
-        } else {
-          missing.push(packageName);
-        }
-      } catch (checkError) {
-        // If test command fails, assume package is missing
-        console.debug(`Package check failed for ${packageName}:`, checkError);
+      if (present.has(packageName) || packageName === 'react' || packageName === 'react-dom') {
+        installed.push(packageName);
+      } else {
         missing.push(packageName);
       }
     }
@@ -129,40 +133,28 @@ export async function POST(request: NextRequest) {
     // Install missing packages
     console.log('[detect-and-install-packages] Installing packages:', missing);
     
-    const installResult = await global.activeSandbox.runCommand({
-      cmd: 'npm',
-      args: ['install', '--save', ...missing]
-    });
+    const installResult = await provider.installPackages(missing);
 
-    const stdout = await installResult.stdout();
-    const stderr = await installResult.stderr();
-    
+    const stdout = installResult.stdout;
+    const stderr = installResult.stderr;
+
     console.log('[detect-and-install-packages] Install stdout:', stdout);
     if (stderr) {
       console.log('[detect-and-install-packages] Install stderr:', stderr);
     }
 
     // Verify installation
+    const nowListed = await listedPackages(provider);
     const finalInstalled: string[] = [];
     const failed: string[] = [];
 
     for (const packageName of missing) {
-      try {
-        const verifyResult = await global.activeSandbox.runCommand({
-          cmd: 'test',
-          args: ['-d', `node_modules/${packageName}`]
-        });
-        
-        if (verifyResult.exitCode === 0) {
-          finalInstalled.push(packageName);
-          console.log(`✓ Verified installation of ${packageName}`);
-        } else {
-          failed.push(packageName);
-          console.log(`✗ Failed to verify installation of ${packageName}`);
-        }
-      } catch (error) {
+      if (nowListed.has(packageName)) {
+        finalInstalled.push(packageName);
+        console.log(`✓ Verified installation of ${packageName}`);
+      } else {
         failed.push(packageName);
-        console.log(`✗ Error verifying ${packageName}:`, error);
+        console.log(`✗ Failed to verify installation of ${packageName}`);
       }
     }
 

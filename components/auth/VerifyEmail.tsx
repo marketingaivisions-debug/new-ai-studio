@@ -47,7 +47,7 @@ export function OtpInput({ value, onChange, disabled, invalid, onComplete }: { v
           aria-label={`Digit ${i + 1}`}
           aria-invalid={invalid || undefined}
           maxLength={OTP_LENGTH}
-          className={`lm-input !h-48 !px-0 flex-1 min-w-0 text-center text-[20px] font-semibold tabular-nums ${OTP_LENGTH >= 8 && OTP_LENGTH % 2 === 0 && i === OTP_LENGTH / 2 ? 'ml-6' : ''} ${invalid ? '!border-[#e3a08f]' : ''}`}
+          className={`lm-input !h-48 !px-0 flex-1 min-w-0 text-center text-[20px] font-semibold tabular-nums ${OTP_LENGTH >= 8 && OTP_LENGTH % 2 === 0 && i === OTP_LENGTH / 2 ? 'ml-6' : ''} ${invalid ? '!border-[var(--lm-danger-ink)]' : ''}`}
           onFocus={(e) => e.target.select()}
           onChange={(e) => {
             const typed = e.target.value.replace(/\D/g, '');

@@ -1570,8 +1570,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         <div className="absolute inset-0 flex overflow-hidden">
           {/* File Explorer - Hide during edits */}
           {!generationProgress.isEdit && (
-            <div className="w-[250px] border-r border-gray-200 bg-white flex flex-col flex-shrink-0">
-            <div className="p-4 bg-gray-100 text-gray-900 flex items-center justify-between">
+            <div className="w-[250px] border-r border-[var(--lm-line)] bg-[var(--lm-surface)] flex flex-col flex-shrink-0">
+            <div className="p-4 bg-[var(--lm-chip)] text-[var(--lm-ink)] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <BsFolderFill style={{ width: '16px', height: '16px' }} />
                 <span className="text-sm font-medium">Explorer</span>
@@ -1583,20 +1583,20 @@ Tip: I automatically detect and install npm packages from your code imports (lik
               <div className="text-sm">
                 {/* Root app folder */}
                 <div 
-                  className="flex items-center gap-2 py-0.5 px-3 hover:bg-gray-100 rounded cursor-pointer text-gray-700"
+                  className="flex items-center gap-2 py-0.5 px-3 hover:bg-[var(--lm-chip)] rounded cursor-pointer text-[var(--lm-ink-2)]"
                   onClick={() => toggleFolder('app')}
                 >
                   {expandedFolders.has('app') ? (
-                    <FiChevronDown style={{ width: '16px', height: '16px' }} className="text-gray-600" />
+                    <FiChevronDown style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />
                   ) : (
-                    <FiChevronRight style={{ width: '16px', height: '16px' }} className="text-gray-600" />
+                    <FiChevronRight style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />
                   )}
                   {expandedFolders.has('app') ? (
-                    <BsFolder2Open style={{ width: '16px', height: '16px' }} className="text-blue-500" />
+                    <BsFolder2Open style={{ width: '16px', height: '16px' }} className="text-sky-400" />
                   ) : (
-                    <BsFolderFill style={{ width: '16px', height: '16px' }} className="text-blue-500" />
+                    <BsFolderFill style={{ width: '16px', height: '16px' }} className="text-sky-400" />
                   )}
-                  <span className="font-medium text-gray-800">app</span>
+                  <span className="font-medium text-[var(--lm-ink)]">app</span>
                 </div>
                 
                 {expandedFolders.has('app') && (
@@ -1629,20 +1629,20 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                         <div key={dir} className="mb-1">
                           {dir && (
                             <div 
-                              className="flex items-center gap-2 py-0.5 px-3 hover:bg-gray-100 rounded cursor-pointer text-gray-700"
+                              className="flex items-center gap-2 py-0.5 px-3 hover:bg-[var(--lm-chip)] rounded cursor-pointer text-[var(--lm-ink-2)]"
                               onClick={() => toggleFolder(dir)}
                             >
                               {expandedFolders.has(dir) ? (
-                                <FiChevronDown style={{ width: '16px', height: '16px' }} className="text-gray-600" />
+                                <FiChevronDown style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />
                               ) : (
-                                <FiChevronRight style={{ width: '16px', height: '16px' }} className="text-gray-600" />
+                                <FiChevronRight style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />
                               )}
                               {expandedFolders.has(dir) ? (
-                                <BsFolder2Open style={{ width: '16px', height: '16px' }} className="text-yellow-600" />
+                                <BsFolder2Open style={{ width: '16px', height: '16px' }} className="text-amber-400" />
                               ) : (
-                                <BsFolderFill style={{ width: '16px', height: '16px' }} className="text-yellow-600" />
+                                <BsFolderFill style={{ width: '16px', height: '16px' }} className="text-amber-400" />
                               )}
-                              <span className="text-gray-700">{dir.split('/').pop()}</span>
+                              <span className="text-[var(--lm-ink-2)]">{dir.split('/').pop()}</span>
                             </div>
                           )}
                           {(!dir || expandedFolders.has(dir)) && (
@@ -1656,8 +1656,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                                     key={fullPath} 
                                     className={`flex items-center gap-2 py-0.5 px-3 rounded cursor-pointer transition-all ${
                                       isSelected 
-                                        ? 'bg-blue-500 text-white' 
-                                        : 'text-gray-700 hover:bg-gray-100'
+                                        ? 'bg-[var(--lm-tab-on)] text-[var(--lm-ink)] ring-1 ring-[var(--lm-line-2)]' 
+                                        : 'text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)]'
                                     }`}
                                     onClick={() => handleFileClick(fullPath)}
                                   >
@@ -1666,7 +1666,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                                       {fileInfo.name}
                                       {fileInfo.edited && (
                                         <span className={`text-[10px] px-1 rounded ${
-                                          isSelected ? 'bg-[var(--lm-ink)] text-white' : 'bg-[var(--lm-chip)] text-[var(--lm-ink)] ring-1 ring-[var(--lm-line-2)]'
+                                          isSelected ? 'bg-[var(--lm-ink)] text-[var(--lm-on-ink)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink)] ring-1 ring-[var(--lm-line-2)]'
                                         }`}>✓</span>
                                       )}
                                     </span>
@@ -1721,8 +1721,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                 {/* Show selected file if one is selected */}
                 {selectedFile ? (
                   <div className="animate-in fade-in slide-in-from-top-2 duration-300">
-                    <div className="bg-black border border-gray-200 rounded-lg overflow-hidden shadow-sm">
-                      <div className="px-4 py-2 bg-[#36322F] text-white flex items-center justify-between">
+                    <div className="bg-black border border-[var(--lm-line-2)] rounded-lg overflow-hidden shadow-sm">
+                      <div className="px-4 py-2 bg-[#1a1d25] text-white flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           {getFileIcon(selectedFile)}
                           <span className="font-mono text-sm">{selectedFile}</span>
@@ -1771,19 +1771,19 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                       <div className="text-center">
                         <div className="mb-8 relative">
                           <div className="w-48 h-48 mx-auto">
-                            <div className="absolute inset-0 border-8 border-gray-800 rounded-full"></div>
-                            <div className="absolute inset-0 border-8 border-green-500 rounded-full animate-spin border-t-transparent"></div>
+                            <div className="absolute inset-0 border-8 border-[var(--lm-line-2)] rounded-full"></div>
+                            <div className="absolute inset-0 border-8 border-[var(--lm-brand)] rounded-full animate-spin border-t-transparent"></div>
                           </div>
                         </div>
-                        <h3 className="text-xl font-medium text-white mb-2">AI is analyzing your request</h3>
-                        <p className="text-gray-400 text-sm">{generationProgress.status || 'Preparing to generate code...'}</p>
+                        <h3 className="text-xl font-medium text-[var(--lm-ink)] mb-2">AI is analyzing your request</h3>
+                        <p className="text-[var(--lm-ink-3)] text-sm">{generationProgress.status || 'Preparing to generate code...'}</p>
                       </div>
                     </div>
                   ) : (
-                    <div className="bg-black border border-gray-200 rounded-lg overflow-hidden">
-                      <div className="px-4 py-2 bg-gray-100 text-gray-900 flex items-center justify-between">
+                    <div className="bg-black border border-[var(--lm-line-2)] rounded-lg overflow-hidden">
+                      <div className="px-4 py-2 bg-[#1a1d25] text-white flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <div className="w-16 h-16 border-2 border-[#0b0b0b] border-t-transparent rounded-full animate-spin" />
+                          <div className="w-16 h-16 border-2 border-white border-t-transparent rounded-full animate-spin" />
                           <span className="font-mono text-sm">Streaming code...</span>
                         </div>
                       </div>
@@ -1809,8 +1809,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                   <div className="space-y-4">
                     {/* Show current file being generated */}
                     {generationProgress.currentFile && (
-                      <div className="bg-black border-2 border-gray-400 rounded-lg overflow-hidden shadow-sm">
-                        <div className="px-4 py-2 bg-[#36322F] text-white flex items-center justify-between">
+                      <div className="bg-black border-2 border-[var(--lm-brand)] rounded-lg overflow-hidden shadow-sm">
+                        <div className="px-4 py-2 bg-[#1a1d25] text-white flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <div className="w-16 h-16 border-2 border-white border-t-transparent rounded-full animate-spin" />
                             <span className="font-mono text-sm">{generationProgress.currentFile.path}</span>
@@ -1818,7 +1818,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                               generationProgress.currentFile.type === 'css' ? 'bg-blue-600 text-white' :
                               generationProgress.currentFile.type === 'javascript' ? 'bg-yellow-600 text-white' :
                               generationProgress.currentFile.type === 'json' ? 'bg-green-600 text-white' :
-                              'bg-gray-200 text-gray-700'
+                              'bg-white/15 text-white'
                             }`}>
                               {generationProgress.currentFile.type === 'javascript' ? 'JSX' : generationProgress.currentFile.type.toUpperCase()}
                             </span>
@@ -1850,8 +1850,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                     
                     {/* Show completed files */}
                     {generationProgress.files.map((file, idx) => (
-                      <div key={idx} className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-                        <div className="px-4 py-2 bg-[#36322F] text-white flex items-center justify-between">
+                      <div key={idx} className="bg-black border border-[var(--lm-line-2)] rounded-lg overflow-hidden">
+                        <div className="px-4 py-2 bg-[#1a1d25] text-white flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <span className="text-green-500">✓</span>
                             <span className="font-mono text-sm">{file.path}</span>
@@ -1860,7 +1860,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                             file.type === 'css' ? 'bg-blue-600 text-white' :
                             file.type === 'javascript' ? 'bg-yellow-600 text-white' :
                             file.type === 'json' ? 'bg-green-600 text-white' :
-                            'bg-gray-200 text-gray-700'
+                            'bg-white/15 text-white'
                           }`}>
                             {file.type === 'javascript' ? 'JSX' : file.type.toUpperCase()}
                           </span>
@@ -1891,8 +1891,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                     
                     {/* Show remaining raw stream if there's content after the last file */}
                     {!generationProgress.currentFile && generationProgress.streamedCode.length > 0 && (
-                      <div className="bg-black border border-gray-200 rounded-lg overflow-hidden">
-                        <div className="px-4 py-2 bg-[#36322F] text-white flex items-center justify-between">
+                      <div className="bg-black border border-[var(--lm-line-2)] rounded-lg overflow-hidden">
+                        <div className="px-4 py-2 bg-[#1a1d25] text-white flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <div className="w-16 h-16 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
                             <span className="font-mono text-sm">Processing...</span>
@@ -1936,7 +1936,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             {/* Progress indicator */}
             {generationProgress.components.length > 0 && (
               <div className="mx-6 mb-6">
-                <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
+                <div className="h-2 bg-[var(--lm-chip)] rounded-full overflow-hidden">
                   <div 
                     className="h-full bg-[var(--lm-ink)] transition-all duration-300"
                     style={{
@@ -2021,10 +2021,12 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             className={`relative h-full ${deviceWidth ? 'shrink-0 rounded-12 overflow-hidden bg-white border border-[var(--lm-line-2)] shadow-[0_1px_2px_rgba(16,16,16,0.06)]' : 'w-full'}`}
             style={deviceWidth ? { width: deviceWidth, maxWidth: '100%' } : undefined}
           >
+            {/* The user's app keeps the browser's normal light defaults inside the dark builder: a white page
+                where it sets no background, and its own light/dark styles chosen as they were before */}
             <iframe
               ref={iframeRef}
               src={sandboxData.url}
-              className="w-full h-full border-none"
+              className="w-full h-full border-none bg-white [color-scheme:normal]"
               title="App preview"
               allow="clipboard-write"
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
@@ -2032,7 +2034,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             
             {/* Package installation overlay - shows when installing packages or applying code */}
             {codeApplicationState.stage && codeApplicationState.stage !== 'complete' && (
-              <div className="absolute inset-0 bg-white/95 backdrop-blur-sm flex items-center justify-center z-10">
+              <div className="absolute inset-0 bg-[var(--lm-veil)] backdrop-blur-sm flex items-center justify-center z-10">
                 <div className="text-center max-w-md">
                   <div className="mb-6">
                     {/* Animated icon based on stage */}
@@ -2061,8 +2063,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                             key={index}
                             className={`px-2 py-1 text-xs rounded-full transition-all ${
                               codeApplicationState.installedPackages?.includes(pkg)
-                                ? 'bg-green-100 text-green-700'
-                                : 'bg-gray-100 text-gray-600'
+                                ? 'bg-[var(--lm-ok-bg)] text-[var(--lm-ok-ink)]'
+                                : 'bg-[var(--lm-chip)] text-[var(--lm-ink-2)]'
                             }`}
                           >
                             {pkg}
@@ -2077,12 +2079,12 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                   
                   {/* Files being generated */}
                   {codeApplicationState.stage === 'applying' && codeApplicationState.filesGenerated && (
-                    <div className="text-sm text-gray-600">
+                    <div className="text-sm text-[var(--lm-ink-2)]">
                       Writing {codeApplicationState.filesGenerated.length} file{codeApplicationState.filesGenerated.length === 1 ? '' : 's'}…
                     </div>
                   )}
                   
-                  <p className="text-sm text-gray-500 mt-2">
+                  <p className="text-sm text-[var(--lm-ink-3)] mt-2">
                     {codeApplicationState.stage === 'analyzing' && 'Checking what the new code needs.'}
                     {codeApplicationState.stage === 'installing' && 'This can take a moment the first time.'}
                     {codeApplicationState.stage === 'applying' && 'The preview reloads when it is done.'}
@@ -2093,7 +2095,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             
             {/* Show a subtle indicator when code is being edited/generated */}
             {generationProgress.isGenerating && generationProgress.isEdit && !codeApplicationState.stage && (
-              <div className="absolute top-12 right-12 inline-flex items-center gap-8 h-28 px-10 bg-white border border-[var(--lm-line-2)] rounded-8 shadow-[0_1px_2px_rgba(16,16,16,0.06)]" role="status">
+              <div className="absolute top-12 right-12 inline-flex items-center gap-8 h-28 px-10 bg-[var(--lm-raised)] border border-[var(--lm-line-2)] rounded-8 shadow-[0_1px_2px_rgba(16,16,16,0.06)]" role="status">
                 <span className="w-6 h-6 bg-[var(--lm-ink-3)] rounded-full animate-pulse" />
                 <span className="text-[12px] font-medium text-[var(--lm-ink-2)]">AI Studio is editing…</span>
               </div>
@@ -2106,15 +2108,15 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       
       // Default state when no sandbox and no screenshot
       return (
-        <div className="flex items-center justify-center h-full bg-gray-50 text-gray-600 text-lg">
+        <div className="flex items-center justify-center h-full bg-[var(--lm-bg)] text-[var(--lm-ink-2)] text-lg">
           {screenshotError ? (
             <div className="text-center">
               <p className="mb-2">Failed to capture screenshot</p>
-              <p className="text-sm text-gray-500">{screenshotError}</p>
+              <p className="text-sm text-[var(--lm-ink-3)]">{screenshotError}</p>
             </div>
           ) : sandboxData ? (
-            <div className="text-gray-500">
-              <div className="w-16 h-16 border-2 border-gray-300 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+            <div className="text-[var(--lm-ink-3)]">
+              <div className="w-16 h-16 border-2 border-[var(--lm-ink-3)] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
               <p className="text-sm">Loading preview...</p>
             </div>
           ) : (
@@ -2189,7 +2191,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       }
       waitingForKeyRef.current = true;
       addChatMessage(
-        'AI Studio needs a way to pay before it can build. In the AI tab (now open), either choose a plan that is signed in on this computer (your own AI plan or Codex) and send your message again, or paste your Anthropic API key and press Save — your message will then be sent automatically.',
+        'AI Studio needs a way to pay before it can build. In the AI tab (now open), either connect your own AI plan, choose one of its models and send your message again, or paste your Anthropic API key and press Save — your message will then be sent automatically.',
         'system'
       );
       setWorkspaceView('ai');
@@ -2722,13 +2724,13 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     if (ext === 'jsx' || ext === 'js') {
       return <SiJavascript style={{ width: '16px', height: '16px' }} className="text-yellow-500" />;
     } else if (ext === 'tsx' || ext === 'ts') {
-      return <SiReact style={{ width: '16px', height: '16px' }} className="text-blue-500" />;
+      return <SiReact style={{ width: '16px', height: '16px' }} className="text-sky-400" />;
     } else if (ext === 'css') {
-      return <SiCss3 style={{ width: '16px', height: '16px' }} className="text-blue-500" />;
+      return <SiCss3 style={{ width: '16px', height: '16px' }} className="text-sky-400" />;
     } else if (ext === 'json') {
-      return <SiJson style={{ width: '16px', height: '16px' }} className="text-gray-600" />;
+      return <SiJson style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />;
     } else {
-      return <FiFile style={{ width: '16px', height: '16px' }} className="text-gray-600" />;
+      return <FiFile style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />;
     }
   };
 
@@ -4031,7 +4033,7 @@ Focus on the key sections and content, making it clean and modern.`;
 
               if (msg.type === 'error') {
                 return (
-                  <div key={idx} className="rounded-14 border border-red-200 bg-red-50 px-14 py-12 text-[13px] text-red-800">
+                  <div key={idx} className="rounded-14 border border-[var(--lm-danger-line)] bg-[var(--lm-danger-bg)] px-14 py-12 text-[13px] text-[var(--lm-danger-ink)]">
                     <div className="flex items-center gap-6 font-semibold mb-4">
                       <AlertTriangle className="w-14 h-14" /> Something went wrong
                     </div>
@@ -4091,7 +4093,7 @@ Focus on the key sections and content, making it clean and modern.`;
                           const ext = fileName.split('.').pop() || '';
                           const t = ext === 'jsx' || ext === 'js' ? 'javascript' : ext === 'css' ? 'css' : ext === 'json' ? 'json' : 'text';
                           return (
-                            <span key={fileIdx} className="inline-flex items-center gap-6 h-26 px-10 rounded-full bg-white border border-[var(--lm-line)] text-[12px] animate-fade-in-up" style={{ animationDelay: `${fileIdx * 30}ms` }}>
+                            <span key={fileIdx} className="inline-flex items-center gap-6 h-26 px-10 rounded-full bg-[var(--lm-chip)] border border-[var(--lm-line)] text-[12px] animate-fade-in-up" style={{ animationDelay: `${fileIdx * 30}ms` }}>
                               <span className={`w-6 h-6 rounded-full ${fileDot(t)}`} />
                               {fileName}
                             </span>
@@ -4107,7 +4109,7 @@ Focus on the key sections and content, making it clean and modern.`;
                       !chatMessages.some((m) => m.metadata?.appliedFiles) && (
                         <div className="mt-10 flex flex-wrap gap-6">
                           {generationProgress.files.map((file, fileIdx) => (
-                            <span key={fileIdx} className="inline-flex items-center gap-6 h-26 px-10 rounded-full bg-white border border-[var(--lm-line)] text-[12px]">
+                            <span key={fileIdx} className="inline-flex items-center gap-6 h-26 px-10 rounded-full bg-[var(--lm-chip)] border border-[var(--lm-line)] text-[12px]">
                               <span className={`w-6 h-6 rounded-full ${fileDot(file.type)}`} />
                               {file.path.split('/').pop()}
                             </span>
@@ -4192,7 +4194,7 @@ Focus on the key sections and content, making it clean and modern.`;
             workspaceView === 'app' && mobilePane === 'chat' ? 'md-max:!hidden' : ''
           }`}
         >
-          <div className="h-full flex flex-col rounded-16 border border-[var(--lm-line)] bg-white overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <div className="h-full flex flex-col rounded-16 border border-[var(--lm-line)] bg-[var(--lm-surface)] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
             {workspaceView === 'app' && (
               <div className="h-44 shrink-0 flex items-center gap-8 px-10 border-b border-[var(--lm-line)] bg-[var(--lm-bg)]">
                 <button className="lm-btn lm-btn-ghost lm-icon-btn" onClick={refreshPreview} disabled={!sandboxData?.url} title="Reload preview" aria-label="Reload preview">
@@ -4211,7 +4213,7 @@ Focus on the key sections and content, making it clean and modern.`;
                         goToPreviewPage(previewPathDraft);
                       }}
                     >
-                      <label className="flex items-center h-30 rounded-8 bg-white border border-[var(--lm-line)] px-10 text-[12px] focus-within:border-[var(--lm-ink)]">
+                      <label className="flex items-center h-30 rounded-8 bg-[var(--lm-surface)] border border-[var(--lm-line)] px-10 text-[12px] focus-within:border-[var(--lm-ink)]">
                         <span className="text-[var(--lm-ink-3)] shrink-0">{sandboxData?.url ? 'Page' : loading ? 'Starting…' : 'No preview yet'}</span>
                         {sandboxData?.url && (
                           <input

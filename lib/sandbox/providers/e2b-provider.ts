@@ -486,6 +486,11 @@ print(f'✓ Vite restarted with PID: {process.pid}')
     await new Promise(resolve => setTimeout(resolve, appConfig.e2b.viteStartupDelay));
   }
 
+  /** E2B ends the sandbox when the timeout set at creation runs out. */
+  maxLifetimeMs(): number | null {
+    return this.config.e2b?.timeoutMs || appConfig.e2b.timeoutMs;
+  }
+
   getSandboxUrl(): string | null {
     return this.sandboxInfo?.url || null;
   }

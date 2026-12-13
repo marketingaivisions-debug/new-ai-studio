@@ -1,24 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { ConversationState } from '@/types/conversation';
+import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
-declare global {
-  var conversationState: ConversationState | null;
+// Each person has their own chat history (kept with their sandbox); nobody can read or reset someone else's.
+
+function freshConversation(): ConversationState {
+  return {
+    conversationId: `conv-${Date.now()}`,
+    startedAt: Date.now(),
+    lastUpdated: Date.now(),
+    context: {
+      messages: [],
+      edits: [],
+      projectEvolution: { majorChanges: [] },
+      userPreferences: {}
+    }
+  };
 }
 
 // GET: Retrieve current conversation state
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+
   try {
-    if (!global.conversationState) {
+    const me = sandboxManager.person(who.owner);
+    if (!me.conversationState) {
       return NextResponse.json({
         success: true,
         state: null,
         message: 'No active conversation'
       });
     }
-    
+
     return NextResponse.json({
       success: true,
-      state: global.conversationState
+      state: me.conversationState
     });
   } catch (error) {
     console.error('[conversation-state] Error getting state:', error);
@@ -31,99 +49,87 @@ export async function GET() {
 
 // POST: Reset or update conversation state
 export async function POST(request: NextRequest) {
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+
   try {
+    const me = sandboxManager.person(who.owner);
     const { action, data } = await request.json();
-    
+
     switch (action) {
       case 'reset':
-        global.conversationState = {
-          conversationId: `conv-${Date.now()}`,
-          startedAt: Date.now(),
-          lastUpdated: Date.now(),
-          context: {
-            messages: [],
-            edits: [],
-            projectEvolution: { majorChanges: [] },
-            userPreferences: {}
-          }
-        };
-        
+        me.conversationState = freshConversation();
+
         console.log('[conversation-state] Reset conversation state');
-        
+
         return NextResponse.json({
           success: true,
           message: 'Conversation state reset',
-          state: global.conversationState
+          state: me.conversationState
         });
-        
-      case 'clear-old':
+
+      case 'clear-old': {
         // Clear old conversation data but keep recent context
-        if (!global.conversationState) {
+        const conversation = me.conversationState;
+        if (!conversation) {
           // Initialize conversation state if it doesn't exist
-          global.conversationState = {
-            conversationId: `conv-${Date.now()}`,
-            startedAt: Date.now(),
-            lastUpdated: Date.now(),
-            context: {
-              messages: [],
-              edits: [],
-              projectEvolution: { majorChanges: [] },
-              userPreferences: {}
-            }
-          };
-          
+          me.conversationState = freshConversation();
+
           console.log('[conversation-state] Initialized new conversation state for clear-old');
-          
+
           return NextResponse.json({
             success: true,
             message: 'New conversation state initialized',
-            state: global.conversationState
+            state: me.conversationState
           });
         }
-        
+
         // Keep only recent data
-        global.conversationState.context.messages = global.conversationState.context.messages.slice(-5);
-        global.conversationState.context.edits = global.conversationState.context.edits.slice(-3);
-        global.conversationState.context.projectEvolution.majorChanges = 
-          global.conversationState.context.projectEvolution.majorChanges.slice(-2);
-        
+        conversation.context.messages = conversation.context.messages.slice(-5);
+        conversation.context.edits = conversation.context.edits.slice(-3);
+        conversation.context.projectEvolution.majorChanges =
+          conversation.context.projectEvolution.majorChanges.slice(-2);
+
         console.log('[conversation-state] Cleared old conversation data');
-        
+
         return NextResponse.json({
           success: true,
           message: 'Old conversation data cleared',
-          state: global.conversationState
+          state: conversation
         });
-        
-      case 'update':
-        if (!global.conversationState) {
+      }
+
+      case 'update': {
+        const conversation = me.conversationState;
+        if (!conversation) {
           return NextResponse.json({
             success: false,
             error: 'No active conversation to update'
           }, { status: 400 });
         }
-        
+
         // Update specific fields if provided
         if (data) {
           if (data.currentTopic) {
-            global.conversationState.context.currentTopic = data.currentTopic;
+            conversation.context.currentTopic = data.currentTopic;
           }
           if (data.userPreferences) {
-            global.conversationState.context.userPreferences = {
-              ...global.conversationState.context.userPreferences,
+            conversation.context.userPreferences = {
+              ...conversation.context.userPreferences,
               ...data.userPreferences
             };
           }
-          
-          global.conversationState.lastUpdated = Date.now();
+
+          conversation.lastUpdated = Date.now();
         }
-        
+
         return NextResponse.json({
           success: true,
           message: 'Conversation state updated',
-          state: global.conversationState
+          state: conversation
         });
-        
+      }
+
       default:
         return NextResponse.json({
           success: false,
@@ -140,12 +146,15 @@ export async function POST(request: NextRequest) {
 }
 
 // DELETE: Clear conversation state
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+
   try {
-    global.conversationState = null;
-    
+    sandboxManager.person(who.owner).conversationState = null;
+
     console.log('[conversation-state] Cleared conversation state');
-    
+
     return NextResponse.json({
       success: true,
       message: 'Conversation state cleared'

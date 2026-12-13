@@ -1,16 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseMorphEdits, applyMorphEditToFile } from '@/lib/morph-fast-apply';
-// Sandbox import not needed - using global sandbox from sandbox-manager
-import type { SandboxState } from '@/types/sandbox';
-import type { ConversationState } from '@/types/conversation';
-import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
-
-declare global {
-  var conversationState: ConversationState | null;
-  var activeSandboxProvider: any;
-  var existingFiles: Set<string>;
-  var sandboxState: SandboxState;
-}
+import { SandboxLimitError, sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import type { SandboxProvider } from '@/lib/sandbox/types';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
+import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
 
 interface ParsedResponse {
   explanation: string;
@@ -262,6 +255,11 @@ function parseAIResponse(response: string): ParsedResponse {
 }
 
 export async function POST(request: NextRequest) {
+  // Code is only ever written into the signed-in person's own sandbox
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+  const me = sandboxManager.person(who.owner);
+
   try {
     const { response, isEdit = false, packages = [], sandboxId } = await request.json();
 
@@ -297,94 +295,46 @@ export async function POST(request: NextRequest) {
     }
     console.log('[apply-ai-code-stream] Packages found:', parsed.packages);
 
-    // Initialize existingFiles if not already
-    if (!global.existingFiles) {
-      global.existingFiles = new Set<string>();
+    // The caller's own sandbox (or the one being prepared for them). The sandboxId the browser sends only
+    // shows up in the logs: it can never select someone else's sandbox.
+    let provider: SandboxProvider | null = await sandboxManager.getReadyProvider(who.owner);
+    if (provider && sandboxId && me.sandboxId && sandboxId !== me.sandboxId) {
+      console.log(`[apply-ai-code-stream] Request named sandbox ${sandboxId}; using the caller's current sandbox ${me.sandboxId}`);
     }
 
-    // Try to get provider from sandbox manager first
-    let provider = sandboxId ? sandboxManager.getProvider(sandboxId) : sandboxManager.getActiveProvider();
-
-    // Fall back to global state if not found in manager
+    // They have none (it ended, or the server restarted): start a new one for them
     if (!provider) {
-      provider = global.activeSandboxProvider;
-    }
-
-    // If we have a sandboxId but no provider, try to get or create one
-    if (!provider && sandboxId) {
-      console.log(`[apply-ai-code-stream] No provider found for sandbox ${sandboxId}, attempting to get or create...`);
-
+      console.log(`[apply-ai-code-stream] No sandbox for this person${sandboxId ? ` (${sandboxId} has ended)` : ''}, creating a new one...`);
       try {
-        provider = await sandboxManager.getOrCreateProvider(sandboxId);
-
-        // If we got a new provider (not reconnected), we need to create a new sandbox
-        if (!provider.getSandboxInfo()) {
-          console.log(`[apply-ai-code-stream] Creating new sandbox since reconnection failed for ${sandboxId}`);
-          await provider.createSandbox();
-          await provider.setupViteApp();
-          sandboxManager.registerSandbox(sandboxId, provider);
-        }
-
-        // Update legacy global state
-        global.activeSandboxProvider = provider;
-        console.log(`[apply-ai-code-stream] Successfully got provider for sandbox ${sandboxId}`);
-      } catch (providerError) {
-        console.error(`[apply-ai-code-stream] Failed to get or create provider for sandbox ${sandboxId}:`, providerError);
-        return NextResponse.json({
-          success: false,
-          error: `Failed to create sandbox provider for ${sandboxId}. The sandbox may have expired.`,
-          results: {
-            filesCreated: [],
-            packagesInstalled: [],
-            commandsExecuted: [],
-            errors: [`Sandbox provider creation failed: ${(providerError as Error).message}`]
-          },
-          explanation: parsed.explanation,
-          structure: parsed.structure,
-          parsedFiles: parsed.files,
-          message: `Parsed ${parsed.files.length} files but couldn't apply them - sandbox reconnection failed.`
-        }, { status: 500 });
-      }
-    }
-
-    // If we still don't have a provider, create a new one
-    if (!provider) {
-      console.log(`[apply-ai-code-stream] No active provider found, creating new sandbox...`);
-      try {
-        const { SandboxFactory } = await import('@/lib/sandbox/factory');
-        provider = SandboxFactory.create();
-        const sandboxInfo = await provider.createSandbox();
-        await provider.setupViteApp();
-
-        // Register with sandbox manager
-        sandboxManager.registerSandbox(sandboxInfo.sandboxId, provider);
-
-        // Store in legacy global state
-        global.activeSandboxProvider = provider;
-        global.sandboxData = {
-          sandboxId: sandboxInfo.sandboxId,
-          url: sandboxInfo.url
-        };
-
+        provider = await sandboxManager.createSandbox(who.owner);
         console.log(`[apply-ai-code-stream] Created new sandbox successfully`);
       } catch (createError) {
-        console.error(`[apply-ai-code-stream] Failed to create new sandbox:`, createError);
+        const full = createError instanceof SandboxLimitError;
+        const reason = createError instanceof Error ? createError.message : 'Unknown error';
+        // A full server is an expected answer (one log line); anything else is a real failure
+        if (full) console.warn(`[apply-ai-code-stream] ${reason}`);
+        else console.error(`[apply-ai-code-stream] Failed to create new sandbox:`, createError);
         return NextResponse.json({
           success: false,
-          error: `Failed to create new sandbox: ${createError instanceof Error ? createError.message : 'Unknown error'}`,
+          error: full ? reason : `Failed to create new sandbox: ${reason}`,
+          reason: full ? createError.reason : undefined,
           results: {
             filesCreated: [],
             packagesInstalled: [],
             commandsExecuted: [],
-            errors: [`Sandbox creation failed: ${createError instanceof Error ? createError.message : 'Unknown error'}`]
+            errors: [`Sandbox creation failed: ${reason}`]
           },
           explanation: parsed.explanation,
           structure: parsed.structure,
           parsedFiles: parsed.files,
           message: `Parsed ${parsed.files.length} files but couldn't apply them - sandbox creation failed.`
-        }, { status: 500 });
+        }, { status: full ? createError.status : 500 });
       }
     }
+
+    // State of this sandbox only (written-files list and the file cache the AI reads for edits)
+    const trackedFiles = me.existingFiles;
+    const fileCache = me.sandboxState?.fileCache ?? null;
 
     // Create a response stream for real-time updates
     const encoder = new TextEncoder();
@@ -460,12 +410,13 @@ export async function POST(request: NextRequest) {
             const host = req.headers.get('host') || 'localhost:3000';
             const apiUrl = `${protocol}://${host}/api/install-packages`;
 
+            // The person's sign-in goes along, so the install runs in their own sandbox
             const installResponse = await fetch(apiUrl, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', ...forwardUserKeyHeaders(req) },
               body: JSON.stringify({
                 packages: uniquePackages,
-                sandboxId: sandboxId || providerInstance.getSandboxInfo()?.sandboxId
+                sandboxId: providerInstance.getSandboxInfo()?.sandboxId || sandboxId
               })
             });
 
@@ -538,7 +489,7 @@ export async function POST(request: NextRequest) {
         // If Morph is enabled and we have edits, apply them before file writes
         const morphUpdatedPaths = new Set<string>();
         if (morphEnabled && morphEdits.length > 0) {
-          const morphSandbox = (global as any).activeSandbox || providerInstance;
+          const morphSandbox = providerInstance;
           if (!morphSandbox) {
             console.warn('[apply-ai-code-stream] No sandbox available to apply Morph edits');
             await sendProgress({ type: 'warning', message: 'No sandbox available to apply Morph edits' });
@@ -551,7 +502,8 @@ export async function POST(request: NextRequest) {
                   sandbox: morphSandbox,
                   targetPath: edit.targetFile,
                   instructions: edit.instructions,
-                  updateSnippet: edit.update
+                  updateSnippet: edit.update,
+                  state: { fileCache, existingFiles: trackedFiles }
                 });
                 if (result.success && result.normalizedPath) {
                   console.log('[apply-ai-code-stream] Morph updated', result.normalizedPath);
@@ -613,7 +565,7 @@ export async function POST(request: NextRequest) {
               normalizedPath = 'src/' + normalizedPath;
             }
 
-            const isUpdate = global.existingFiles.has(normalizedPath);
+            const isUpdate = trackedFiles.has(normalizedPath);
 
             // Remove any CSS imports from JSX/JS files (we're using Tailwind)
             let fileContent = file.content;
@@ -640,8 +592,8 @@ export async function POST(request: NextRequest) {
             await providerInstance.writeFile(normalizedPath, fileContent);
 
             // Update file cache
-            if (global.sandboxState?.fileCache) {
-              global.sandboxState.fileCache.files[normalizedPath] = {
+            if (fileCache) {
+              fileCache.files[normalizedPath] = {
                 content: fileContent,
                 lastModified: Date.now()
               };
@@ -651,7 +603,7 @@ export async function POST(request: NextRequest) {
               if (results.filesUpdated) results.filesUpdated.push(normalizedPath);
             } else {
               if (results.filesCreated) results.filesCreated.push(normalizedPath);
-              if (global.existingFiles) global.existingFiles.add(normalizedPath);
+              trackedFiles.add(normalizedPath);
             }
 
             await sendProgress({
@@ -748,8 +700,10 @@ export async function POST(request: NextRequest) {
         });
 
         // Track applied files in conversation state
-        if (global.conversationState && results.filesCreated.length > 0) {
-          const messages = global.conversationState.context.messages;
+        // This person's own chat history
+        const conversation = me.conversationState;
+        if (conversation && results.filesCreated.length > 0) {
+          const messages = conversation.context.messages;
           if (messages.length > 0) {
             const lastMessage = messages[messages.length - 1];
             if (lastMessage.role === 'user') {
@@ -761,15 +715,15 @@ export async function POST(request: NextRequest) {
           }
 
           // Track applied code in project evolution
-          if (global.conversationState.context.projectEvolution) {
-            global.conversationState.context.projectEvolution.majorChanges.push({
+          if (conversation.context.projectEvolution) {
+            conversation.context.projectEvolution.majorChanges.push({
               timestamp: Date.now(),
               description: parsed.explanation || 'Code applied',
               filesAffected: results.filesCreated || []
             });
           }
 
-          global.conversationState.lastUpdated = Date.now();
+          conversation.lastUpdated = Date.now();
         }
 
       } catch (error) {

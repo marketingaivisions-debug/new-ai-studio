@@ -274,10 +274,10 @@ function ProjectCard({ project: p, onOpen }: { project: ProjectSummary; onOpen: 
             <span
               className={`absolute top-10 left-10 inline-flex items-center gap-4 h-22 px-8 rounded-full text-[11px] font-medium backdrop-blur border ${
                 status === 'live'
-                  ? 'bg-white/90 text-[#15803d] border-[#bbf7d0]'
+                  ? 'bg-[var(--lm-glass)] text-[var(--lm-ok-ink)] border-[var(--lm-ok-line)]'
                   : status === 'building'
-                    ? 'bg-white/90 text-[#a16207] border-[#fde68a]'
-                    : 'bg-white/90 text-[#c2410c] border-[#fed7aa]'
+                    ? 'bg-[var(--lm-glass)] text-[var(--lm-warn-ink)] border-[var(--lm-warn-line)]'
+                    : 'bg-[var(--lm-glass)] text-[var(--lm-danger-ink)] border-[var(--lm-danger-line)]'
               }`}
             >
               {status === 'building' ? <Loader2 className="w-10 h-10 animate-spin" /> : <Globe className="w-10 h-10" />}
@@ -285,7 +285,7 @@ function ProjectCard({ project: p, onOpen }: { project: ProjectSummary; onOpen: 
             </span>
           )}
           {p.pinned && (
-            <span className="absolute top-10 right-10 w-22 h-22 rounded-full bg-white/90 text-[#0b0b0b] border border-[var(--lm-line)] flex items-center justify-center" title="Pinned">
+            <span className="absolute top-10 right-10 w-22 h-22 rounded-full bg-[var(--lm-glass)] text-[var(--lm-ink)] border border-[var(--lm-line-2)] backdrop-blur flex items-center justify-center" title="Pinned">
               <Pin className="w-11 h-11" />
             </span>
           )}

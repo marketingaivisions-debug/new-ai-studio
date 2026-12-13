@@ -4,17 +4,24 @@
  * on that person's computer, and reads its output. Lumen never sees, stores or sends
  * their login; the official program talks to Anthropic / OpenAI itself.
  *
- * This is only allowed when Lumen runs on the person's own computer. If Lumen were
- * hosted for other people, every visitor would be using the host's subscription,
- * which Anthropic's terms forbid (no routing requests through plan credentials on
- * behalf of users). So `subscriptionsAllowed()` requires a loopback request
- * (localhost) and a non-Vercel server, and can be turned off with
+ * By default this only works when Lumen runs on the person's own computer: if Lumen were
+ * hosted for other people with one sign-in, every visitor would be using the host's
+ * subscription, which Anthropic's terms forbid (no routing requests through plan
+ * credentials on behalf of users). So `subscriptionsAllowed()` requires a loopback
+ * request (localhost) and a non-Vercel server, and can be turned off with
  * LUMEN_SUBSCRIPTIONS=off.
+ *
+ * With AI_STUDIO_PLAN_SIGN_IN=server, each person instead connects their own plan inside
+ * AI Studio (plan-sign-in.ts) and the program runs with `home`: that person's private
+ * folder on this server (plan-homes.ts), which Anthropic permits for a person signing in
+ * to the unmodified program with their own subscription. Codex stays computer-only.
  */
 import { spawn } from 'child_process';
 import { existsSync, promises as fs, readdirSync, readFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
+import { PROVIDER_KEY_ENV_NAMES } from './api-providers';
+import { planConfigDir, plansOnServer } from './plan-homes';
 
 export type SubscriptionEngine = 'claude-code' | 'codex';
 
@@ -39,10 +46,22 @@ export function parseSubscriptionModel(id: string): SubscriptionModel | null {
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
-/** Subscriptions only work for a request made on the same computer that runs Lumen. */
-export function subscriptionsAllowed(request: Request): { ok: true } | { ok: false; reason: string } {
+/**
+ * Subscriptions only work for a request made on the same computer that runs Lumen, unless AI plans
+ * connect on this server, one private folder per person (the caller then resolves the person's folder
+ * from their verified sign-in: planHomeForRequest in lib/auth/ai-account.ts).
+ */
+export function subscriptionsAllowed(
+  request: Request,
+  engine: SubscriptionEngine = 'claude-code'
+): { ok: true } | { ok: false; reason: string } {
   if ((process.env.LUMEN_SUBSCRIPTIONS || '').toLowerCase() === 'off') {
     return { ok: false, reason: 'Subscription sign-in is turned off on this server (LUMEN_SUBSCRIPTIONS=off).' };
+  }
+  if (plansOnServer()) {
+    return engine === 'codex'
+      ? { ok: false, reason: 'Codex only works when AI Studio runs on your own computer. Choose a model from your AI plan instead.' }
+      : { ok: true };
   }
   if (process.env.VERCEL) {
     return { ok: false, reason: 'Your own AI plan and Codex only work when AI Studio runs on your own computer.' };
@@ -79,7 +98,9 @@ function candidateDirs(): string[] {
   const extra = isWin
     ? [path.join(home, '.local', 'bin'), path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm')]
     : [path.join(home, '.local', 'bin'), '/usr/local/bin', '/opt/homebrew/bin', path.join(home, '.npm-global', 'bin'), path.join(home, '.bun', 'bin')];
-  return Array.from(new Set([...fromPath, ...extra]));
+  // Last: a copy installed with the app itself (the official npm package), as on a server
+  const bundled = path.join(process.cwd(), 'node_modules', '.bin');
+  return Array.from(new Set([...fromPath, ...extra, bundled]));
 }
 
 /** npm's Windows .cmd shims can't be spawned without a shell; find the real target instead. */
@@ -155,8 +176,12 @@ function findProgram(name: 'claude' | 'codex'): Launch | null {
 // Child process plumbing
 // ---------------------------------------------------------------------------
 
-/** Environment without anything that would switch the program from the subscription to API billing. */
-function subscriptionEnv(engine: SubscriptionEngine): NodeJS.ProcessEnv {
+/**
+ * Environment without anything that would switch the program from the subscription to API billing.
+ * With `home` (AI plans on this server), the program reads and writes only that person's folder, so it
+ * signs in, and runs, as them alone.
+ */
+function subscriptionEnv(engine: SubscriptionEngine, home?: string | null): NodeJS.ProcessEnv {
   const env: Record<string, string | undefined> = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
   delete env.NODE_ENV;
   const strip =
@@ -175,11 +200,27 @@ function subscriptionEnv(engine: SubscriptionEngine): NodeJS.ProcessEnv {
         ]
       : ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL'];
   for (const k of strip) delete env[k];
+  // Nor any AI provider key the server has (OpenRouter, Groq, Gemini, the AI Gateway...: lib/ai/api-providers.ts),
+  // however its name is capitalized (Windows reads variable names either way)
+  for (const k of Object.keys(env)) if (PROVIDER_KEY_ENV_NAMES.includes(k.toUpperCase())) delete env[k];
   // The AI program never sees the secret that unlocks the workspace AI key
   delete env.AI_STUDIO_ENCRYPTION_KEY;
   // Make sure `node` is reachable for npm-installed programs
   const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
   env[pathKey] = [path.dirname(process.execPath), env[pathKey]].filter(Boolean).join(path.delimiter);
+  if (home && engine === 'claude-code') {
+    env.CLAUDE_CONFIG_DIR = planConfigDir(home);
+    // The published program stays as installed: no self-updates into each person's folder
+    env.DISABLE_AUTOUPDATER = '1';
+    if (!isWin) {
+      // Anything else the program keeps (caches, state) stays in their folder too
+      env.HOME = home;
+      env.XDG_CONFIG_HOME = path.join(home, '.config');
+      env.XDG_CACHE_HOME = path.join(home, '.cache');
+      env.XDG_DATA_HOME = path.join(home, '.local', 'share');
+      env.XDG_STATE_HOME = path.join(home, '.local', 'state');
+    }
+  }
   return env as unknown as NodeJS.ProcessEnv;
 }
 
@@ -192,10 +233,10 @@ async function emptyWorkdir() {
   };
 }
 
-function runOnce(launch: Launch, args: string[], engine: SubscriptionEngine, timeoutMs = 20_000) {
+function runOnce(launch: Launch, args: string[], engine: SubscriptionEngine, timeoutMs = 20_000, home?: string | null) {
   return new Promise<{ code: number; out: string }>((resolve) => {
     const child = spawn(launch.cmd, [...launch.prefix, ...args], {
-      env: subscriptionEnv(engine),
+      env: subscriptionEnv(engine, home),
       cwd: os.tmpdir(),
       shell: false,
       windowsHide: true,
@@ -227,10 +268,11 @@ async function* streamJsonLines(
   cwd: string,
   stdinText: string,
   onLine: (obj: any, emit: (t: string) => void) => void,
-  timeoutMs: number
+  timeoutMs: number,
+  home?: string | null
 ): AsyncGenerator<string> {
   const child = spawn(launch.cmd, [...launch.prefix, ...args], {
-    env: subscriptionEnv(engine),
+    env: subscriptionEnv(engine, home),
     cwd,
     shell: false,
     windowsHide: true,
@@ -324,17 +366,24 @@ const NOT_INSTALLED: Record<SubscriptionEngine, string> = {
   codex: 'Codex is not installed on this computer. Install it with "npm install -g @openai/codex", run "codex login", then try again.',
 };
 
-function authHint(engine: SubscriptionEngine, message: string) {
+/** AI plans on this server: the program comes with AI Studio, so only an admin can fix a missing one. */
+export const NOT_INSTALLED_ON_SERVER =
+  'The program for AI plans is not installed on the AI Studio server yet, so AI plans can’t connect. Ask your admin.';
+
+const CONNECT_AGAIN = 'Open the AI tab and connect your AI plan again';
+
+function authHint(engine: SubscriptionEngine, message: string, onServer = false) {
+  const signInTrouble = /auth|login|log in|sign in|credential|unauthori[sz]ed|401|403|subscription/i.test(message);
+  if (onServer) return signInTrouble && !message.includes(CONNECT_AGAIN) ? `${message}\n${CONNECT_AGAIN}, then try again.` : message;
   const login = engine === 'claude-code' ? 'claude auth login' : 'codex login';
   if (message.includes('Sign in by running')) return message;
-  return /auth|login|log in|sign in|credential|unauthori[sz]ed|401|403|subscription/i.test(message)
-    ? `${message}\nSign in by running "${login}" in a terminal on this computer, then try again.`
-    : message;
+  return signInTrouble ? `${message}\nSign in by running "${login}" in a terminal on this computer, then try again.` : message;
 }
 
 /**
  * Generate text with the person's own subscription. Yields text as it arrives.
  * `system` replaces the program's default instructions (Claude Code) or leads the prompt (Codex).
+ * `home`: the person's own folder when AI plans connect on this server; their sign-in alone is used.
  */
 export async function* streamWithSubscription(opts: {
   engine: SubscriptionEngine;
@@ -342,9 +391,12 @@ export async function* streamWithSubscription(opts: {
   system: string;
   prompt: string;
   timeoutMs?: number;
+  home?: string | null;
 }): AsyncGenerator<string> {
+  const home = opts.engine === 'claude-code' ? opts.home ?? null : null;
+  if (opts.engine === 'codex' && opts.home) throw new SubscriptionError('Codex only works when AI Studio runs on your own computer.');
   const launch = findProgram(opts.engine === 'claude-code' ? 'claude' : 'codex');
-  if (!launch) throw new SubscriptionError(NOT_INSTALLED[opts.engine]);
+  if (!launch) throw new SubscriptionError(home ? NOT_INSTALLED_ON_SERVER : NOT_INSTALLED[opts.engine]);
   const timeoutMs = opts.timeoutMs ?? 15 * 60_000;
   const work = await emptyWorkdir();
 
@@ -385,15 +437,18 @@ export async function* streamWithSubscription(opts: {
           } else if (obj.type === 'result') {
             const isError = obj.is_error === true || (typeof obj.subtype === 'string' && obj.subtype.startsWith('error'));
             if (isError) {
-              throw new SubscriptionError(authHint('claude-code', String(obj.result || errorText || obj.subtype || 'The AI program reported an error')));
+              throw new SubscriptionError(
+                authHint('claude-code', String(obj.result || errorText || obj.subtype || 'The AI program reported an error'), !!home)
+              );
             }
             finalText = typeof obj.result === 'string' ? obj.result : '';
             if (!streamed && finalText) emit(finalText);
           }
         },
-        timeoutMs
+        timeoutMs,
+        home
       );
-      if (!streamed && !finalText && errorText) throw new SubscriptionError(authHint('claude-code', errorText));
+      if (!streamed && !finalText && errorText) throw new SubscriptionError(authHint('claude-code', errorText, !!home));
       return;
     }
 
@@ -421,7 +476,7 @@ export async function* streamWithSubscription(opts: {
       timeoutMs
     );
   } catch (e) {
-    if (e instanceof SubscriptionError) throw new SubscriptionError(authHint(opts.engine, e.message));
+    if (e instanceof SubscriptionError) throw new SubscriptionError(authHint(opts.engine, e.message, !!home));
     throw e;
   } finally {
     work.cleanup();
@@ -447,9 +502,14 @@ export interface EngineStatus {
   account?: { email: string | null; plan: string | null; method: string | null; usesApiKey: boolean };
 }
 
-export async function engineStatus(engine: SubscriptionEngine): Promise<EngineStatus> {
+/**
+ * Whether the program is installed and signed in. With `home` (AI plans on this server) it reads that
+ * person's own folder, and never reports the server's file paths or raw output.
+ */
+export async function engineStatus(engine: SubscriptionEngine, home?: string | null): Promise<EngineStatus> {
+  const own = engine === 'claude-code' ? home ?? null : null;
   const launch = findProgram(engine === 'claude-code' ? 'claude' : 'codex');
-  if (!launch) return { installed: false, path: null, signedIn: false, detail: NOT_INSTALLED[engine] };
+  if (!launch) return { installed: false, path: null, signedIn: false, detail: own ? NOT_INSTALLED_ON_SERVER : NOT_INSTALLED[engine] };
 
   if (engine === 'codex') {
     // Documented: exits with 0 when logged in
@@ -463,7 +523,7 @@ export async function engineStatus(engine: SubscriptionEngine): Promise<EngineSt
     };
   }
 
-  const { code, out } = await runOnce(launch, ['auth', 'status'], 'claude-code');
+  const { code, out } = await runOnce(launch, ['auth', 'status'], 'claude-code', 20_000, own);
   // `claude auth status` prints JSON like {"loggedIn": true, "authMethod": "claude.ai", ...}
   let json: any = null;
   try {
@@ -474,7 +534,7 @@ export async function engineStatus(engine: SubscriptionEngine): Promise<EngineSt
     const usesApiKey = /api.?key|console/i.test(method);
     return {
       installed: true,
-      path: launch.path,
+      path: own ? null : launch.path,
       signedIn: json.loggedIn,
       detail: json.loggedIn
         ? [
@@ -482,7 +542,9 @@ export async function engineStatus(engine: SubscriptionEngine): Promise<EngineSt
             json.subscriptionType ? `(${json.subscriptionType} plan)` : method ? `(${method})` : '',
             usesApiKey ? '— this login bills an API key, not a subscription plan' : '',
           ].filter(Boolean).join(' ')
-        : 'Not signed in. Run "claude auth login".',
+        : own
+          ? 'Not connected yet.'
+          : 'Not signed in. Run "claude auth login".',
       account: json.loggedIn
         ? {
             email: typeof json.email === 'string' ? json.email : null,
@@ -495,10 +557,41 @@ export async function engineStatus(engine: SubscriptionEngine): Promise<EngineSt
   }
   const negative = /not (logged|signed) in|no (credentials|account)|log ?in required|unauthenticated/i.test(out);
   const signedIn = negative ? false : code === 0 ? true : null;
+  if (own) {
+    return {
+      installed: true,
+      path: null,
+      signedIn,
+      detail: signedIn ? 'Connected' : signedIn === false ? 'Not connected yet.' : 'Could not read your AI plan sign-in. Try again in a moment.',
+    };
+  }
   return {
     installed: true,
     path: launch.path,
     signedIn,
     detail: out.split('\n').slice(0, 6).join('\n') || (signedIn ? 'Signed in' : 'Run "claude auth login" to sign in.'),
   };
+}
+
+// ---------------------------------------------------------------------------
+// AI plans on this server: the program in one person's own folder (plan-sign-in.ts)
+// ---------------------------------------------------------------------------
+
+/** Starts the official program for one person's folder, with pipes, for its own sign-in. Null when it isn't installed. */
+export function spawnPlanProgram(args: string[], home: string, extraEnv: Record<string, string> = {}) {
+  const launch = findProgram('claude');
+  if (!launch) return null;
+  return spawn(launch.cmd, [...launch.prefix, ...args], {
+    env: { ...subscriptionEnv('claude-code', home), ...extraEnv },
+    cwd: home,
+    shell: false,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+}
+
+/** Runs one program command (such as its own sign-out) in a person's folder. Null when the program isn't installed. */
+export async function runPlanCommand(args: string[], home: string, timeoutMs = 30_000) {
+  const launch = findProgram('claude');
+  return launch ? runOnce(launch, args, 'claude-code', timeoutMs, home) : null;
 }

@@ -71,7 +71,7 @@ export default function LumenBackendCard({
           <RefreshCw className={`w-14 h-14 ${loading ? 'animate-spin' : ''}`} />
         </button>
       </div>
-      {error && <div className="mt-10 text-[13px] text-[#c2410c]">{error}</div>}
+      {error && <div className="mt-10 text-[13px] text-[var(--lm-danger-ink)]">{error}</div>}
 
       <div className="mt-14 grid grid-cols-3 gap-8">
         <Stat label="Records" value={info ? records.toLocaleString() : null} />
@@ -109,7 +109,7 @@ function Header({ on }: { on?: boolean }) {
       <div>
         <div className="flex items-center gap-8 text-[15px] font-semibold">
           Studio Cloud backend
-          <span className={`inline-flex items-center h-22 px-8 rounded-full text-[11px] font-medium ${on ? 'bg-[#e8f6ee] text-[var(--lm-ok)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink-3)]'}`}>
+          <span className={`inline-flex items-center h-22 px-8 rounded-full text-[11px] font-medium ${on ? 'bg-[var(--lm-ok-bg)] text-[var(--lm-ok)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink-3)]'}`}>
             {on ? 'On' : 'Off'}
           </span>
         </div>
@@ -190,7 +190,7 @@ function DataView({ appId, collections }: { appId: string; collections: { collec
                         <div className="shrink-0 text-right">
                           <div className="text-[11px] text-[var(--lm-ink-3)]">{timeAgo(created_at)}</div>
                           <button
-                            className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[#c2410c] hover:bg-[var(--lm-chip)]"
+                            className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[var(--lm-danger-ink)] hover:bg-[var(--lm-chip)]"
                             aria-label="Delete record"
                             title="Delete record"
                             onClick={async () => {
@@ -269,7 +269,7 @@ function UsersView({ appId }: { appId: string }) {
               {u.is_admin ? 'Remove admin' : 'Make admin'}
             </button>
             <button
-              className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[#c2410c] hover:bg-[var(--lm-chip)]"
+              className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[var(--lm-danger-ink)] hover:bg-[var(--lm-chip)]"
               aria-label={`Delete ${u.email}`}
               title="Delete account"
               onClick={async () => {
@@ -323,7 +323,7 @@ function FilesView({ appId }: { appId: string }) {
               <ExternalLink className="w-13 h-13" />
             </a>
             <button
-              className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[#c2410c] hover:bg-[var(--lm-chip)]"
+              className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[var(--lm-danger-ink)] hover:bg-[var(--lm-chip)]"
               aria-label="Delete file"
               onClick={async () => {
                 if (!(await confirmDialog({ title: 'Delete this file?', message: 'Links to it stop working. This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;

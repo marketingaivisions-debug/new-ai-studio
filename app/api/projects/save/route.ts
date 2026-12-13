@@ -6,10 +6,6 @@ import { readProjectFiles, refreshThumbnail } from '@/lib/projects/server';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
-declare global {
-  var activeSandboxProvider: any;
-}
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -24,7 +20,8 @@ export async function POST(request: NextRequest) {
   const user = auth.user;
   if (!user) return NextResponse.json({ error: 'Sign in again to save your project.' }, { status: 401 });
 
-  const provider = sandboxManager.getActiveProvider() || global.activeSandboxProvider;
+  // The app in this person's own sandbox (keyed by the user id the sign-in service just confirmed)
+  const provider = sandboxManager.getProvider(user.id);
   if (!provider) return NextResponse.json({ error: 'There is no app to save yet.' }, { status: 400 });
 
   const body = await request.json().catch(() => ({}));

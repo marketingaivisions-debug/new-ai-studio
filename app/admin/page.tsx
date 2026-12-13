@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
+import { usePlanMode } from "@/components/lovable/usePlanMode";
 import { Dialog, ErrorNote, InfoNote, PasswordChecklist, TextInput } from "@/components/auth/AuthUI";
 import { appConfig, modelAccessName, OTHER_MODELS, STUDIO_MODELS } from "@/config/app.config";
 import { brand } from "@/config/brand";
@@ -123,9 +124,9 @@ type LoginRow = { event: string; ip: string | null; user_agent: string | null; c
 
 const PAGE_SIZE = 20;
 const STATUS_STYLE: Record<LumenStatus, string> = {
-  pending: "bg-[#fdf1d8] text-[#8a5d00]",
-  approved: "bg-[#e3f4ea] text-[#1d6b3c]",
-  suspended: "bg-[#fde8e3] text-[#a4321b]",
+  pending: "bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]",
+  approved: "bg-[var(--lm-ok-bg)] text-[var(--lm-ok-ink)]",
+  suspended: "bg-[var(--lm-danger-bg)] text-[var(--lm-danger-ink)]",
   rejected: "bg-[var(--lm-chip)] text-[var(--lm-ink-2)]",
 };
 const STATUS_LABEL: Record<LumenStatus, string> = { pending: "Pending", approved: "Approved", suspended: "Suspended", rejected: "Rejected" };
@@ -154,6 +155,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "user.ai_paused": "Paused AI",
   "user.ai_resumed": "Resumed AI",
   "user.ai_account_assigned": "Assigned AI account",
+  "user.ai_plan_signed_out": "Signed out AI plan on the server",
   "settings.ai_account_removed": "Removed a saved AI account",
   "user.workspace_ai": "Changed workspace AI key access",
   "settings.workspace_ai_key": "Changed the workspace AI key",
@@ -335,7 +337,7 @@ function AdminDashboard() {
 
   return (
     <div className="lm-app min-h-screen flex flex-col">
-      <header className="h-60 border-b border-[var(--lm-line)] bg-white/90 backdrop-blur sticky top-0 z-30">
+      <header className="h-60 border-b border-[var(--lm-line)] bg-[var(--lm-glass)] backdrop-blur sticky top-0 z-30">
         <div className="h-full px-16 sm:px-20 flex items-center justify-between gap-12">
           <div className="flex items-center gap-12 min-w-0">
             <Logo />
@@ -354,7 +356,7 @@ function AdminDashboard() {
       </header>
 
       <div className="flex-1 flex flex-col md:flex-row">
-        <aside className="md:w-[232px] shrink-0 border-b md:border-b-0 md:border-r border-[var(--lm-line)] bg-white/60">
+        <aside className="md:w-[232px] shrink-0 border-b md:border-b-0 md:border-r border-[var(--lm-line)] bg-[var(--lm-glass-soft)]">
           <nav className="flex md:flex-col gap-2 p-8 md:p-12 overflow-x-auto md:sticky md:top-60" aria-label="Admin sections">
             {nav
               .filter((n) => n.show)
@@ -364,13 +366,13 @@ function AdminDashboard() {
                   onClick={() => go(n.id)}
                   aria-current={tab === n.id ? "page" : undefined}
                   className={`flex items-center gap-10 h-36 px-12 rounded-8 text-[13px] font-medium whitespace-nowrap transition-colors ${
-                    tab === n.id ? "bg-white text-[var(--lm-ink)] shadow-[inset_0_0_0_1px_var(--lm-line-2),0_1px_2px_rgba(16,16,16,0.05)]" : "text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)]"
+                    tab === n.id ? "bg-[var(--lm-tab-on)] text-[var(--lm-ink)] shadow-[inset_0_0_0_1px_var(--lm-line-2),0_1px_2px_rgba(16,16,16,0.05)]" : "text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)]"
                   }`}
                 >
                   {n.icon}
                   <span className="flex-1 text-left">{n.label}</span>
                   {!!n.badge && (
-                    <span className={`min-w-20 h-20 px-6 rounded-full text-[11px] flex items-center justify-center ${tab === n.id ? "bg-[var(--lm-ink)] text-white" : "lm-badge"}`}>
+                    <span className={`min-w-20 h-20 px-6 rounded-full text-[11px] flex items-center justify-center ${tab === n.id ? "bg-[var(--lm-ink)] text-[var(--lm-on-ink)]" : "lm-badge"}`}>
                       {n.badge}
                     </span>
                   )}
@@ -476,7 +478,7 @@ function Overview({ stats, can, onChanged, go }: { stats: Stats | null; can: (p:
             key={c.label}
             onClick={c.onClick}
             disabled={!c.onClick}
-            className={`lm-card text-left p-16 transition-shadow ${c.onClick ? "hover:shadow-md cursor-pointer" : "cursor-default"} ${c.accent ? "!border-[#f0c48a]" : ""}`}
+            className={`lm-card text-left p-16 transition-shadow ${c.onClick ? "hover:shadow-md cursor-pointer" : "cursor-default"} ${c.accent ? "!border-[var(--lm-warn-line)]" : ""}`}
           >
             <div className="flex items-center justify-between text-[var(--lm-ink-3)]">
               <span className="text-[12px] font-medium">{c.label}</span>
@@ -923,9 +925,23 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
   const adminTarget = user.role !== "customer";
   const canTouch = !isMe && (!adminTarget || myRole === "super_admin");
   const mismatch = wrongAccount(user);
-  // An AI account is assigned, but they haven't signed in to it on their computer yet
+  // An AI account is assigned, but they haven't signed in to it yet
   const waitingForSignIn = !!user.assigned_ai_email && !mismatch && !(user.claude_state === "connected" && !!user.claude_email);
   const appSettings = useAppSettings();
+  // AI plans connect inside AI Studio, each in a private folder on its server: admins can sign one out there
+  const plansOnServer = usePlanMode()?.mode === "server";
+  const planSignedIn = user.claude_state === "connected" || user.claude_state === "api_key";
+  const [confirmPlanOut, setConfirmPlanOut] = useState(false);
+  const signOutPlan = async () => {
+    const res = await fetch("/api/admin/ai-plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: user.id }),
+    }).catch(() => null);
+    const json = res ? await res.json().catch(() => ({})) : {};
+    setConfirmPlanOut(false);
+    return { error: res?.ok && json.success ? null : { message: json.error || "Couldn't sign out their AI plan. Try again." } };
+  };
   // The workspace requires an assigned AI account and this customer has none, so they can't build with their plan
   const blockedForNoAccount = !!appSettings?.require_assigned_ai && user.role === "customer" && !user.assigned_ai_email;
 
@@ -967,8 +983,8 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
-      <div className="absolute inset-0 bg-[rgba(20,20,20,0.25)] lm-fade-in" onClick={onClose} aria-hidden />
-      <aside ref={drawerRef} role="dialog" aria-modal="true" aria-label={`Account details for ${user.email}`} className="relative w-full max-w-[440px] h-full bg-white border-l border-[var(--lm-line)] shadow-2xl flex flex-col lm-pop-in">
+      <div className="absolute inset-0 bg-[var(--lm-scrim)] lm-fade-in" onClick={onClose} aria-hidden />
+      <aside ref={drawerRef} role="dialog" aria-modal="true" aria-label={`Account details for ${user.email}`} className="relative w-full max-w-[440px] h-full bg-[var(--lm-raised)] border-l border-[var(--lm-line)] shadow-2xl flex flex-col lm-pop-in">
         <div className="flex items-center justify-between px-20 h-60 border-b border-[var(--lm-line)]">
           <h2 className="text-[15px] font-semibold">Account details</h2>
           <button className="lm-btn lm-btn-ghost lm-icon-btn" onClick={onClose} aria-label="Close account details">
@@ -1041,7 +1057,7 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                 </>
               )}
               {user.status === "approved" && can("users.suspend") && (
-                <button className="lm-btn lm-btn-outline !text-[#a4321b]" disabled={!!busy} onClick={() => setDialog("suspend")}>
+                <button className="lm-btn lm-btn-outline !text-[var(--lm-danger-ink)]" disabled={!!busy} onClick={() => setDialog("suspend")}>
                   <UserX className="w-14 h-14" /> Suspend
                 </button>
               )}
@@ -1056,7 +1072,7 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                 </button>
               )}
               {can("users.delete") && user.role !== "super_admin" && (
-                <button className="lm-btn lm-btn-ghost !text-[#a4321b]" disabled={!!busy} onClick={() => setDialog("delete")}>
+                <button className="lm-btn lm-btn-ghost !text-[var(--lm-danger-ink)]" disabled={!!busy} onClick={() => setDialog("delete")}>
                   <Trash2 className="w-14 h-14" /> Delete account
                 </button>
               )}
@@ -1073,7 +1089,7 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                   For someone who can&apos;t get in, for example when the verification or password reset email doesn&apos;t reach them.
                 </p>
                 {user.must_change_password && (
-                  <p className="mt-8 text-[12px] leading-[18px] text-[#8a5d00]">
+                  <p className="mt-8 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
                     They have a temporary password and will choose their own the next time they sign in.
                   </p>
                 )}
@@ -1099,9 +1115,9 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
             <div className="flex items-center justify-between gap-8">
               <ClaudeCell user={user} />
               {user.ai_paused ? (
-                <span className="inline-flex items-center h-22 px-8 rounded-full text-[12px] font-medium bg-[#fdf1d8] text-[#8a5d00]">AI paused</span>
+                <span className="inline-flex items-center h-22 px-8 rounded-full text-[12px] font-medium bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]">AI paused</span>
               ) : (
-                <span className="inline-flex items-center h-22 px-8 rounded-full text-[12px] font-medium bg-[#e3f4ea] text-[#1d6b3c]">AI allowed</span>
+                <span className="inline-flex items-center h-22 px-8 rounded-full text-[12px] font-medium bg-[var(--lm-ok-bg)] text-[var(--lm-ok-ink)]">AI allowed</span>
               )}
             </div>
             <div className="mt-12">
@@ -1110,19 +1126,21 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                 <AssignedAccount user={user} editable={can("ai.manage") && (canTouch || isMe)} onAssign={() => setDialog("assign")} />
               </div>
             </div>
-            {waitingForSignIn && user.assigned_ai_email && <WaitingForSignIn email={user.assigned_ai_email} />}
+            {waitingForSignIn && user.assigned_ai_email && <WaitingForSignIn email={user.assigned_ai_email} onServer={plansOnServer} />}
             {blockedForNoAccount && (
-              <p role="status" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[#8a5d00]">
+              <p role="status" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
                 <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
                 <span>
                   {appSettings?.auto_link_ai
-                    ? "Your workspace requires an assigned AI account. Theirs is linked automatically when they connect their AI plan on their computer, or you can assign one now."
+                    ? `Your workspace requires an assigned AI account. Theirs is linked automatically when they connect their AI plan ${
+                        plansOnServer ? "in the AI tab" : "on their computer"
+                      }, or you can assign one now.`
                     : "Your workspace requires an assigned AI account, so they can't build with their own AI plan until you assign one."}
                 </span>
               </p>
             )}
             {mismatch && (
-              <p role="alert" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[#8a5d00]">
+              <p role="alert" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
                 <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
                 <span>
                   They connected {user.claude_email}, not the account assigned to them. Builds with their own AI plan are refused until they sign in
@@ -1131,7 +1149,7 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
               </p>
             )}
             {user.ai_shared > 0 && (
-              <p role="alert" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[#8a5d00]">
+              <p role="alert" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
                 <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
                 <span>
                   {user.ai_shared === 1 ? "1 other person has" : `${user.ai_shared} other people have`} connected the same AI account (
@@ -1154,7 +1172,38 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
               )}
             </dl>
             {user.claude_state === "api_key" && (
-              <p className="mt-8 text-[12px] text-[#8a5d00]">Their AI program is signed in with an API key, not a subscription plan.</p>
+              <p className="mt-8 text-[12px] text-[var(--lm-warn-ink)]">Their AI program is signed in with an API key, not a subscription plan.</p>
+            )}
+            {can("ai.manage") && canTouch && plansOnServer && planSignedIn && (
+              <div className="mt-12 rounded-10 bg-[var(--lm-chip)] px-12 py-10 text-[12px] leading-[18px] text-[var(--lm-ink-2)]">
+                {confirmPlanOut ? (
+                  <>
+                    <p>
+                      Sign out {user.claude_email || "their AI plan"} on the server? They can&apos;t build with their own AI plan until they connect
+                      it again themselves.
+                    </p>
+                    <div className="mt-8 flex gap-8">
+                      <button
+                        className="lm-btn lm-btn-dark !h-30 !px-10"
+                        disabled={!!busy}
+                        onClick={() => run("planout", signOutPlan, `AI plan signed out for ${user.email}.`)}
+                      >
+                        {busy === "planout" ? <Loader2 className="w-14 h-14 animate-spin" /> : <LogOut className="w-14 h-14" />} Sign out AI plan
+                      </button>
+                      <button className="lm-btn lm-btn-outline !h-30 !px-10" disabled={!!busy} onClick={() => setConfirmPlanOut(false)}>
+                        Keep it
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between gap-8">
+                    <span>Their AI plan is connected on this server. You can sign it out; only they can connect it again.</span>
+                    <button className="lm-btn lm-btn-outline !h-30 !px-10 shrink-0" disabled={!!busy} onClick={() => setConfirmPlanOut(true)}>
+                      <LogOut className="w-14 h-14" /> Sign out AI plan
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
             {can("ai.manage") && canTouch && (
               <div className="mt-12 flex gap-8">
@@ -1330,6 +1379,8 @@ function auditDetails(a: AuditRow) {
   if (a.action === "user.ai_account_assigned") {
     parts.push(`${d.from ? String(d.from) : "None"} → ${d.to ? String(d.to) : "None"}`);
     if (d.auto) parts.push("Linked automatically when they connected it");
+  } else if (a.action === "user.ai_plan_signed_out") {
+    if (d.account) parts.push(`AI account: ${String(d.account)}`);
   } else if (a.action === "settings.auto_link_ai") {
     parts.push(`${d.from ? "On" : "Off"} → ${d.to ? "On" : "Off"}`);
   } else if (a.action === "settings.model_access") {
@@ -1370,6 +1421,8 @@ function auditDetails(a: AuditRow) {
 // ---------------------------------------------------------------- settings
 
 function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => void }) {
+  const planMode = usePlanMode();
+  const plansOnServer = planMode?.mode === "server";
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState<"claude" | "assigned" | "autolink" | null>(null);
@@ -1455,8 +1508,9 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
               Customers build with their own AI plan
             </h2>
             <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
-              When on, customers can only build with their own AI plan, signed in on their own computer. API keys and other AI options are
-              hidden from them and refused by the server. Admin roles keep every option.
+              When on, customers can only build with their own AI plan,{" "}
+              {plansOnServer ? "connected in the AI tab with their own account" : "signed in on their own computer"}. API keys and other AI
+              options are hidden from them and refused by the server. Admin roles keep every option.
             </p>
           </div>
           <ToggleSwitch
@@ -1467,9 +1521,29 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
           />
         </div>
         <p className="mt-14 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-          A customer&apos;s AI plan only works when they run AI Studio on their own computer. AI Studio records which AI account and plan they
-          connected, and never stores their login. To stop one person from building, open them in User management and choose Pause AI.
+          {plansOnServer ? (
+            <>
+              Each person connects their own AI plan in the AI tab: they sign in on the official sign-in page, and the sign-in stays in a
+              private folder on this server that only their builds use. AI Studio never sees their password and never reads the sign-in.
+              To stop one person from building, open them in User management and choose Pause AI, or Sign out AI plan.
+            </>
+          ) : (
+            <>
+              A customer&apos;s AI plan only works when they run AI Studio on their own computer. AI Studio records which AI account and plan
+              they connected, and never stores their login. To stop one person from building, open them in User management and choose Pause
+              AI.
+            </>
+          )}
         </p>
+        {plansOnServer && planMode && !planMode.lasting && (
+          <p role="status" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
+            <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
+            <span>
+              Connected AI plans are kept in a temporary folder, so everyone has to connect again after each update or restart. Add a lasting
+              folder to the server (on Railway, a volume) and set AI_STUDIO_DATA_DIR to it.
+            </span>
+          </p>
+        )}
       </section>
 
       <section className="lm-card p-20 mt-16" aria-labelledby="set-assigned">
@@ -1497,7 +1571,7 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
           ) : unassigned > 0 ? (
             <div
               className={`mt-14 flex flex-wrap items-center gap-x-10 gap-y-8 rounded-10 px-12 py-10 text-[13px] ${
-                settings?.require_assigned_ai ? "bg-[#fdf1d8] text-[#8a5d00]" : "bg-[var(--lm-chip)] text-[var(--lm-ink-2)]"
+                settings?.require_assigned_ai ? "bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]" : "bg-[var(--lm-chip)] text-[var(--lm-ink-2)]"
               }`}
             >
               {settings?.require_assigned_ai && <AlertTriangle className="w-16 h-16 shrink-0" aria-hidden />}
@@ -1505,12 +1579,12 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
                 {unassigned === 1 ? "1 approved customer has" : `${unassigned} approved customers have`} no AI account assigned
                 {settings?.require_assigned_ai ? ", so they can't build with their own plan." : "."}
               </span>
-              <button type="button" className="lm-btn lm-btn-outline !h-30 !bg-white" onClick={showUnassigned}>
+              <button type="button" className="lm-btn lm-btn-outline !h-30" onClick={showUnassigned}>
                 Show them
               </button>
             </div>
           ) : (
-            <p className="mt-14 flex items-center gap-6 text-[13px] text-[#1d6b3c]">
+            <p className="mt-14 flex items-center gap-6 text-[13px] text-[var(--lm-ok-ink)]">
               <Check className="w-14 h-14 shrink-0" aria-hidden /> Every approved customer has an AI account assigned.
             </p>
           ))}
@@ -1521,8 +1595,8 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
               Link AI accounts automatically
             </h3>
             <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
-              When on, the first AI account a customer connects on their own computer is assigned to them, unless it already belongs to
-              someone else. After that they can only build while signed in to it. You can still change it from their account in User
+              When on, the first AI account a customer connects {plansOnServer ? "in the AI tab" : "on their own computer"} is assigned to
+              them, unless it already belongs to someone else. After that they can only build while signed in to it. You can still change it from their account in User
               management.
             </p>
           </div>
@@ -1632,7 +1706,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
         : status.check_ok === false
           ? "rejected"
           : null;
-  const warn = "mt-10 flex gap-6 text-[12px] leading-[18px] text-[#8a5d00]";
+  const warn = "mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]";
 
   return (
     <section className="lm-card p-20" aria-labelledby="set-workspace-key">
@@ -1669,7 +1743,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
           <div className="flex flex-wrap items-center gap-8">
             <span
               className={`inline-flex items-center h-22 px-8 rounded-full text-[12px] font-medium ${
-                problem ? "bg-[#fdf1d8] text-[#8a5d00]" : "bg-[#e3f4ea] text-[#1d6b3c]"
+                problem ? "bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]" : "bg-[var(--lm-ok-bg)] text-[var(--lm-ok-ink)]"
               }`}
             >
               {problem ? "Needs attention" : "Connected"}
@@ -1714,7 +1788,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
               </button>
             )}
             <button
-              className="lm-btn lm-btn-ghost !h-32 !text-[#a4321b]"
+              className="lm-btn lm-btn-ghost !h-32 !text-[var(--lm-danger-ink)]"
               disabled={!!busy}
               onClick={() => {
                 setRemoveError("");
@@ -1774,7 +1848,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
             </div>
           </div>
           {error && (
-            <p role="alert" className="mt-6 text-[12px] text-[#a4321b]">
+            <p role="alert" className="mt-6 text-[12px] text-[var(--lm-danger-ink)]">
               {error}
             </p>
           )}
@@ -1796,7 +1870,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
               : `${status.members} ${status.members === 1 ? "person" : "people"} besides Super Admins can use it.`}
             {status.at_limit > 0 && ` ${status.at_limit} reached their monthly limit.`}
           </span>
-          <button type="button" className="lm-btn lm-btn-outline !h-30 !bg-white" onClick={() => go("users", { claude: "workspace" })}>
+          <button type="button" className="lm-btn lm-btn-outline !h-30" onClick={() => go("users", { claude: "workspace" })}>
             Manage who can use it
           </button>
         </div>
@@ -1829,7 +1903,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
           <button className="lm-btn lm-btn-ghost" onClick={() => setConfirmRemove(false)} disabled={busy === "remove"}>
             Cancel
           </button>
-          <button className="lm-btn lm-btn-dark !bg-[#b3361d]" onClick={remove} disabled={busy === "remove"}>
+          <button className="lm-btn lm-btn-danger" onClick={remove} disabled={busy === "remove"}>
             {busy === "remove" && <Loader2 className="w-14 h-14 animate-spin" />} Remove key
           </button>
         </div>
@@ -1857,11 +1931,11 @@ function EncryptionSetup({ envName, tooShort, connected }: { envName: string; to
       setCopied(false);
     }
   };
-  const code = "font-mono text-[12px] rounded-4 bg-white px-4 py-1 border border-[#f0dcb8]";
+  const code = "font-mono text-[12px] rounded-4 bg-[var(--lm-surface)] px-4 py-1 border border-[var(--lm-warn-line)]";
   return (
-    <div className="mt-14 rounded-12 border border-[#f0c48a] bg-[#fffaf0] p-14 text-[13px]">
+    <div className="mt-14 rounded-12 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] p-14 text-[13px]">
       <div className="flex items-start gap-8 font-medium text-[var(--lm-ink)]">
-        <AlertTriangle className="w-16 h-16 shrink-0 mt-1 text-[#8a5d00]" aria-hidden />
+        <AlertTriangle className="w-16 h-16 shrink-0 mt-1 text-[var(--lm-warn-ink)]" aria-hidden />
         {tooShort ? `${envName} is too short` : "One setup step first"}
       </div>
       <p className="mt-6 leading-[19px] text-[var(--lm-ink-2)]">
@@ -1873,11 +1947,11 @@ function EncryptionSetup({ envName, tooShort, connected }: { envName: string; to
       <ol className="mt-10 flex flex-col gap-8 list-decimal pl-20 leading-[19px] text-[var(--lm-ink-2)]">
         <li>
           Make a random value:{" "}
-          <button type="button" className="lm-btn lm-btn-outline !h-28 !px-8 !bg-white ml-4 align-middle" onClick={make}>
+          <button type="button" className="lm-btn lm-btn-outline !h-28 !px-8 ml-4 align-middle" onClick={make}>
             <Copy className="w-12 h-12" aria-hidden /> {value ? "Make another" : "Copy a random value"}
           </button>
           {value && copied && (
-            <span role="status" className="ml-8 text-[12px] text-[#1d6b3c]">
+            <span role="status" className="ml-8 text-[12px] text-[var(--lm-ok-ink)]">
               Copied
             </span>
           )}
@@ -1913,7 +1987,7 @@ function ToggleSwitch({ checked, label, busy, onChange }: { checked: boolean | n
       onClick={() => onChange(!checked)}
       className={`relative shrink-0 w-[44px] h-[26px] rounded-full transition-colors ${checked ? "bg-[var(--lm-ink)]" : "bg-[var(--lm-line-2,#d4d4d4)]"} disabled:opacity-60`}
     >
-      <span className={`absolute top-[3px] w-[20px] h-[20px] rounded-full bg-white shadow transition-all ${checked ? "left-[21px]" : "left-[3px]"}`} />
+      <span className={`absolute top-[3px] w-[20px] h-[20px] rounded-full shadow transition-all ${checked ? "left-[21px] bg-[var(--lm-bg)]" : "left-[3px] bg-white"}`} />
     </button>
   );
 }
@@ -2039,7 +2113,7 @@ function ModelAccessCard({ saved, ownPlanOnly, onSaved }: { saved: BlockedModels
         </p>
       )}
       {stuck.length > 0 && (
-        <p role="alert" className="mt-12 flex gap-6 text-[12px] leading-[18px] text-[#8a5d00]">
+        <p role="alert" className="mt-12 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
           <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
           <span>
             {stuck.map((r) => ROLE_LABEL[r]).join(" and ")} accounts have no model they can use, so they can&apos;t build. Turn on at least one
@@ -2069,7 +2143,7 @@ function ClaudeCell({ user }: { user: AdminUser }) {
   // Assigned an AI account but never connected one: they still have to sign in to it on their computer
   const waiting = state === "never" && !!user.assigned_ai_email;
   const tone =
-    state === "connected" ? "bg-[var(--lm-ok)]" : waiting || state === "api_key" || state === "signed_out" ? "bg-[#e0a43a]" : "bg-[var(--lm-ink-3)]";
+    state === "connected" ? "bg-[var(--lm-ok)]" : waiting || state === "api_key" || state === "signed_out" ? "bg-[var(--lm-warn)]" : "bg-[var(--lm-ink-3)]";
   const warning = wrongAccount(user) ? "Wrong account" : user.ai_shared > 0 ? "Shared" : null;
   return (
     <span className="inline-flex items-center gap-6" title={user.claude_email || undefined}>
@@ -2079,7 +2153,7 @@ function ClaudeCell({ user }: { user: AdminUser }) {
         {state === "connected" && user.claude_plan ? ` · ${planLabel(user.claude_plan)}` : ""}
       </span>
       {warning && (
-        <span className="inline-flex items-center gap-4 h-20 px-6 rounded-full text-[11px] font-medium bg-[#fdf1d8] text-[#8a5d00]">
+        <span className="inline-flex items-center gap-4 h-20 px-6 rounded-full text-[11px] font-medium bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]">
           <AlertTriangle className="w-12 h-12" aria-hidden /> {warning}
         </span>
       )}
@@ -2221,7 +2295,7 @@ function AddUserDialog({
     <Dialog open={open} onClose={busy ? undefined : onClose} labelledBy="add-user-title">
       {done ? (
         <div>
-          <div className="w-40 h-40 rounded-full bg-[#e3f4ea] text-[#1d6b3c] flex items-center justify-center">
+          <div className="w-40 h-40 rounded-full bg-[var(--lm-ok-bg)] text-[var(--lm-ok-ink)] flex items-center justify-center">
             <Check className="w-20 h-20" />
           </div>
           <h2 id="add-user-title" className="mt-12 text-[18px] font-semibold tracking-[-0.01em]">
@@ -2255,12 +2329,12 @@ function AddUserDialog({
             <label className="flex flex-col gap-6">
               <span className="text-[13px] font-medium">Full name</span>
               <TextInput value={name} onChange={(e) => setName(e.target.value)} invalid={!!show("name")} autoComplete="off" maxLength={100} autoFocus />
-              {show("name") && <span className="text-[12px] text-[#a4321b]">{show("name")}</span>}
+              {show("name") && <span className="text-[12px] text-[var(--lm-danger-ink)]">{show("name")}</span>}
             </label>
             <label className="flex flex-col gap-6">
               <span className="text-[13px] font-medium">Email</span>
               <TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} invalid={!!show("email")} autoComplete="off" placeholder="name@company.com" />
-              {show("email") && <span className="text-[12px] text-[#a4321b]">{show("email")}</span>}
+              {show("email") && <span className="text-[12px] text-[var(--lm-danger-ink)]">{show("email")}</span>}
             </label>
             <label className="flex flex-col gap-6">
               <span className="text-[13px] font-medium">Role</span>
@@ -2415,7 +2489,7 @@ function WorkspaceChip({ user }: { user: AdminUser }) {
   return (
     <span
       className={`inline-flex items-center gap-4 h-20 px-6 rounded-full text-[11px] font-medium ${
-        usedUp ? "bg-[#fdf1d8] text-[#8a5d00]" : "bg-[var(--lm-chip)] text-[var(--lm-ink-2)]"
+        usedUp ? "bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]" : "bg-[var(--lm-chip)] text-[var(--lm-ink-2)]"
       }`}
       title={`Can build with the workspace AI key: ${user.workspace_ai_builds}${limit != null ? ` of ${limit}` : ""} builds this month`}
     >
@@ -2479,7 +2553,7 @@ function WorkspaceAccess({
   };
   const limitChanged = limit.trim() !== (user.workspace_ai_limit?.toString() || "");
   const usedUp = !superAdmin && user.workspace_ai && user.workspace_ai_limit != null && user.workspace_ai_builds >= user.workspace_ai_limit;
-  const warn = "mt-10 flex gap-6 text-[12px] leading-[18px] text-[#8a5d00]";
+  const warn = "mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]";
 
   return (
     <>
@@ -2550,7 +2624,7 @@ function WorkspaceAccess({
         )}
 
         {error && (
-          <p role="alert" className="mt-8 text-[12px] text-[#a4321b]">
+          <p role="alert" className="mt-8 text-[12px] text-[var(--lm-danger-ink)]">
             {error}
           </p>
         )}
@@ -2586,25 +2660,37 @@ function WorkspaceAccess({
 }
 
 /** The AI account an admin assigns: the email of the plan or seat this person must build with. */
-/** What to send someone so they can connect the AI account assigned to them: they sign in themselves, on their own computer. */
-const aiSignInSteps = (email: string) =>
-  [
-    "How to connect your AI plan to AI Studio:",
-    "1. Run AI Studio on your own computer and open the AI tab. An AI plan can't connect on the online site.",
-    "2. If the AI program isn't installed, install it with the command shown there.",
-    `3. In a terminal on that computer, run: claude auth login`,
-    `   Sign in with ${email}. The login code is sent to that email.`,
-    "4. In the AI tab, press Check again. You'll show as Connected.",
-  ].join("\n");
+/**
+ * What to send someone so they can connect the AI account assigned to them: they sign in themselves, on their
+ * own computer, or in the AI tab when AI plans connect on this server.
+ */
+const aiSignInSteps = (email: string, onServer: boolean) =>
+  (onServer
+    ? [
+        "How to connect your AI plan to AI Studio:",
+        "1. Sign in to AI Studio and open the AI tab.",
+        "2. Press Connect your AI plan, then Open the sign-in page.",
+        `3. Sign in there with ${email} and approve. If a login code is needed, it is sent to that email.`,
+        "4. Copy the code the page shows, paste it in the AI tab and press Connect. You'll show as Connected.",
+      ]
+    : [
+        "How to connect your AI plan to AI Studio:",
+        "1. Run AI Studio on your own computer and open the AI tab. An AI plan can't connect on the online site.",
+        "2. If the AI program isn't installed, install it with the command shown there.",
+        `3. In a terminal on that computer, run: claude auth login`,
+        `   Sign in with ${email}. The login code is sent to that email.`,
+        "4. In the AI tab, press Check again. You'll show as Connected.",
+      ]
+  ).join("\n");
 
 /**
- * An AI account is assigned but they haven't signed in to it yet. "Connected" comes from their own computer:
- * AI Studio can't sign in for them, and an AI plan can't connect on the online site.
+ * An AI account is assigned but they haven't signed in to it yet. "Connected" comes from their own sign-in:
+ * AI Studio can't sign in for them.
  */
-function WaitingForSignIn({ email }: { email: string }) {
+function WaitingForSignIn({ email, onServer }: { email: string; onServer: boolean }) {
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(aiSignInSteps(email));
+      await navigator.clipboard.writeText(aiSignInSteps(email, onServer));
       toast.success("Sign-in steps copied. Send them to this person.");
     } catch {
       toast.error("Couldn't copy the steps.");
@@ -2614,13 +2700,20 @@ function WaitingForSignIn({ email }: { email: string }) {
     <div role="status" className="mt-10 rounded-10 bg-[var(--lm-chip)] px-12 py-10 text-[12px] leading-[18px] text-[var(--lm-ink-2)]">
       <div className="flex gap-6">
         <Clock className="w-14 h-14 shrink-0 mt-2" aria-hidden />
-        <span>
-          Waiting for them to sign in. They show as Connected once they sign in to <b className="font-medium break-all">{email}</b> in the AI tab
-          of AI Studio running on their own computer. That&apos;s when the login code is emailed to that address. AI Studio can&apos;t sign in for
-          them, and an AI plan can&apos;t connect on the online site.
-        </span>
+        {onServer ? (
+          <span>
+            Waiting for them to connect. They show as Connected once they press Connect your AI plan in the AI tab and sign in to{" "}
+            <b className="font-medium break-all">{email}</b> on the official sign-in page. AI Studio can&apos;t sign in for them.
+          </span>
+        ) : (
+          <span>
+            Waiting for them to sign in. They show as Connected once they sign in to <b className="font-medium break-all">{email}</b> in the AI
+            tab of AI Studio running on their own computer. That&apos;s when the login code is emailed to that address. AI Studio can&apos;t sign
+            in for them, and an AI plan can&apos;t connect on the online site.
+          </span>
+        )}
       </div>
-      <button type="button" className="lm-btn lm-btn-outline !h-28 !px-10 !bg-white mt-8" onClick={copy}>
+      <button type="button" className="lm-btn lm-btn-outline !h-28 !px-10 mt-8" onClick={copy}>
         <Copy className="w-12 h-12" aria-hidden /> Copy sign-in steps for them
       </button>
     </div>
@@ -2680,9 +2773,10 @@ const personName = (p: { email: string; name: string | null }) => p.name || p.em
 const listNames = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`);
 
 /**
- * Choose the AI account someone builds with: the one signed in on their computer, one from the workspace's
- * list, or another email. They still sign in to it themselves, on their own computer (AI Studio never signs
- * in for anyone); this records which account is theirs. Each account can belong to one person.
+ * Choose the AI account someone builds with: the one they connected, one from the workspace's list, or
+ * another email. They still sign in to it themselves, on their own computer or in the AI tab when AI plans
+ * connect on this server (AI Studio never signs in for anyone); this records which account is theirs. Each
+ * account can belong to one person.
  */
 function AssignAccountDialog({ open, user, onClose, onChanged }: { open: boolean; user: AdminUser; onClose: () => void; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -2696,8 +2790,9 @@ function AssignAccountDialog({ open, user, onClose, onChanged }: { open: boolean
 function AssignAccountForm({ user, onBusy, onClose, onChanged }: { user: AdminUser; onBusy: (busy: boolean) => void; onClose: () => void; onChanged: () => void }) {
   const { accounts, error: listError, reload } = useAiAccountList(true);
   const appSettings = useAppSettings();
+  const plansOnServer = usePlanMode()?.mode === "server";
   const current = user.assigned_ai_email?.trim().toLowerCase() || null;
-  // The account signed in on their computer, as AI Studio last saw it
+  // The account they connected, as AI Studio last saw it
   const connected = user.claude_state === "connected" && user.claude_email ? user.claude_email.trim().toLowerCase() : null;
   const [choice, setChoice] = useState(() => current || connected || OTHER_ACCOUNT);
   const [other, setOther] = useState("");
@@ -2747,7 +2842,9 @@ function AssignAccountForm({ user, onBusy, onClose, onChanged }: { user: AdminUs
     toast.success(
       chosen === connected
         ? `${chosen} assigned to ${user.email}.`
-        : `${chosen} assigned to ${user.email}. They show as Connected once they sign in to it on their own computer.`,
+        : `${chosen} assigned to ${user.email}. They show as Connected once they ${
+            plansOnServer ? "connect it in the AI tab" : "sign in to it on their own computer"
+          }.`,
     );
     onChanged();
     onClose();
@@ -2791,7 +2888,8 @@ function AssignAccountForm({ user, onBusy, onClose, onChanged }: { user: AdminUs
       </h2>
       <p className="mt-6 text-[14px] leading-[21px] text-[var(--lm-ink-2)]">
         Choose the AI account <b className="font-medium text-[var(--lm-ink)] break-all">{user.full_name || user.email}</b> builds with. They sign in to
-        it themselves, in the AI tab on their own computer: AI Studio never signs in for them, and each account can belong to one person.
+        it themselves, in the AI tab{plansOnServer ? "" : " on their own computer"}: AI Studio never signs in for them, and each account can
+        belong to one person.
       </p>
 
       <fieldset className="mt-16 flex flex-col gap-14">
@@ -2881,7 +2979,7 @@ function AssignAccountForm({ user, onBusy, onClose, onChanged }: { user: AdminUs
           <div className={sectionTitle}>Or enter one</div>
           <div
             className={`mt-6 rounded-10 border px-12 py-10 transition-colors ${
-              choice === OTHER_ACCOUNT ? "border-[var(--lm-ink)] bg-white" : "border-[var(--lm-line)]"
+              choice === OTHER_ACCOUNT ? "border-[var(--lm-ink)] bg-[var(--lm-tab-on)]" : "border-[var(--lm-line)]"
             }`}
           >
             <label className="flex items-center gap-10 cursor-pointer text-[13px] font-medium">
@@ -2907,9 +3005,19 @@ function AssignAccountForm({ user, onBusy, onClose, onChanged }: { user: AdminUs
 
       <div className="mt-14">
         <InfoNote>
-          Each AI account belongs to one person and only works on the computer where they signed in to it, not on the online site. To let
-          people build online with your access, turn on <b className="font-medium">Can build with the workspace AI key</b> for them in their
-          account details.
+          {plansOnServer ? (
+            <>
+              Each AI account belongs to one person, who connects it themselves in the AI tab; only their own builds use it. To let people
+              build with your access instead, turn on <b className="font-medium">Can build with the workspace AI key</b> for them in their
+              account details.
+            </>
+          ) : (
+            <>
+              Each AI account belongs to one person and only works on the computer where they signed in to it, not on the online site. To
+              let people build online with your access, turn on <b className="font-medium">Can build with the workspace AI key</b> for them in
+              their account details.
+            </>
+          )}
         </InfoNote>
       </div>
 
@@ -2921,7 +3029,7 @@ function AssignAccountForm({ user, onBusy, onClose, onChanged }: { user: AdminUs
 
       <div className="mt-18 flex flex-wrap items-center justify-end gap-8">
         {current && (
-          <button type="button" className="lm-btn lm-btn-ghost !text-[#a4321b] mr-auto" onClick={unassign} disabled={!!busy}>
+          <button type="button" className="lm-btn lm-btn-ghost !text-[var(--lm-danger-ink)] mr-auto" onClick={unassign} disabled={!!busy}>
             {busy === "remove" && <Loader2 className="w-14 h-14 animate-spin" />} Remove assignment
           </button>
         )}
@@ -2959,7 +3067,7 @@ function AccountOption({
   return (
     <div
       className={`flex items-start gap-8 rounded-10 border px-12 py-10 transition-colors ${
-        checked ? "border-[var(--lm-ink)] bg-white" : "border-[var(--lm-line)]"
+        checked ? "border-[var(--lm-ink)] bg-[var(--lm-tab-on)]" : "border-[var(--lm-line)]"
       } ${disabled ? "bg-[var(--lm-chip)]" : ""}`}
     >
       <label className={`flex-1 min-w-0 flex items-start gap-10 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}>
@@ -2975,7 +3083,7 @@ function AccountOption({
         <span className="min-w-0">
           <span className={`block text-[13px] font-medium break-all ${disabled ? "text-[var(--lm-ink-3)]" : ""}`}>{title}</span>
           {meta && <span className="block mt-2 text-[12px] text-[var(--lm-ink-3)]">{meta}</span>}
-          {warn && <span className="block mt-2 text-[12px] leading-[17px] text-[#8a5d00]">{warn}</span>}
+          {warn && <span className="block mt-2 text-[12px] leading-[17px] text-[var(--lm-warn-ink)]">{warn}</span>}
         </span>
       </label>
       {action}
@@ -3029,7 +3137,7 @@ function ReasonDialog({
           Cancel
         </button>
         <button
-          className="lm-btn lm-btn-dark !bg-[#b3361d]"
+          className="lm-btn lm-btn-danger"
           disabled={busy}
           onClick={async () => {
             setBusy(true);
@@ -3080,7 +3188,7 @@ function DeleteDialog({ open, email, onClose, onConfirm }: { open: boolean; emai
           Cancel
         </button>
         <button
-          className="lm-btn lm-btn-dark !bg-[#b3361d]"
+          className="lm-btn lm-btn-danger"
           disabled={!matches || busy}
           onClick={async () => {
             setBusy(true);

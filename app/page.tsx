@@ -440,8 +440,8 @@ export default function HomePage() {
         </main>
       </div>
 
-      {/* Outside the night wrapper: dialogs keep the light look, like the other dialogs of the app */}
-      <div className="lm-app lm-day">
+      {/* The settings dialog, in the same dark look as the rest of the app */}
+      <div className="lm-app">
         <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       </div>
     </>

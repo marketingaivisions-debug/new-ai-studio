@@ -23,10 +23,10 @@ const ACCESS: { value: 'anyone' | 'signed_in' | 'admins'; label: string; hint: s
 ];
 
 const STATUS: Record<string, [string, string]> = {
-  ACTIVE: ['Connected', 'bg-[#e8f6ee] text-[var(--lm-ok)]'],
-  INITIATED: ['Waiting for sign-in', 'bg-[#fff4e5] text-[#b45309]'],
-  EXPIRED: ['Expired, reconnect', 'bg-[#fdecec] text-[#c2410c]'],
-  FAILED: ['Failed, reconnect', 'bg-[#fdecec] text-[#c2410c]'],
+  ACTIVE: ['Connected', 'bg-[var(--lm-ok-bg)] text-[var(--lm-ok)]'],
+  INITIATED: ['Waiting for sign-in', 'bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]'],
+  EXPIRED: ['Expired, reconnect', 'bg-[var(--lm-danger-bg)] text-[var(--lm-danger-ink)]'],
+  FAILED: ['Failed, reconnect', 'bg-[var(--lm-danger-bg)] text-[var(--lm-danger-ink)]'],
   INACTIVE: ['Turned off', 'bg-[var(--lm-chip)] text-[var(--lm-ink-3)]'],
 };
 
@@ -231,7 +231,7 @@ export default function ConnectedApps({
                           </button>
                         )}
                         <button
-                          className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[#c2410c] hover:bg-[var(--lm-chip)]"
+                          className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[var(--lm-danger-ink)] hover:bg-[var(--lm-chip)]"
                           title="Disconnect"
                           aria-label={`Disconnect ${tk?.name || c.toolkit}`}
                           onClick={() => disconnect(c.toolkit)}
@@ -284,7 +284,7 @@ export default function ConnectedApps({
                           </button>
                         )}
                         <button
-                          className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[#c2410c] hover:bg-[var(--lm-chip)]"
+                          className="lm-icon-btn rounded-8 text-[var(--lm-ink-3)] hover:text-[var(--lm-danger-ink)] hover:bg-[var(--lm-chip)]"
                           aria-label={`Stop allowing ${a.tool_slug}`}
                           title="Stop allowing"
                           onClick={() => removeAction(a.tool_slug)}
@@ -373,9 +373,11 @@ export default function ConnectedApps({
 
 function Logo({ toolkit, slug }: { toolkit?: Toolkit; slug: string }) {
   const [broken, setBroken] = useState(false);
+  const showLogo = Boolean(toolkit?.logo) && !broken;
   return (
-    <div className="w-32 h-32 rounded-8 bg-white border border-[var(--lm-line)] flex items-center justify-center shrink-0 overflow-hidden">
-      {toolkit?.logo && !broken ? (
+    // Logos are drawn for a white background, so their tile stays white in the dark look
+    <div className={`w-32 h-32 rounded-8 ${showLogo ? 'bg-white' : 'bg-[var(--lm-chip)]'} border border-[var(--lm-line)] flex items-center justify-center shrink-0 overflow-hidden`}>
+      {showLogo && toolkit?.logo ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={toolkit.logo} alt="" className="w-20 h-20 object-contain" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
       ) : (
@@ -473,7 +475,7 @@ function AllowDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-16">
-      <div className="absolute inset-0 bg-black/30" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-[var(--lm-scrim)]" onClick={onClose} aria-hidden />
       <div
         ref={dialogRef}
         role="dialog"

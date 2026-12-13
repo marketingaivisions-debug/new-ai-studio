@@ -1,12 +1,15 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
-declare global {
-  var activeSandbox: any;
-}
+// Looks for missing-package errors in the signed-in person's own sandbox
+export async function GET(request: NextRequest) {
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
 
-export async function GET() {
   try {
-    if (!global.activeSandbox) {
+    const provider = sandboxManager.getProvider(who.owner);
+    if (!provider) {
       return NextResponse.json({ 
         success: false, 
         error: 'No active sandbox' 
@@ -19,13 +22,10 @@ export async function GET() {
     
     // Check if there's an error file from previous runs
     try {
-      const catResult = await global.activeSandbox.runCommand({
-        cmd: 'cat',
-        args: ['/tmp/vite-errors.json']
-      });
+      const catResult = await provider.runCommand('cat /tmp/vite-errors.json');
       
       if (catResult.exitCode === 0) {
-        const errorFileContent = await catResult.stdout();
+        const errorFileContent = catResult.stdout;
         const data = JSON.parse(errorFileContent);
         errors.push(...(data.errors || []));
       }
@@ -35,23 +35,18 @@ export async function GET() {
     
     // Look for any Vite-related log files that might contain errors
     try {
-      const findResult = await global.activeSandbox.runCommand({
-        cmd: 'find',
-        args: ['/tmp', '-name', '*vite*', '-type', 'f']
-      });
+      const findResult = await provider.runCommand('find /tmp -name *vite* -type f');
       
       if (findResult.exitCode === 0) {
-        const logFiles = (await findResult.stdout()).split('\n').filter((f: string) => f.trim());
+        const logFiles = findResult.stdout.split('\n').filter((f: string) => f.trim().startsWith('/'));
         
         for (const logFile of logFiles.slice(0, 3)) {
           try {
-            const grepResult = await global.activeSandbox.runCommand({
-              cmd: 'grep',
-              args: ['-i', 'failed to resolve import', logFile]
-            });
+            // The log's lines about failed imports (the command runs without a shell, so read it whole)
+            const grepResult = await provider.runCommand(`cat ${logFile.trim()}`);
             
             if (grepResult.exitCode === 0) {
-              const errorLines = (await grepResult.stdout()).split('\n').filter((line: string) => line.trim());
+              const errorLines = grepResult.stdout.split('\n').filter((line: string) => /failed to resolve import/i.test(line));
               
               for (const line of errorLines) {
                 // Extract package name from error line

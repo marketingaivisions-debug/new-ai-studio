@@ -1,4 +1,11 @@
 // Using direct fetch to Morph's OpenAI-compatible API to avoid SDK type issues
+import type { SandboxFileCache } from '@/types/sandbox';
+
+/** The file cache and written-files list of the sandbox being edited (the signed-in person's own). */
+export interface MorphSandboxState {
+  fileCache?: SandboxFileCache | null;
+  existingFiles?: Set<string>;
+}
 
 export interface MorphEditBlock {
   targetFile: string;
@@ -76,10 +83,11 @@ export function parseMorphEdits(text: string): MorphEditBlock[] {
 }
 
 // Read a file from sandbox: prefers cache, then sandbox.files, then commands.run("cat ...")
-async function readFileFromSandbox(sandbox: any, normalizedPath: string, fullPath: string): Promise<string> {
+async function readFileFromSandbox(sandbox: any, normalizedPath: string, fullPath: string, state?: MorphSandboxState): Promise<string> {
   // Try backend cache first
-  if ((global as any).sandboxState?.fileCache?.files?.[normalizedPath]?.content) {
-    return (global as any).sandboxState.fileCache.files[normalizedPath].content as string;
+  const cached = state?.fileCache?.files?.[normalizedPath]?.content;
+  if (cached) {
+    return cached;
   }
 
   // Try E2B files API
@@ -116,7 +124,7 @@ async function readFileFromSandbox(sandbox: any, normalizedPath: string, fullPat
 }
 
 // Write a file to sandbox and update cache
-async function writeFileToSandbox(sandbox: any, normalizedPath: string, fullPath: string, content: string): Promise<void> {
+async function writeFileToSandbox(sandbox: any, normalizedPath: string, fullPath: string, content: string, state?: MorphSandboxState): Promise<void> {
   // Provider pattern (writeFile)
   if (typeof sandbox?.writeFile === 'function') {
     await sandbox.writeFile(normalizedPath, content);
@@ -166,14 +174,14 @@ print("WROTE:${fullPath}")
   }
 
   // Update backend cache if available
-  if ((global as any).sandboxState?.fileCache) {
-    (global as any).sandboxState.fileCache.files[normalizedPath] = {
+  if (state?.fileCache) {
+    state.fileCache.files[normalizedPath] = {
       content,
       lastModified: Date.now()
     };
   }
-  if ((global as any).existingFiles) {
-    (global as any).existingFiles.add(normalizedPath);
+  if (state?.existingFiles) {
+    state.existingFiles.add(normalizedPath);
   }
 }
 
@@ -182,6 +190,8 @@ export async function applyMorphEditToFile(params: {
   targetPath: string;
   instructions: string;
   updateSnippet: string;
+  /** The cache of the same sandbox: the caller's own */
+  state?: MorphSandboxState;
 }): Promise<MorphApplyResult> {
   try {
     if (!process.env.MORPH_API_KEY) {
@@ -191,7 +201,7 @@ export async function applyMorphEditToFile(params: {
     const { normalizedPath, fullPath } = normalizeProjectPath(params.targetPath);
 
     // Read original code (existence validation happens here)
-    const initialCode = await readFileFromSandbox(params.sandbox, normalizedPath, fullPath);
+    const initialCode = await readFileFromSandbox(params.sandbox, normalizedPath, fullPath, params.state);
 
     const resp = await morphChatCompletionsCreate({
       model: 'morph-v3-large',
@@ -208,7 +218,7 @@ export async function applyMorphEditToFile(params: {
       return { success: false, error: 'Morph returned empty content', normalizedPath };
     }
 
-    await writeFileToSandbox(params.sandbox, normalizedPath, fullPath, mergedCode);
+    await writeFileToSandbox(params.sandbox, normalizedPath, fullPath, mergedCode, params.state);
 
     return { success: true, normalizedPath, mergedCode };
   } catch (error) {

@@ -54,7 +54,7 @@ const usesWorkspaceKey = (access: AiAccess, model: string) =>
   model.startsWith('anthropic/') && !!access.workspace_ai?.connected && !!access.workspace_ai.allowed;
 
 export const CLAUDE_CODE_REQUIRED =
-  'AI Studio builds with your own AI plan. Open the AI tab, connect your AI plan on this computer, then try again.';
+  'AI Studio builds with your own AI plan. Open the AI tab, connect your AI plan, then try again.';
 
 /** Same text as ASSIGNED_ACCOUNT_MESSAGE in components/lovable/useAiConfig.ts (that file is client-only) */
 export const AI_ACCOUNT_REQUIRED =
@@ -62,7 +62,7 @@ export const AI_ACCOUNT_REQUIRED =
 
 /** With automatic linking on, connecting their plan assigns it. Same text as CONNECT_ACCOUNT_MESSAGE in useAiConfig.ts */
 export const AI_ACCOUNT_CONNECT_FIRST =
-  'Connect your AI plan first: open the AI tab and sign in with your own account on this computer. The first AI account you connect becomes yours, then try again.';
+  'Connect your AI plan first: open the AI tab and connect it with your own account. The first AI account you connect becomes yours, then try again.';
 
 /**
  * Whether this person may run AI with `model`. Enforced on the server for every AI request:

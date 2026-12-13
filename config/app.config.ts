@@ -1,6 +1,8 @@
 // Application Configuration
 // This file contains all configurable settings for the application
 
+import { apiModelDisplayName, isApiModelId, parseApiModelId } from '@/lib/ai/api-providers';
+
 /**
  * Every current model AI Studio can build with. `id` is the exact API model id (keep it in step
  * with the provider's model list); `name` is what people see. Each model is offered two ways:
@@ -53,6 +55,8 @@ const LEGACY_MODEL_IDS: Record<string, string> = {
 
 /** The studio model behind "anthropic/<id>" or "claude-code/<id>", if it is one. */
 export function studioModel(modelId: string): StudioModel | undefined {
+  // Another provider's model ("api:custom/claude-opus-5-5"), even when its name matches one of ours
+  if (isApiModelId(modelId)) return undefined;
   const id = modelId.slice(modelId.indexOf('/') + 1);
   return STUDIO_MODELS.find((m) => m.id === id);
 }
@@ -252,6 +256,9 @@ export const appConfig = {
 /** A model id AI Studio can run (old ids are upgraded), or null if it isn't one. */
 export function normalizeModel(modelId: string | null | undefined): string | null {
   if (!modelId) return null;
+  // A model of one of the OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts).
+  // Whether the server has that provider set up is checked on the server, before the model is used.
+  if (isApiModelId(modelId)) return parseApiModelId(modelId) ? modelId : null;
   const id = LEGACY_MODEL_IDS[modelId] || modelId;
   return appConfig.ai.availableModels.includes(id) ? id : null;
 }
@@ -270,7 +277,12 @@ export function modelAccessKey(modelId: string): string {
 
 /** A readable name for a model access key: "Fable 5.2", "GPT-5". */
 export function modelAccessName(key: string): string {
-  return STUDIO_MODELS.find((m) => m.id === key)?.name || appConfig.ai.modelDisplayNames[key] || key;
+  return STUDIO_MODELS.find((m) => m.id === key)?.name || appConfig.ai.modelDisplayNames[key] || apiModelDisplayName(key) || key;
+}
+
+/** The name people see for a model id: "Opus 5.5", "GPT-5", "anthropic/claude-sonnet-4.5 (OpenRouter)". */
+export function modelDisplayName(modelId: string): string {
+  return appConfig.ai.modelDisplayNames[modelId] || apiModelDisplayName(modelId) || modelId;
 }
 
 // Type-safe config getter

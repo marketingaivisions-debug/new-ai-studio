@@ -174,7 +174,7 @@ function SignupForm() {
               Privacy Policy
             </Link>
           </Checkbox>
-          {show("agree") && <span className="text-[12px] text-[#b3361d]">{show("agree")}</span>}
+          {show("agree") && <span className="text-[12px] text-[var(--lm-danger-ink)]">{show("agree")}</span>}
         </div>
         {error && <ErrorNote>{error}</ErrorNote>}
         <SubmitButton busy={busy}>Create account</SubmitButton>

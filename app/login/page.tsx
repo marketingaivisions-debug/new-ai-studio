@@ -574,7 +574,7 @@ function ConflictDialog({ conflict, busy, onConfirm, onCancel }: { conflict: Con
 }
 
 function StatusIcon({ children, tone = "info" }: { children: React.ReactNode; tone?: "info" | "warn" | "error" }) {
-  const bg = { info: "bg-[var(--lm-chip)] text-[var(--lm-ink)]", warn: "bg-[#fdf1d8] text-[#8a5d00]", error: "bg-[#fde8e3] text-[#a4321b]" }[tone];
+  const bg = { info: "bg-[var(--lm-chip)] text-[var(--lm-ink)]", warn: "bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]", error: "bg-[var(--lm-danger-bg)] text-[var(--lm-danger-ink)]" }[tone];
   return <div className={`w-44 h-44 rounded-full flex items-center justify-center mb-16 ${bg}`}>{children}</div>;
 }
 

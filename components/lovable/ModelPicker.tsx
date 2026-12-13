@@ -2,20 +2,24 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Sparkles } from 'lucide-react';
-import { appConfig, DEFAULT_STUDIO_MODEL, OTHER_MODELS, STUDIO_MODELS, studioModel } from '@/config/app.config';
+import { appConfig, DEFAULT_STUDIO_MODEL, modelDisplayName, OTHER_MODELS, STUDIO_MODELS, studioModel } from '@/config/app.config';
+import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey } from './ApiKeySettings';
-import { buildsWithWorkspaceKey, claudeCodeOnly, modelAllowed, useAiAccess, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText } from './useAiConfig';
+import { buildsWithWorkspaceKey, claudeCodeOnly, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
 
 /** How the model is paid for: the person's own plan, an API key, or another provider */
 type Tab = 'claude-code' | 'anthropic' | 'other';
 
 const TABS: { key: Tab; label: string; note: string }[] = [
-  { key: 'claude-code', label: 'Your plan', note: 'Uses your own AI plan, signed in on this computer.' },
+  { key: 'claude-code', label: 'Your plan', note: 'Uses your own AI plan, connected in the AI tab.' },
   { key: 'anthropic', label: 'API key', note: 'Billed to the API key in Settings.' },
   { key: 'other', label: 'Other', note: 'Other providers, billed to their own key or plan.' },
 ];
 
 const tabOf = (id: string): Tab => (id.startsWith('claude-code/') ? 'claude-code' : id.startsWith('anthropic/') ? 'anthropic' : 'other');
+
+/** The most models one provider shows at once; searching finds the rest */
+const MAX_SHOWN = 100;
 
 export default function ModelPicker({
   value,
@@ -54,6 +58,10 @@ export default function ModelPicker({
   const showTabs = tabs.length > 1;
   const activeTab: Tab = tabs.some((t) => t.key === tab) ? tab : 'claude-code';
   const activeInfo = tabs.find((t) => t.key === activeTab);
+  // More providers' models (set up on the server), loaded when the menu opens for someone who may use them
+  const api = useApiModels(open && tabs.some((t) => t.key === 'other'));
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [searches, setSearches] = useState<Record<string, string>>({});
   // Where the menu opens, how tall its list may be, and how far it slides sideways, so it always fits on screen
   const [place, setPlace] = useState<{ dir: 'up' | 'down'; listMax: number; shift: number }>({ dir: direction, listMax: 400, shift: 0 });
 
@@ -93,6 +101,7 @@ export default function ModelPicker({
     const m = studioModel(value);
     setTab(t);
     setShowEarlier(t !== 'other' && !!m && !m.latest);
+    setOpenGroup(parseApiModelId(value)?.provider.id ?? null);
   }, [open, value]);
 
   // Each time it opens: the latest rules and builds left this month
@@ -120,18 +129,20 @@ export default function ModelPicker({
     };
   }, [open]);
 
-  const fullName = appConfig.ai.modelDisplayNames[value] || value;
-  const label = studioModel(value)?.name || fullName;
+  const fullName = modelDisplayName(value);
+  const label = studioModel(value)?.name || apiModelShortName(value) || fullName;
 
   // Only the models this person's role may use (admins turn models off per role)
   const others = OTHER_MODELS.filter((m) => modelAllowed(access, m.id));
+  const apiGroups: ApiModelGroup[] = (api.groups ?? []).map((g) => ({ ...g, models: g.models.filter((m) => modelAllowed(access, m.id)) }));
+  const apiHere = apiGroups.length > 0 || api.loading || api.failed;
   const studio = activeTab === 'other' ? [] : STUDIO_MODELS.filter((m) => modelAllowed(access, `${activeTab}/${m.id}`));
   const hasLatest = studio.some((m) => m.latest);
   const earlierCount = studio.filter((m) => !m.latest).length;
   // With every latest model turned off, the earlier versions are all there is: show them
   const showAll = showEarlier || !hasLatest;
   const someTurnedOff = activeTab === 'other' ? others.length < OTHER_MODELS.length : studio.length < STUDIO_MODELS.length;
-  const noneHere = activeTab === 'other' ? others.length === 0 : studio.length === 0;
+  const noneHere = activeTab === 'other' ? others.length === 0 && !apiHere : studio.length === 0;
 
   const pick = (id: string) => {
     onChange(id);
@@ -151,14 +162,72 @@ export default function ModelPicker({
         }`}
       >
         <span className="flex flex-col min-w-0">
-          <span className="font-medium text-[var(--lm-ink)] flex items-center gap-6">
+          <span className="font-medium text-[var(--lm-ink)] flex items-center gap-6 [overflow-wrap:anywhere]">
             {name}
             {recommended && <span className="text-[11px] font-medium text-[var(--lm-brand)]">Recommended</span>}
           </span>
-          <span className="text-[12px] text-[var(--lm-ink-3)] truncate">{note}</span>
+          {note && <span className="text-[12px] text-[var(--lm-ink-3)] truncate">{note}</span>}
         </span>
         {active && <Check className="w-14 h-14 shrink-0" aria-hidden />}
       </button>
+    );
+  };
+
+  // One provider set up on the server: opens to a search box and its models
+  const apiGroup = (g: ApiModelGroup) => {
+    const expanded = openGroup === g.id;
+    const search = searches[g.id] ?? '';
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = words.length ? g.models.filter((m) => words.every((w) => `${m.label} ${m.id}`.toLowerCase().includes(w))) : g.models;
+    const shown = matches.slice(0, MAX_SHOWN);
+    // Keep the current model in view even when it's further down the list
+    const current = matches.find((m) => m.id === value);
+    if (current && !shown.includes(current)) shown.unshift(current);
+    const count = g.models.length === 1 ? '1 model' : `${g.models.length} models`;
+    return (
+      <div key={g.id}>
+        <button
+          type="button"
+          onClick={() => setOpenGroup(expanded ? null : g.id)}
+          aria-expanded={expanded}
+          title={g.error}
+          className="w-full flex items-center justify-between gap-8 px-10 py-7 rounded-10 text-left text-[13px] hover:bg-[var(--lm-chip)]"
+        >
+          <span className="flex flex-col min-w-0">
+            <span className="font-medium text-[var(--lm-ink)] truncate">{g.label}</span>
+            <span className="text-[12px] text-[var(--lm-ink-3)] truncate">{g.error || (g.models.length ? count : 'No models available')}</span>
+          </span>
+          <ChevronDown className={`w-14 h-14 shrink-0 opacity-60 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden />
+        </button>
+        {expanded &&
+          (g.error ? (
+            <p className="px-10 pb-7 text-[12px] text-[var(--lm-ink-2)]">{g.error}</p>
+          ) : g.models.length > 0 ? (
+            <div className="pb-4">
+              <div className="px-6 py-4">
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearches((s) => ({ ...s, [g.id]: e.target.value }))}
+                  placeholder={`Search ${count}`}
+                  aria-label={`Search ${g.label} models`}
+                  className="lm-input !h-32 !text-[13px]"
+                />
+              </div>
+              {shown.map((m) => {
+                // Under a friendly name, the provider's own id
+                const own = parseApiModelId(m.id)?.model ?? '';
+                return row(m.id, m.label, m.label === own ? '' : own);
+              })}
+              {matches.length === 0 && <p className="px-10 py-7 text-[12px] text-[var(--lm-ink-3)]">No models match.</p>}
+              {matches.length > MAX_SHOWN && (
+                <p className="px-10 py-7 text-[12px] text-[var(--lm-ink-3)]">
+                  Showing {MAX_SHOWN} of {matches.length}. Search to find the others.
+                </p>
+              )}
+            </div>
+          ) : null)}
+      </div>
     );
   };
 
@@ -213,7 +282,24 @@ export default function ModelPicker({
             {noneHere ? (
               <p className="px-10 py-12 text-[13px] text-[var(--lm-ink-2)]">Your admin has turned off every model here for your account.</p>
             ) : activeTab === 'other' ? (
-              others.map((m) => row(m.id, appConfig.ai.modelDisplayNames[m.id] || m.id, m.note))
+              <>
+                {others.map((m) => row(m.id, appConfig.ai.modelDisplayNames[m.id] || m.id, m.note))}
+                {apiHere && (
+                  <div className={others.length ? 'mt-4 pt-4 border-t border-[var(--lm-line)]' : ''}>
+                    <p className="px-10 pt-4 pb-2 text-[11px] font-medium uppercase tracking-wide text-[var(--lm-ink-3)]">More providers</p>
+                    {api.loading && <p className="px-10 py-7 text-[12px] text-[var(--lm-ink-3)]">Loading models...</p>}
+                    {api.failed && (
+                      <p className="px-10 py-7 text-[12px] text-[var(--lm-ink-2)]">
+                        Couldn&apos;t load more models.{' '}
+                        <button type="button" onClick={api.retry} className="font-medium text-[var(--lm-ink)] underline">
+                          Try again
+                        </button>
+                      </p>
+                    )}
+                    {apiGroups.map(apiGroup)}
+                  </div>
+                )}
+              </>
             ) : (
               <>
                 {studio

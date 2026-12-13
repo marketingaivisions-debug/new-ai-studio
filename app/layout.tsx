@@ -41,11 +41,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} ${geistSans.variable} ${geistMono.variable} ${robotoMono.variable} font-sans`}>
+      {/* lm-night: the home page's dark look on every page, menu and dialog (styles/lumen.css) */}
+      <body className={`${inter.variable} ${geistSans.variable} ${geistMono.variable} ${robotoMono.variable} font-sans lm-night`}>
         <ApiKeyBridge />
         <SessionGuard />
         {children}
-        <Toaster position="bottom-right" richColors />
+        <Toaster position="bottom-right" richColors theme="dark" />
       </body>
     </html>
   );

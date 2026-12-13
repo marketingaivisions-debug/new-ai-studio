@@ -44,8 +44,9 @@ export default function SitesPage() {
   }, [sites, load]);
 
   return (
-    <div className="lm-app min-h-screen">
-      <header className="h-60 border-b border-[var(--lm-line)] bg-white/90 backdrop-blur sticky top-0 z-30">
+    <div className="lm-app min-h-screen relative overflow-x-clip">
+      <div className="lm-sky lm-sky-soft" aria-hidden />
+      <header className="h-60 border-b border-[var(--lm-line)] bg-[var(--lm-glass)] backdrop-blur sticky top-0 z-30">
         <div className="max-w-[1200px] mx-auto h-full px-16 sm:px-20 flex items-center justify-between">
           <Logo />
           <div className="flex items-center gap-6">
@@ -58,14 +59,14 @@ export default function SitesPage() {
         </div>
       </header>
 
-      <main className="max-w-[880px] mx-auto px-16 sm:px-20 py-32">
+      <main className="relative z-10 max-w-[880px] mx-auto px-16 sm:px-20 py-32">
         <h1 className="text-[24px] leading-[30px] font-semibold tracking-[-0.02em]">My sites</h1>
         <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">
           Apps you published with Studio Cloud. To publish changes, open the project in the builder and press Publish.
         </p>
 
         {error && (
-          <div className="mt-20 rounded-14 border border-[#f5c6c0] bg-[#fdf3f1] p-14 text-[13px] text-[#a93226] flex items-center gap-8">
+          <div className="mt-20 rounded-14 border border-[var(--lm-danger-line)] bg-[var(--lm-danger-bg)] p-14 text-[13px] text-[var(--lm-danger-ink)] flex items-center gap-8">
             <AlertTriangle className="w-16 h-16" /> {error}
           </div>
         )}
@@ -172,7 +173,7 @@ function SiteCard({
 
       {site.status === 'error' && site.last_error && (
         <details className="mt-10 text-[12px]">
-          <summary className="cursor-pointer text-[#a93226]">Why the last publish failed</summary>
+          <summary className="cursor-pointer text-[var(--lm-danger-ink)]">Why the last publish failed</summary>
           <pre className="mt-6 whitespace-pre-wrap break-words font-mono text-[var(--lm-ink-2)] max-h-[180px] overflow-y-auto lm-scroll">{site.last_error}</pre>
         </details>
       )}

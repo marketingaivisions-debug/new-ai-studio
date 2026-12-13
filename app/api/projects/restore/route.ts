@@ -3,13 +3,10 @@ import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { BASE_PACKAGE_JSON } from '@/lib/sandbox/providers/local-provider';
 import { authForRequest } from '@/lib/auth/server';
 import { isSafeProjectPath } from '@/lib/projects/server';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
-
-declare global {
-  var activeSandboxProvider: any;
-}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PACKAGE_NAME = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
@@ -26,7 +23,10 @@ export async function POST(request: NextRequest) {
   const projectId = typeof body.projectId === 'string' && UUID.test(body.projectId) ? body.projectId : null;
   if (!projectId) return NextResponse.json({ error: 'Unknown project' }, { status: 400 });
 
-  const provider = sandboxManager.getActiveProvider() || global.activeSandboxProvider;
+  // Into the signed-in person's own sandbox (waiting for it if it is still being prepared)
+  const who = await sandboxOwnerForRequest(request);
+  if (!who.ok) return ownerDenied(who);
+  const provider = await sandboxManager.getReadyProvider(who.owner);
   if (!provider) return NextResponse.json({ error: 'The sandbox is not ready yet.' }, { status: 409 });
 
   const { data: project, error } = await sb

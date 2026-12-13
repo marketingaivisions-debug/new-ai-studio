@@ -3,10 +3,13 @@ import { createGroq } from '@ai-sdk/groq';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { generateObject, generateText, type LanguageModel, type ModelMessage } from 'ai';
+import { APICallError, generateObject, generateText, NoObjectGeneratedError, type LanguageModel, type ModelMessage } from 'ai';
+import { apiChatModel, type ApiChatModelReady } from '@/lib/ai/api-provider-server';
+import { isApiModelId } from '@/lib/ai/api-providers';
 import { isInternalCall } from '@/lib/ai/request-keys';
 import { anthropicForBuild } from '@/lib/ai/workspace-key';
 import { generateWithSubscription, parseSubscriptionModel, subscriptionsAllowed } from '@/lib/ai/subscription-engines';
+import { checkAiAccount, planHomeForRequest } from '@/lib/auth/ai-account';
 import { checkAiAccess } from '@/lib/auth/server';
 import { z } from 'zod';
 // import type { FileManifest } from '@/types/file-manifest'; // Type is used implicitly through manifest parameter
@@ -90,6 +93,38 @@ async function claudeSearchPlan(aiModel: LanguageModel, messages: ModelMessage[]
   return { object: searchPlanSchema.parse(JSON.parse(text.slice(start, end + 1))) };
 }
 
+/**
+ * OpenAI-compatible providers ("api:..."): many can't take a JSON schema, so first JSON mode (the schema is in
+ * the instructions), then, if the provider refuses JSON mode or the reply doesn't fit the schema, plain text read
+ * by the same schema. A provider error ends it with a plain message that never shows the key.
+ */
+async function apiSearchPlan(api: ApiChatModelReady, messages: ModelMessage[]) {
+  const asked: ModelMessage[] = [...messages, { role: 'user', content: JSON_PLAN_INSTRUCTION }];
+  try {
+    return await generateObject({
+      model: api.model,
+      schema: searchPlanSchema,
+      messages: asked,
+      maxOutputTokens: 8000,
+      providerOptions: { openai: { structuredOutputs: false } },
+      abortSignal: AbortSignal.timeout(120_000),
+    });
+  } catch (error) {
+    // Only a refused request (400, 422) or a reply that isn't the plan is worth asking again as plain text
+    const status = APICallError.isInstance(error) ? error.statusCode : undefined;
+    const refused = status === 400 || status === 422;
+    if (!refused && !NoObjectGeneratedError.isInstance(error)) throw new Error(api.explain(error));
+    console.warn(`[analyze-edit-intent] JSON mode didn't work with ${api.label}${status ? ` (${status})` : ''}; asking for plain text`);
+  }
+  let text: string;
+  try {
+    ({ text } = await generateText({ model: api.model, maxOutputTokens: 8000, messages: asked, abortSignal: AbortSignal.timeout(120_000) }));
+  } catch (error) {
+    throw new Error(api.explain(error));
+  }
+  return parsePlan(text);
+}
+
 export async function POST(request: NextRequest) {
   try {
     const { prompt, manifest, model = 'openai/gpt-oss-20b' } = await request.json();
@@ -97,6 +132,13 @@ export async function POST(request: NextRequest) {
     if (!access.ok) {
       return NextResponse.json({ success: false, error: access.error, reason: access.reason }, { status: access.status });
     }
+    // Lumen: a model of one of the OpenAI-compatible providers ("api:<provider>/<model>"), checked before it is
+    // used. It never takes the Anthropic, workspace-key or AI plan paths below.
+    const apiModel = isApiModelId(model) ? apiChatModel(model) : null;
+    if (apiModel && !apiModel.ok) {
+      return NextResponse.json({ success: false, error: apiModel.error, reason: apiModel.reason }, { status: apiModel.status });
+    }
+    const apiChat = apiModel?.ok ? apiModel : null;
 
     console.log('[analyze-edit-intent] Request received');
     console.log('[analyze-edit-intent] Prompt:', prompt);
@@ -139,16 +181,28 @@ export async function POST(request: NextRequest) {
     console.log('[analyze-edit-intent] File summary preview:', fileSummary.split('\n').slice(0, 5).join('\n'));
     
     // Select the appropriate AI model based on the request
-    // Lumen: the person's own Claude Code / Codex subscription (only on their own computer)
+    // Lumen: the person's own Claude Code / Codex subscription: on their own computer, or the plan they
+    // connected in their own private folder when AI plans connect on this server
     const subscription = parseSubscriptionModel(model);
+    let planHome: string | null = null;
     if (subscription) {
-      const allowed = subscriptionsAllowed(request);
+      const allowed = subscriptionsAllowed(request, subscription.engine);
       if (!allowed.ok) return NextResponse.json({ success: false, error: allowed.reason }, { status: 403 });
+      const plan = await planHomeForRequest(request);
+      if (!plan.ok) return NextResponse.json({ success: false, error: plan.error }, { status: 401 });
+      planHome = plan.home;
+      // A build already checked the AI account; called on its own, it is checked here
+      if (subscription.engine === 'claude-code' && access.access && !isInternalCall(request)) {
+        const account = await checkAiAccount(request);
+        if (!account.ok) return NextResponse.json({ success: false, error: account.error, reason: account.reason }, { status: 403 });
+      }
     }
 
     let aiModel;
     if (subscription) {
       aiModel = undefined;
+    } else if (apiChat) {
+      aiModel = apiChat.model;
     } else if (model.startsWith('anthropic/')) {
       // Part of a build this server is already handling: that build was counted. Called on its own, it counts as one.
       const claude = await anthropicForBuild(request, access.access, defaultAnthropic, { count: !isInternalCall(request) });
@@ -221,7 +275,10 @@ Create a search plan to find the exact code that needs to be modified. Include s
           system: String(planMessages[0].content),
           prompt: `${String(planMessages[1].content)}\n\n${JSON_PLAN_INSTRUCTION}`,
           timeoutMs: 5 * 60_000,
+          home: planHome,
         }))
+      : apiChat
+      ? await apiSearchPlan(apiChat, planMessages)
       : model.startsWith('anthropic/')
       ? await claudeSearchPlan(aiModel!, planMessages)
       : await generateObject({ model: aiModel!, schema: searchPlanSchema, messages: planMessages });

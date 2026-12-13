@@ -3,6 +3,8 @@ import { createGroq } from '@ai-sdk/groq';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { apiChatModel } from './api-provider-server';
+import { isApiModelId } from './api-providers';
 
 type ProviderName = 'openai' | 'anthropic' | 'groq' | 'google';
 
@@ -77,6 +79,14 @@ function getOrCreateClient(provider: ProviderName, apiKey?: string, baseURL?: st
 }
 
 export function getProviderForModel(modelId: string): ProviderResolution {
+  // 0) OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts): their own fixed address
+  //    and key, Chat Completions only, never the AI Gateway
+  if (isApiModelId(modelId)) {
+    const api = apiChatModel(modelId);
+    if (!api.ok) throw new Error(api.error);
+    return { client: api.client, actualModel: api.ref.model };
+  }
+
   // 1) Check explicit model configuration in app config (custom models)
   const configured = appConfig.ai.modelApiConfig?.[modelId as keyof typeof appConfig.ai.modelApiConfig];
   if (configured) {

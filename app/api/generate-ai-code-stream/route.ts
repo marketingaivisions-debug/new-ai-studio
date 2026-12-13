@@ -4,20 +4,23 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { streamText } from 'ai';
-import type { SandboxState } from '@/types/sandbox';
 import { selectFilesForEdit, getFileContents, formatFilesForAI } from '@/lib/context-selector';
 import { executeSearchPlan, formatSearchResultsForAI, selectTargetFile } from '@/lib/file-search-executor';
 import { FileManifest } from '@/types/file-manifest';
-import type { ConversationState, ConversationMessage, ConversationEdit } from '@/types/conversation';
+import type { ConversationMessage, ConversationEdit } from '@/types/conversation';
 import { appConfig } from '@/config/app.config';
 import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
 import { anthropicForBuild } from '@/lib/ai/workspace-key';
+import { apiChatModel } from '@/lib/ai/api-provider-server';
+import { isApiModelId } from '@/lib/ai/api-providers';
 import { getSupabaseContext, listTables, supabaseSystemPrompt, type TableInfo } from '@/lib/cloud/supabase';
 import { connectorsSystemPrompt } from '@/lib/cloud/connectors';
 import { lumenCloudSystemPrompt } from '@/lib/cloud/lumen-sdk';
+import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 import { parseSubscriptionModel, streamWithSubscription, subscriptionsAllowed } from '@/lib/ai/subscription-engines';
 import { checkAiAccess, recordClaudeBuild } from '@/lib/auth/server';
-import { checkAiAccount } from '@/lib/auth/ai-account';
+import { checkAiAccount, planHomeForRequest } from '@/lib/auth/ai-account';
 
 // Tags whose content is code/instructions, never chat text
 const CODE_TAGS = 'file|package|packages|explanation|command|structure|template|migration';
@@ -102,11 +105,6 @@ function analyzeUserPreferences(messages: ConversationMessage[]): {
   };
 }
 
-declare global {
-  var sandboxState: SandboxState;
-  var conversationState: ConversationState | null;
-}
-
 export async function POST(request: NextRequest) {
   try {
     const { prompt, model = 'openai/gpt-oss-20b', context, isEdit = false, connectors = [], lumenCloud = null } = await request.json();
@@ -154,6 +152,10 @@ export async function POST(request: NextRequest) {
         error: 'Prompt is required'
       }, { status: 400 });
     }
+    // The chat history and file cache used below are the signed-in person's own (kept with their sandbox)
+    const who = await sandboxOwnerForRequest(request);
+    if (!who.ok) return ownerDenied(who);
+    const me = sandboxManager.person(who.owner);
     if (model.startsWith('claude-code/')) recordClaudeBuild(request);
     // Claude client for this request: the person's own key, the workspace AI key an admin gave them
     // (this counts as one of their builds this month), or the server key
@@ -165,6 +167,13 @@ export async function POST(request: NextRequest) {
       }
       anthropic = claude.client;
     }
+    // Lumen: a model of one of the OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts),
+    // checked before anything streams. It never takes the Anthropic, workspace-key or AI plan paths.
+    const apiModel = isApiModelId(model) ? apiChatModel(model) : null;
+    if (apiModel && !apiModel.ok) {
+      return NextResponse.json({ success: false, error: apiModel.error, reason: apiModel.reason }, { status: apiModel.status });
+    }
+    const apiChat = apiModel?.ok ? apiModel : null;
     
     console.log('[generate-ai-code-stream] Received request:');
     console.log('[generate-ai-code-stream] - prompt:', prompt);
@@ -175,21 +184,21 @@ export async function POST(request: NextRequest) {
     
     // Lumen: the history belongs to one project. When the request is for a different sandbox,
     // start fresh, otherwise Claude is told the previous project's files already exist and imports them.
-    const lastSandboxId = global.conversationState?.context.messages
+    const lastSandboxId = me.conversationState?.context.messages
       .slice()
       .reverse()
       .find((m) => m.metadata?.sandboxId)?.metadata?.sandboxId;
     // A first generation (not an edit) always starts a new history too: the client sends 'pending'
     // as the sandbox id while a new project's sandbox is still being created.
     const newProject = !isEdit || (!!context?.sandboxId && !!lastSandboxId && lastSandboxId !== context.sandboxId);
-    if (global.conversationState && newProject) {
+    if (me.conversationState && newProject) {
       console.log(`[generate-ai-code-stream] New project (${lastSandboxId} -> ${context?.sandboxId}), starting a fresh conversation history`);
-      global.conversationState = null;
+      me.conversationState = null;
     }
 
     // Initialize conversation state if not exists
-    if (!global.conversationState) {
-      global.conversationState = {
+    if (!me.conversationState) {
+      me.conversationState = {
         conversationId: `conv-${Date.now()}`,
         startedAt: Date.now(),
         lastUpdated: Date.now(),
@@ -212,18 +221,18 @@ export async function POST(request: NextRequest) {
         sandboxId: context?.sandboxId
       }
     };
-    global.conversationState.context.messages.push(userMessage);
+    me.conversationState.context.messages.push(userMessage);
     
     // Clean up old messages to prevent unbounded growth
-    if (global.conversationState.context.messages.length > 20) {
+    if (me.conversationState.context.messages.length > 20) {
       // Keep only the last 15 messages
-      global.conversationState.context.messages = global.conversationState.context.messages.slice(-15);
+      me.conversationState.context.messages = me.conversationState.context.messages.slice(-15);
       console.log('[generate-ai-code-stream] Trimmed conversation history to prevent context overflow');
     }
     
     // Clean up old edits
-    if (global.conversationState.context.edits.length > 10) {
-      global.conversationState.context.edits = global.conversationState.context.edits.slice(-8);
+    if (me.conversationState.context.edits.length > 10) {
+      me.conversationState.context.edits = me.conversationState.context.edits.slice(-8);
     }
     
     // Debug: Show a sample of actual file content
@@ -267,15 +276,15 @@ export async function POST(request: NextRequest) {
         
         if (isEdit) {
           console.log('[generate-ai-code-stream] Edit mode detected - starting agentic search workflow');
-          console.log('[generate-ai-code-stream] Has fileCache:', !!global.sandboxState?.fileCache);
-          console.log('[generate-ai-code-stream] Has manifest:', !!global.sandboxState?.fileCache?.manifest);
+          console.log('[generate-ai-code-stream] Has fileCache:', !!me.sandboxState?.fileCache);
+          console.log('[generate-ai-code-stream] Has manifest:', !!me.sandboxState?.fileCache?.manifest);
           
-          const manifest: FileManifest | undefined = global.sandboxState?.fileCache?.manifest;
+          const manifest: FileManifest | undefined = me.sandboxState?.fileCache?.manifest;
           
           if (manifest) {
             await sendProgress({ type: 'status', message: '🔍 Creating search plan...' });
             
-            const fileContents = global.sandboxState.fileCache?.files || {};
+            const fileContents = me.sandboxState?.fileCache?.files || {};
             console.log('[generate-ai-code-stream] Files available for search:', Object.keys(fileContents).length);
             
             // STEP 1: Get search plan from AI
@@ -406,7 +415,7 @@ User request: "${prompt}"`;
             console.log('[generate-ai-code-stream] WARNING: No manifest available for edit mode!');
             
             // Try to fetch files from sandbox if we have one
-            if (global.activeSandbox) {
+            if (sandboxManager.getProvider(who.owner)) {
               await sendProgress({ type: 'status', message: 'Fetching current files from sandbox...' });
               
               try {
@@ -587,15 +596,15 @@ Remember: You are a SURGEON making a precise incision, not an artist repainting 
         
         // Build conversation context for system prompt
         let conversationContext = '';
-        if (global.conversationState && global.conversationState.context.messages.length > 1) {
+        if (me.conversationState && me.conversationState.context.messages.length > 1) {
           console.log('[generate-ai-code-stream] Building conversation context');
-          console.log('[generate-ai-code-stream] Total messages:', global.conversationState.context.messages.length);
-          console.log('[generate-ai-code-stream] Total edits:', global.conversationState.context.edits.length);
+          console.log('[generate-ai-code-stream] Total messages:', me.conversationState.context.messages.length);
+          console.log('[generate-ai-code-stream] Total edits:', me.conversationState.context.edits.length);
           
           conversationContext = `\n\n## Conversation History (Recent)\n`;
           
           // Include only the last 3 edits to save context
-          const recentEdits = global.conversationState.context.edits.slice(-3);
+          const recentEdits = me.conversationState.context.edits.slice(-3);
           if (recentEdits.length > 0) {
             console.log('[generate-ai-code-stream] Including', recentEdits.length, 'recent edits in context');
             conversationContext += `\n### Recent Edits:\n`;
@@ -605,7 +614,7 @@ Remember: You are a SURGEON making a precise incision, not an artist repainting 
           }
           
           // Include recently created files - CRITICAL for preventing duplicates
-          const recentMsgs = global.conversationState.context.messages.slice(-5);
+          const recentMsgs = me.conversationState.context.messages.slice(-5);
           const recentlyCreatedFiles: string[] = [];
           recentMsgs.forEach(msg => {
             if (msg.metadata?.editedFiles) {
@@ -635,7 +644,7 @@ Remember: You are a SURGEON making a precise incision, not an artist repainting 
           }
           
           // Include only last 2 major changes
-          const majorChanges = global.conversationState.context.projectEvolution.majorChanges.slice(-2);
+          const majorChanges = me.conversationState.context.projectEvolution.majorChanges.slice(-2);
           if (majorChanges.length > 0) {
             conversationContext += `\n### Recent Changes:\n`;
             majorChanges.forEach(change => {
@@ -644,7 +653,7 @@ Remember: You are a SURGEON making a precise incision, not an artist repainting 
           }
           
           // Keep user preferences - they're concise
-          const userPrefs = analyzeUserPreferences(global.conversationState.context.messages);
+          const userPrefs = analyzeUserPreferences(me.conversationState.context.messages);
           if (userPrefs.commonPatterns.length > 0) {
             conversationContext += `\n### User Preferences:\n`;
             conversationContext += `- Edit style: ${userPrefs.preferredEditStyle}\n`;
@@ -1062,22 +1071,22 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
           // Use backend file cache instead of frontend-provided files.
           // Lumen: only if the cache belongs to this request's sandbox. While a new project's sandbox is
           // still being created ('pending'), the cache still holds the previous project's files.
-          const cacheSandboxId = global.sandboxState?.fileCache?.sandboxId;
+          const cacheSandboxId = me.sandboxState?.fileCache?.sandboxId;
           const cacheIsThisProject = !!cacheSandboxId && cacheSandboxId === context.sandboxId;
-          if (!cacheIsThisProject && global.sandboxState?.fileCache && Object.keys(global.sandboxState.fileCache.files || {}).length > 0) {
+          if (!cacheIsThisProject && me.sandboxState?.fileCache && Object.keys(me.sandboxState.fileCache.files || {}).length > 0) {
             console.log(`[generate-ai-code-stream] Ignoring file cache of ${cacheSandboxId} (request is for ${context.sandboxId})`);
           }
-          let backendFiles = cacheIsThisProject ? global.sandboxState?.fileCache?.files || {} : {};
+          let backendFiles = cacheIsThisProject ? me.sandboxState?.fileCache?.files || {} : {};
           let hasBackendFiles = Object.keys(backendFiles).length > 0;
           
           console.log('[generate-ai-code-stream] Backend file cache status:');
-          console.log('[generate-ai-code-stream] - Has sandboxState:', !!global.sandboxState);
-          console.log('[generate-ai-code-stream] - Has fileCache:', !!global.sandboxState?.fileCache);
+          console.log('[generate-ai-code-stream] - Has sandboxState:', !!me.sandboxState);
+          console.log('[generate-ai-code-stream] - Has fileCache:', !!me.sandboxState?.fileCache);
           console.log('[generate-ai-code-stream] - File count:', Object.keys(backendFiles).length);
-          console.log('[generate-ai-code-stream] - Has manifest:', !!global.sandboxState?.fileCache?.manifest);
+          console.log('[generate-ai-code-stream] - Has manifest:', !!me.sandboxState?.fileCache?.manifest);
           
           // If no backend files and we're in edit mode, try to fetch from sandbox
-          if (!hasBackendFiles && isEdit && (global.activeSandbox || context?.sandboxId)) {
+          if (!hasBackendFiles && isEdit && (sandboxManager.getProvider(who.owner) || context?.sandboxId)) {
             console.log('[generate-ai-code-stream] No backend files, attempting to fetch from sandbox...');
             
             try {
@@ -1092,16 +1101,18 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
                   console.log('[generate-ai-code-stream] Successfully fetched', Object.keys(filesData.files).length, 'files from sandbox');
                   
                   // Initialize sandboxState if needed
-                  if (!global.sandboxState) {
-                    global.sandboxState = {
+                  if (!me.sandboxState) {
+                    me.sandboxState = {
                       fileCache: {
                         files: {},
                         lastSync: Date.now(),
                         sandboxId: context?.sandboxId || 'unknown'
-                      }
-                    } as any;
-                  } else if (!global.sandboxState.fileCache) {
-                    global.sandboxState.fileCache = {
+                      },
+                      sandbox: null,
+                      sandboxData: null
+                    };
+                  } else if (!me.sandboxState.fileCache) {
+                    me.sandboxState.fileCache = {
                       files: {},
                       lastSync: Date.now(),
                       sandboxId: context?.sandboxId || 'unknown'
@@ -1111,16 +1122,16 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
                   // Store files in cache
                   for (const [path, content] of Object.entries(filesData.files)) {
                     const normalizedPath = path.replace('/home/user/app/', '');
-                    if (global.sandboxState.fileCache) {
-                      global.sandboxState.fileCache.files[normalizedPath] = {
+                    if (me.sandboxState.fileCache) {
+                      me.sandboxState.fileCache.files[normalizedPath] = {
                         content: content as string,
                         lastModified: Date.now()
                       };
                     }
                   }
                   
-                  if (filesData.manifest && global.sandboxState.fileCache) {
-                    global.sandboxState.fileCache.manifest = filesData.manifest;
+                  if (filesData.manifest && me.sandboxState.fileCache) {
+                    me.sandboxState.fileCache.manifest = filesData.manifest;
                     
                     // Now try to analyze edit intent with the fetched manifest
                     if (!editContext) {
@@ -1151,7 +1162,7 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
                   }
                   
                   // Update variables
-                  backendFiles = global.sandboxState.fileCache?.files || {};
+                  backendFiles = me.sandboxState.fileCache?.files || {};
                   hasBackendFiles = Object.keys(backendFiles).length > 0;
                   console.log('[generate-ai-code-stream] Updated backend cache with fetched files');
                 }
@@ -1169,8 +1180,8 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
               contextParts.push(`\n${editContext.systemPrompt || enhancedSystemPrompt}\n`);
               
               // Get contents of primary and context files
-              const primaryFileContents = await getFileContents(editContext.primaryFiles, global.sandboxState!.fileCache!.manifest!);
-              const contextFileContents = await getFileContents(editContext.contextFiles, global.sandboxState!.fileCache!.manifest!);
+              const primaryFileContents = await getFileContents(editContext.primaryFiles, me.sandboxState!.fileCache!.manifest!);
+              const contextFileContents = await getFileContents(editContext.contextFiles, me.sandboxState!.fileCache!.manifest!);
               
               // Format files for AI
               const formattedFiles = formatFilesForAI(primaryFileContents, contextFileContents);
@@ -1330,16 +1341,24 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
                               (isGoogle ? googleGenerativeAI : 
                               (isKimiGroq ? groq : groq)));
 
-        // Lumen: the person's own Claude Code / Codex subscription, only on their own computer
+        // Lumen: the person's own Claude Code / Codex subscription: on their own computer, or, when AI plans
+        // connect on this server, the plan they connected in their own private folder (never anyone else's)
         const subscription = parseSubscriptionModel(model);
+        let planHome: string | null = null;
         if (subscription) {
-          const allowed = subscriptionsAllowed(request);
+          const allowed = subscriptionsAllowed(request, subscription.engine);
           if (!allowed.ok) throw new Error(allowed.reason);
+          const plan = await planHomeForRequest(request);
+          if (!plan.ok) throw new Error(plan.error);
+          planHome = plan.home;
         }
 
         // Fix model name transformation for different providers
         let actualModel: string;
-        if (isAnthropic) {
+        if (apiChat) {
+          // The provider's own model id: everything after "api:<provider>/"
+          actualModel = apiChat.ref.model;
+        } else if (isAnthropic) {
           actualModel = model.replace('anthropic/', '');
         } else if (isOpenAI) {
           actualModel = model.replace('openai/', '');
@@ -1353,13 +1372,13 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
           actualModel = model;
         }
 
-        console.log(`[generate-ai-code-stream] Using provider: ${isAnthropic ? 'Anthropic' : isGoogle ? 'Google' : isOpenAI ? 'OpenAI' : 'Groq'}, model: ${actualModel}`);
+        console.log(`[generate-ai-code-stream] Using provider: ${apiChat ? apiChat.label : isAnthropic ? 'Anthropic' : isGoogle ? 'Google' : isOpenAI ? 'OpenAI' : 'Groq'}, model: ${actualModel}`);
         console.log(`[generate-ai-code-stream] AI Gateway enabled: ${isUsingAIGateway}`);
         console.log(`[generate-ai-code-stream] Model string: ${model}`);
 
         // Make streaming API call with appropriate provider
         const streamOptions: any = {
-          model: modelProvider(actualModel),
+          model: apiChat ? apiChat.model : modelProvider(actualModel),
           messages: [
             { 
               role: 'system', 
@@ -1444,6 +1463,19 @@ It's better to have 3 complete files than 10 incomplete files.`
             }
           };
         }
+
+        // Lumen: OpenAI-compatible providers get the build's usual output limit (maxTokens above, which AI SDK 5
+        // reads as maxOutputTokens; a provider that refuses it is asked once more without one) and their own
+        // default temperature, since some of their models accept no other. Their errors are kept here and
+        // explained in plain words once the stream ends.
+        const apiFailure: { error?: unknown } = {};
+        if (apiChat) {
+          delete streamOptions.temperature;
+          streamOptions.maxOutputTokens = streamOptions.maxTokens;
+          streamOptions.onError = ({ error }: { error: unknown }) => {
+            apiFailure.error ??= error;
+          };
+        }
         
         let result;
         let retryCount = 0;
@@ -1463,6 +1495,7 @@ It's better to have 3 complete files than 10 incomplete files.`
               model: subscription.model,
               system: streamOptions.messages[0].content,
               prompt: streamOptions.messages[1].content,
+              home: planHome,
             }),
           };
         }
@@ -1503,7 +1536,9 @@ It's better to have 3 complete files than 10 incomplete files.`
               // Final error, send to user
               await sendProgress({ 
                 type: 'error', 
-                message: `Failed to initialize ${isGoogle ? 'Gemini' : isAnthropic ? appConfig.ai.modelDisplayNames[model] || 'AI' : isOpenAI ? 'GPT-5' : isKimiGroq ? 'Kimi (Groq)' : 'Groq'} streaming: ${streamError.message}`
+                message: apiChat
+                  ? apiChat.explain(streamError)
+                  : `Failed to initialize ${isGoogle ? 'Gemini' : isAnthropic ? appConfig.ai.modelDisplayNames[model] || 'AI' : isOpenAI ? 'GPT-5' : isKimiGroq ? 'Kimi (Groq)' : 'Groq'} streaming: ${streamError.message}`
               });
               
               // If this is a Google model error, provide helpful info
@@ -1635,6 +1670,14 @@ It's better to have 3 complete files than 10 incomplete files.`
         
         console.log('\n\n[generate-ai-code-stream] Streaming complete.');
         
+        // Lumen: an OpenAI-compatible provider failed (the AI SDK ends the stream quietly): say why, in plain words
+        if (apiChat && apiFailure.error !== undefined) {
+          const reason = apiChat.explain(apiFailure.error);
+          console.error(`[generate-ai-code-stream] ${reason}`);
+          if (!generatedCode.trim()) throw new Error(reason);
+          await sendProgress({ type: 'warning', message: `The AI stopped early. ${reason}` });
+        }
+
         // Send any remaining conversational text
         if (conversationalBuffer.trim()) {
           await sendProgress({ 
@@ -1857,7 +1900,10 @@ Provide the complete file content without any truncation. Include all necessary 
                 // Make a focused API call to complete this specific file
                 // Create a new client for the completion based on the provider
                 let completionClient;
-                if (model.includes('gpt') || model.includes('openai')) {
+                if (apiChat) {
+                  // Before the name checks below: "api:openrouter/anthropic/claude-..." is not an Anthropic model
+                  completionClient = apiChat.client;
+                } else if (model.includes('gpt') || model.includes('openai')) {
                   completionClient = openai;
                 } else if (model.includes('claude')) {
                   completionClient = anthropic;
@@ -1869,7 +1915,9 @@ Provide the complete file content without any truncation. Include all necessary 
                 
                 // Determine the correct model name for the completion
                 let completionModelName: string;
-                if (model === 'moonshotai/kimi-k2-instruct-0905') {
+                if (apiChat) {
+                  completionModelName = apiChat.ref.model;
+                } else if (model === 'moonshotai/kimi-k2-instruct-0905') {
                   completionModelName = 'moonshotai/kimi-k2-instruct-0905';
                 } else if (model.includes('openai')) {
                   completionModelName = model.replace('openai/', '');
@@ -1888,6 +1936,7 @@ Provide the complete file content without any truncation. Include all necessary 
                         model: subscription.model,
                         system: 'You are completing a truncated file. Provide the complete, working file content.',
                         prompt: completionPrompt,
+                        home: planHome,
                       }),
                     }
                   : await streamText({
@@ -1899,7 +1948,8 @@ Provide the complete file content without any truncation. Include all necessary 
                     },
                     { role: 'user', content: completionPrompt }
                   ],
-                  temperature: (model.startsWith('openai/gpt-5') || model.startsWith('anthropic/')) ? undefined : appConfig.ai.defaultTemperature
+                  temperature: (apiChat || model.startsWith('openai/gpt-5') || model.startsWith('anthropic/')) ? undefined : appConfig.ai.defaultTemperature,
+                  maxOutputTokens: apiChat ? streamOptions.maxOutputTokens : undefined
                 });
                 
                 // Get the full text from the stream
@@ -1961,7 +2011,7 @@ Provide the complete file content without any truncation. Include all necessary 
         });
         
         // Track edit in conversation history
-        if (isEdit && editContext && global.conversationState) {
+        if (isEdit && editContext && me.conversationState) {
           const editRecord: ConversationEdit = {
             timestamp: Date.now(),
             userRequest: prompt,
@@ -1971,11 +2021,11 @@ Provide the complete file content without any truncation. Include all necessary 
             outcome: 'success' // Assuming success if we got here
           };
           
-          global.conversationState.context.edits.push(editRecord);
+          me.conversationState.context.edits.push(editRecord);
           
           // Track major changes
           if (editContext.editIntent.type === 'ADD_FEATURE' || files.length > 3) {
-            global.conversationState.context.projectEvolution.majorChanges.push({
+            me.conversationState.context.projectEvolution.majorChanges.push({
               timestamp: Date.now(),
               description: editContext.editIntent.description,
               filesAffected: editContext.primaryFiles
@@ -1983,7 +2033,7 @@ Provide the complete file content without any truncation. Include all necessary 
           }
           
           // Update last updated timestamp
-          global.conversationState.lastUpdated = Date.now();
+          me.conversationState.lastUpdated = Date.now();
           
           console.log('[generate-ai-code-stream] Updated conversation history with edit:', editRecord);
         }
