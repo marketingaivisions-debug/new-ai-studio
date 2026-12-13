@@ -1,0 +1,176 @@
+'use client';
+
+import { Bot, Cpu, PauseCircle, Sparkles } from 'lucide-react';
+import { appConfig } from '@/config/app.config';
+import ApiKeySettings, { useStoredAnthropicKey } from './ApiKeySettings';
+import ModelGrid from './ModelGrid';
+import SubscriptionSettings from './SubscriptionSettings';
+import WorkspaceAiCard from './WorkspaceAiCard';
+import { claudeCodeOnly, pausedMessage, useAiAccess, useAiConfig, workspaceAiReady, workspaceBuildsLeft } from './useAiConfig';
+
+const PROVIDERS: { key: 'anthropic' | 'aiGateway' | 'openai' | 'google' | 'groq' | 'morph'; label: string; env: string }[] = [
+  { key: 'anthropic', label: 'Anthropic', env: 'ANTHROPIC_API_KEY' },
+  { key: 'aiGateway', label: 'Vercel AI Gateway', env: 'AI_GATEWAY_API_KEY' },
+  { key: 'openai', label: 'OpenAI', env: 'OPENAI_API_KEY' },
+  { key: 'google', label: 'Google Gemini', env: 'GEMINI_API_KEY' },
+  { key: 'groq', label: 'Groq', env: 'GROQ_API_KEY' },
+  { key: 'morph', label: 'Morph fast apply', env: 'MORPH_API_KEY' },
+];
+
+function StatusPill({ on, onText = 'Connected', offText = 'Not set' }: { on: boolean; onText?: string; offText?: string }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-6 h-24 px-10 rounded-full text-[12px] font-medium ${
+        on ? 'bg-[#e8f6ee] text-[var(--lm-ok)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink-3)]'
+      }`}
+    >
+      <span className={`lm-dot !w-6 !h-6 ${on ? 'bg-[var(--lm-ok)]' : 'bg-[var(--lm-ink-3)]'}`} />
+      {on ? onText : offText}
+    </span>
+  );
+}
+
+export default function AiPanel({ model, onModelChange }: { model: string; onModelChange: (m: string) => void }) {
+  const { config } = useAiConfig();
+  // Fresh each time the tab opens, so builds left this month are up to date
+  const { access } = useAiAccess(true);
+  const userKey = useStoredAnthropicKey();
+  const isClaude = model.startsWith('anthropic/');
+  const workspace = workspaceAiReady(access);
+
+  const pausedCard = access?.ai_paused && (
+    <div className="lm-card p-16 flex items-start gap-12 !border-[#f0c48a] bg-[#fffaf0]">
+      <PauseCircle className="w-18 h-18 text-[#a76200] shrink-0 mt-2" />
+      <div className="text-[13px] text-[var(--lm-ink-2)]">{pausedMessage(access)}</div>
+    </div>
+  );
+
+  // Customers who must build with their own AI plan see only that, and the workspace AI key when an admin gave it to them
+  if (claudeCodeOnly(access)) {
+    return (
+      <div className="absolute inset-0 overflow-y-auto lm-scroll bg-[var(--lm-bg)]">
+        <div className="max-w-[760px] mx-auto px-12 py-16 md:px-24 md:py-32 flex flex-col gap-16 md:gap-20">
+          <div>
+            <div className="flex items-center gap-8 text-[13px] text-[var(--lm-ink-3)] font-medium uppercase tracking-wide">
+              <Sparkles className="w-14 h-14" /> AI
+            </div>
+            <h2 className="text-[26px] font-semibold tracking-tight mt-4">{workspace ? 'Your AI access' : 'Your AI plan'}</h2>
+            <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">
+              {workspace
+                ? 'Build with the workspace AI key your admin gave you, or connect your own AI plan on this computer. Choose a model from either one.'
+                : 'AI Studio builds your apps with your own AI plan. Connect it once on this computer, then choose the model you want.'}
+            </p>
+          </div>
+          {pausedCard}
+          {workspace && (
+            <WorkspaceAiCard access={access}>
+              <ModelGrid source="anthropic" value={model} onChange={onModelChange} />
+            </WorkspaceAiCard>
+          )}
+          <SubscriptionSettings model={model} onModelChange={onModelChange} onlyClaude />
+        </div>
+      </div>
+    );
+  }
+
+  // Same order as the server: your own key, then the workspace AI key, then the server's key
+  const viaWorkspace = !userKey && workspace;
+  const workspaceUsedUp = viaWorkspace && workspaceBuildsLeft(access) === 0;
+  const claudeSource = userKey
+    ? 'Your API key (this browser)'
+    : viaWorkspace
+      ? 'Workspace AI key (from your admin)'
+      : config?.ai.providers.anthropic
+        ? 'Server key (ANTHROPIC_API_KEY)'
+        : config?.ai.providers.aiGateway
+          ? 'Vercel AI Gateway'
+          : 'No key configured';
+  const claudeReady = !!userKey || (viaWorkspace ? !workspaceUsedUp : !!config?.ai.providers.anthropic || !!config?.ai.providers.aiGateway);
+
+  return (
+    <div className="absolute inset-0 overflow-y-auto lm-scroll bg-[var(--lm-bg)]">
+      <div className="max-w-[760px] mx-auto px-12 py-16 md:px-24 md:py-32 flex flex-col gap-16 md:gap-20">
+        <div>
+          <div className="flex items-center gap-8 text-[13px] text-[var(--lm-ink-3)] font-medium uppercase tracking-wide">
+            <Sparkles className="w-14 h-14" /> AI
+          </div>
+          <h2 className="text-[26px] font-semibold tracking-tight mt-4">Models and keys</h2>
+          <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">
+            Choose the model that builds and edits your app. Use your own AI plan or Codex subscription, or pay with an API key.
+          </p>
+        </div>
+
+        {pausedCard}
+
+        {/* Active engine */}
+        <div className="lm-card p-20">
+          <div className="text-[12px] font-medium text-[var(--lm-ink-3)] uppercase tracking-wide mb-10">Currently using</div>
+          <div className="flex items-center justify-between gap-12">
+            <div className="flex items-center gap-12">
+              <div className="w-36 h-36 rounded-10 bg-[var(--lm-chip)] flex items-center justify-center">
+                <Bot className="w-18 h-18" />
+              </div>
+              <div>
+                <div className="text-[15px] font-semibold">{appConfig.ai.modelDisplayNames[model] || model}</div>
+                <div className="text-[13px] text-[var(--lm-ink-2)]">
+                  {isClaude
+                    ? `Billed to: ${claudeSource}`
+                    : model.startsWith('claude-code/')
+                      ? 'Uses your own AI plan on this computer'
+                      : model.startsWith('codex/')
+                        ? 'Uses your ChatGPT plan through Codex on this computer'
+                        : 'Uses the server key for its provider'}
+                </div>
+              </div>
+            </div>
+            {isClaude && <StatusPill on={claudeReady} onText="Ready" offText={workspaceUsedUp ? 'No builds left' : 'Needs a key'} />}
+            {(model.startsWith('claude-code/') || model.startsWith('codex/')) && <StatusPill on onText="Your plan" />}
+          </div>
+        </div>
+
+        {workspace && <WorkspaceAiCard access={access} ownKeyFirst={!!userKey} />}
+
+        <SubscriptionSettings model={model} onModelChange={onModelChange} />
+
+        {/* API-key models */}
+        <div className="lm-card p-20">
+          <div className="text-[15px] font-semibold">Or pay with an API key</div>
+          <div className="text-[13px] text-[var(--lm-ink-2)] mt-2">
+            {workspace
+              ? 'These models use the workspace AI key your admin connected, or your own Anthropic API key if you add one below.'
+              : 'These models bill an Anthropic API key (add yours below) instead of your plan.'}
+          </div>
+          <div className="mt-12">
+            <ModelGrid source="anthropic" value={model} onChange={onModelChange} />
+          </div>
+        </div>
+
+        <ApiKeySettings />
+
+        {/* Server providers */}
+        <div className="lm-card p-20">
+          <div className="flex items-center gap-12 mb-12">
+            <div className="w-36 h-36 rounded-10 bg-[var(--lm-chip)] flex items-center justify-center">
+              <Cpu className="w-18 h-18" />
+            </div>
+            <div>
+              <div className="text-[15px] font-semibold">Server AI providers</div>
+              <div className="text-[13px] text-[var(--lm-ink-2)]">Set by the app owner in .env.local</div>
+            </div>
+          </div>
+          <div className="divide-y divide-[var(--lm-line)]">
+            {PROVIDERS.map((p) => (
+              <div key={p.key} className="flex items-center justify-between py-10">
+                <div>
+                  <div className="text-[14px]">{p.label}</div>
+                  <div className="text-[12px] font-mono text-[var(--lm-ink-3)]">{p.env}</div>
+                </div>
+                <StatusPill on={!!config?.ai.providers[p.key]} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

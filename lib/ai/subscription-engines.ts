@@ -1,0 +1,504 @@
+/**
+ * Use a person's own Claude Code or Codex subscription, the way OpenMausBot does:
+ * Lumen runs the official `claude` / `codex` program that is installed and signed in
+ * on that person's computer, and reads its output. Lumen never sees, stores or sends
+ * their login; the official program talks to Anthropic / OpenAI itself.
+ *
+ * This is only allowed when Lumen runs on the person's own computer. If Lumen were
+ * hosted for other people, every visitor would be using the host's subscription,
+ * which Anthropic's terms forbid (no routing requests through plan credentials on
+ * behalf of users). So `subscriptionsAllowed()` requires a loopback request
+ * (localhost) and a non-Vercel server, and can be turned off with
+ * LUMEN_SUBSCRIPTIONS=off.
+ */
+import { spawn } from 'child_process';
+import { existsSync, promises as fs, readdirSync, readFileSync } from 'fs';
+import os from 'os';
+import path from 'path';
+
+export type SubscriptionEngine = 'claude-code' | 'codex';
+
+export interface SubscriptionModel {
+  engine: SubscriptionEngine;
+  /** Model passed to the program (Claude Code alias like "opus"), or null for the program's default */
+  model: string | null;
+}
+
+/**
+ * Model ids in Lumen's model list: "claude-code/<model id>" (e.g. "claude-code/claude-opus-5-5", passed to
+ * the program's --model), the older aliases "claude-code/opus" / "claude-code/sonnet", and "codex/default"
+ */
+export function parseSubscriptionModel(id: string): SubscriptionModel | null {
+  if (id.startsWith('claude-code/')) return { engine: 'claude-code', model: id.slice('claude-code/'.length) || 'sonnet' };
+  if (id.startsWith('codex/')) {
+    const m = id.slice('codex/'.length);
+    return { engine: 'codex', model: m && m !== 'default' ? m : null };
+  }
+  return null;
+}
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/** Subscriptions only work for a request made on the same computer that runs Lumen. */
+export function subscriptionsAllowed(request: Request): { ok: true } | { ok: false; reason: string } {
+  if ((process.env.LUMEN_SUBSCRIPTIONS || '').toLowerCase() === 'off') {
+    return { ok: false, reason: 'Subscription sign-in is turned off on this server (LUMEN_SUBSCRIPTIONS=off).' };
+  }
+  if (process.env.VERCEL) {
+    return { ok: false, reason: 'Your own AI plan and Codex only work when AI Studio runs on your own computer.' };
+  }
+  const host = (request.headers.get('host') || '').toLowerCase();
+  const hostname = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0];
+  const forwarded = request.headers.get('x-forwarded-for');
+  const forwardedLocal = !forwarded || forwarded.split(',').every((ip) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip.trim()));
+  if (!LOOPBACK.has(hostname) || !forwardedLocal) {
+    return {
+      ok: false,
+      reason:
+        'Your own AI plan and Codex only work on the computer running AI Studio (open it at http://localhost). They are turned off for other devices so nobody else can use your plan.',
+    };
+  }
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Finding the installed programs
+// ---------------------------------------------------------------------------
+
+interface Launch {
+  cmd: string;
+  prefix: string[];
+  path: string;
+}
+
+const isWin = process.platform === 'win32';
+
+function candidateDirs(): string[] {
+  const home = os.homedir();
+  const fromPath = (process.env.PATH || process.env.Path || '').split(path.delimiter).filter(Boolean);
+  const extra = isWin
+    ? [path.join(home, '.local', 'bin'), path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm')]
+    : [path.join(home, '.local', 'bin'), '/usr/local/bin', '/opt/homebrew/bin', path.join(home, '.npm-global', 'bin'), path.join(home, '.bun', 'bin')];
+  return Array.from(new Set([...fromPath, ...extra]));
+}
+
+/** npm's Windows .cmd shims can't be spawned without a shell; find the real target instead. */
+function resolveCmdShim(shimPath: string): Launch | null {
+  try {
+    const text = readFileSync(shimPath, 'utf8');
+    const m = text.match(/%dp0%\\([^"\r\n]+?\.(?:js|cjs|mjs|exe))/i);
+    if (!m) return null;
+    const target = path.join(path.dirname(shimPath), m[1]);
+    if (!existsSync(target)) return null;
+    return target.toLowerCase().endsWith('.exe')
+      ? { cmd: target, prefix: [], path: target }
+      : { cmd: process.execPath, prefix: [target], path: target };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A pinned path like <root>/<version>/<build>/claude.exe stops existing when the program updates
+ * itself into a new version folder. Find the same file name in the newest version folder instead.
+ */
+function newestSibling(pinned: string): string | null {
+  try {
+    const file = path.basename(pinned);
+    const root = path.dirname(path.dirname(path.dirname(pinned)));
+    if (!existsSync(root)) return null;
+    const versions = readdirSync(root, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && /^\d+(\.\d+)*$/.test(d.name))
+      .map((d) => d.name)
+      .sort((a, b) => {
+        const pa = a.split('.').map(Number);
+        const pb = b.split('.').map(Number);
+        for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pb[i] || 0) - (pa[i] || 0);
+        return 0;
+      });
+    for (const v of versions) {
+      const dir = path.join(root, v);
+      for (const build of readdirSync(dir, { withFileTypes: true })) {
+        const candidate = path.join(dir, build.name, file);
+        if (build.isDirectory() && existsSync(candidate)) return candidate;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function findProgram(name: 'claude' | 'codex'): Launch | null {
+  let override = process.env[name === 'claude' ? 'LUMEN_CLAUDE_BIN' : 'LUMEN_CODEX_BIN'];
+  if (override && !existsSync(override)) override = newestSibling(override) || override;
+  if (override && existsSync(override)) {
+    if (/\.(js|cjs|mjs)$/i.test(override)) return { cmd: process.execPath, prefix: [override], path: override };
+    if (/\.cmd$/i.test(override)) return resolveCmdShim(override);
+    return { cmd: override, prefix: [], path: override };
+  }
+  const names = isWin ? [`${name}.exe`, `${name}.cmd`] : [name];
+  for (const dir of candidateDirs()) {
+    for (const n of names) {
+      const full = path.join(dir, n);
+      if (!existsSync(full)) continue;
+      if (n.endsWith('.cmd')) {
+        const shim = resolveCmdShim(full);
+        if (shim) return shim;
+        continue;
+      }
+      return { cmd: full, prefix: [], path: full };
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Child process plumbing
+// ---------------------------------------------------------------------------
+
+/** Environment without anything that would switch the program from the subscription to API billing. */
+function subscriptionEnv(engine: SubscriptionEngine): NodeJS.ProcessEnv {
+  const env: Record<string, string | undefined> = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
+  delete env.NODE_ENV;
+  const strip =
+    engine === 'claude-code'
+      ? [
+          'ANTHROPIC_API_KEY',
+          'ANTHROPIC_AUTH_TOKEN',
+          'ANTHROPIC_BASE_URL',
+          'CLAUDE_CODE_USE_BEDROCK',
+          'CLAUDE_CODE_USE_VERTEX',
+          'CLAUDE_CODE_USE_FOUNDRY',
+          'ANTHROPIC_PROFILE',
+          'ANTHROPIC_FEDERATION_RULE_ID',
+          'ANTHROPIC_ORGANIZATION_ID',
+          'CLAUDE_CODE_OAUTH_TOKEN',
+        ]
+      : ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL'];
+  for (const k of strip) delete env[k];
+  // The AI program never sees the secret that unlocks the workspace AI key
+  delete env.AI_STUDIO_ENCRYPTION_KEY;
+  // Make sure `node` is reachable for npm-installed programs
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  env[pathKey] = [path.dirname(process.execPath), env[pathKey]].filter(Boolean).join(path.delimiter);
+  return env as unknown as NodeJS.ProcessEnv;
+}
+
+/** An empty folder so the program never reads or acts on project files, settings or hooks. */
+async function emptyWorkdir() {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-ai-'));
+  return {
+    dir,
+    cleanup: () => fs.rm(dir, { recursive: true, force: true }).catch(() => {}),
+  };
+}
+
+function runOnce(launch: Launch, args: string[], engine: SubscriptionEngine, timeoutMs = 20_000) {
+  return new Promise<{ code: number; out: string }>((resolve) => {
+    const child = spawn(launch.cmd, [...launch.prefix, ...args], {
+      env: subscriptionEnv(engine),
+      cwd: os.tmpdir(),
+      shell: false,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.stdout.on('data', (d) => (out += d.toString()));
+    child.stderr.on('data', (d) => (out += d.toString()));
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      resolve({ code: 1, out: out + e.message });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, out: out.trim() });
+    });
+  });
+}
+
+/**
+ * Streams text from a child process that prints JSON lines. `onLine` turns a parsed
+ * line into text to emit (or records errors). Kills the process when the consumer stops.
+ */
+async function* streamJsonLines(
+  launch: Launch,
+  args: string[],
+  engine: SubscriptionEngine,
+  cwd: string,
+  stdinText: string,
+  onLine: (obj: any, emit: (t: string) => void) => void,
+  timeoutMs: number
+): AsyncGenerator<string> {
+  const child = spawn(launch.cmd, [...launch.prefix, ...args], {
+    env: subscriptionEnv(engine),
+    cwd,
+    shell: false,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  const queue: string[] = [];
+  let done = false;
+  let failure: Error | null = null;
+  let wake: (() => void) | null = null;
+  const notify = () => {
+    wake?.();
+    wake = null;
+  };
+  let stderr = '';
+  let buffer = '';
+
+  const emit = (t: string) => {
+    if (t) {
+      queue.push(t);
+      notify();
+    }
+  };
+  const handleLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('{')) return;
+    try {
+      onLine(JSON.parse(trimmed), emit);
+    } catch (e) {
+      if (e instanceof SubscriptionError) failure = e;
+    }
+  };
+
+  child.stdout.on('data', (d) => {
+    buffer += d.toString();
+    let nl: number;
+    while ((nl = buffer.indexOf('\n')) !== -1) {
+      handleLine(buffer.slice(0, nl));
+      buffer = buffer.slice(nl + 1);
+    }
+  });
+  child.stderr.on('data', (d) => (stderr = (stderr + d.toString()).slice(-4000)));
+  child.on('error', (e) => {
+    failure = new SubscriptionError(`Could not start ${engine === 'claude-code' ? 'the program for your AI plan' : 'Codex'}: ${e.message}`);
+    done = true;
+    notify();
+  });
+  child.on('close', (code) => {
+    if (buffer) handleLine(buffer);
+    if (code !== 0 && !failure && queue.length === 0) {
+      failure = new SubscriptionError(stderr.trim().split('\n').slice(-6).join('\n') || `exited with code ${code}`);
+    }
+    done = true;
+    notify();
+  });
+
+  const timer = setTimeout(() => {
+    failure = new SubscriptionError('Timed out waiting for a reply');
+    child.kill();
+  }, timeoutMs);
+
+  child.stdin.on('error', () => {});
+  child.stdin.end(stdinText);
+
+  try {
+    while (true) {
+      if (queue.length) {
+        yield queue.shift()!;
+        continue;
+      }
+      if (failure) throw failure;
+      if (done) break;
+      await new Promise<void>((r) => (wake = r));
+    }
+    if (failure) throw failure;
+  } finally {
+    clearTimeout(timer);
+    if (child.exitCode === null) child.kill();
+  }
+}
+
+export class SubscriptionError extends Error {}
+
+// ---------------------------------------------------------------------------
+// Engines
+// ---------------------------------------------------------------------------
+
+const NOT_INSTALLED: Record<SubscriptionEngine, string> = {
+  'claude-code':
+    'The program for your AI plan is not installed on this computer. Install it (Windows PowerShell: irm https://claude.ai/install.ps1 | iex), run "claude auth login", then try again.',
+  codex: 'Codex is not installed on this computer. Install it with "npm install -g @openai/codex", run "codex login", then try again.',
+};
+
+function authHint(engine: SubscriptionEngine, message: string) {
+  const login = engine === 'claude-code' ? 'claude auth login' : 'codex login';
+  if (message.includes('Sign in by running')) return message;
+  return /auth|login|log in|sign in|credential|unauthori[sz]ed|401|403|subscription/i.test(message)
+    ? `${message}\nSign in by running "${login}" in a terminal on this computer, then try again.`
+    : message;
+}
+
+/**
+ * Generate text with the person's own subscription. Yields text as it arrives.
+ * `system` replaces the program's default instructions (Claude Code) or leads the prompt (Codex).
+ */
+export async function* streamWithSubscription(opts: {
+  engine: SubscriptionEngine;
+  model: string | null;
+  system: string;
+  prompt: string;
+  timeoutMs?: number;
+}): AsyncGenerator<string> {
+  const launch = findProgram(opts.engine === 'claude-code' ? 'claude' : 'codex');
+  if (!launch) throw new SubscriptionError(NOT_INSTALLED[opts.engine]);
+  const timeoutMs = opts.timeoutMs ?? 15 * 60_000;
+  const work = await emptyWorkdir();
+
+  try {
+    if (opts.engine === 'claude-code') {
+      // Long instructions go in a file: Windows limits command lines to ~32K characters
+      const systemFile = path.join(work.dir, 'system-prompt.md');
+      await fs.writeFile(systemFile, opts.system);
+      const args = [
+        '-p',
+        'Follow the request provided on standard input. Reply only with the requested output.',
+        '--output-format', 'stream-json',
+        '--verbose',
+        '--include-partial-messages',
+        '--system-prompt-file', systemFile,
+        '--tools', '',
+        '--disallowedTools', 'mcp__*',
+        '--max-turns', '1',
+        '--no-session-persistence',
+      ];
+      if (opts.model) args.push('--model', opts.model);
+
+      let streamed = false;
+      let finalText = '';
+      let errorText = '';
+      yield* streamJsonLines(
+        launch,
+        args,
+        'claude-code',
+        work.dir,
+        opts.prompt,
+        (obj, emit) => {
+          if (obj.type === 'stream_event' && obj.event?.delta?.type === 'text_delta' && typeof obj.event.delta.text === 'string') {
+            streamed = true;
+            emit(obj.event.delta.text);
+          } else if (obj.type === 'system' && obj.subtype === 'api_retry' && obj.error) {
+            errorText = String(obj.error);
+          } else if (obj.type === 'result') {
+            const isError = obj.is_error === true || (typeof obj.subtype === 'string' && obj.subtype.startsWith('error'));
+            if (isError) {
+              throw new SubscriptionError(authHint('claude-code', String(obj.result || errorText || obj.subtype || 'The AI program reported an error')));
+            }
+            finalText = typeof obj.result === 'string' ? obj.result : '';
+            if (!streamed && finalText) emit(finalText);
+          }
+        },
+        timeoutMs
+      );
+      if (!streamed && !finalText && errorText) throw new SubscriptionError(authHint('claude-code', errorText));
+      return;
+    }
+
+    // Codex: read-only sandbox in an empty folder, nothing saved, prompt on stdin
+    const args = ['exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '-C', work.dir];
+    if (opts.model) args.push('-m', opts.model);
+    args.push('-');
+    const input = `${opts.system}\n\n---\n\n${opts.prompt}\n\nDo not run commands or read files. Reply only with the requested output.`;
+    let wrote = false;
+    yield* streamJsonLines(
+      launch,
+      args,
+      'codex',
+      work.dir,
+      input,
+      (obj, emit) => {
+        if (obj.type === 'item.completed' && obj.item?.type === 'agent_message' && typeof obj.item.text === 'string') {
+          emit((wrote ? '\n' : '') + obj.item.text);
+          wrote = true;
+        } else if (obj.type === 'turn.failed' || obj.type === 'error') {
+          const msg = obj.error?.message || obj.message || 'Codex reported an error';
+          throw new SubscriptionError(authHint('codex', String(msg)));
+        }
+      },
+      timeoutMs
+    );
+  } catch (e) {
+    if (e instanceof SubscriptionError) throw new SubscriptionError(authHint(opts.engine, e.message));
+    throw e;
+  } finally {
+    work.cleanup();
+  }
+}
+
+export async function generateWithSubscription(opts: Parameters<typeof streamWithSubscription>[0]) {
+  let text = '';
+  for await (const t of streamWithSubscription(opts)) text += t;
+  return text;
+}
+
+// ---------------------------------------------------------------------------
+// Status for the AI tab
+// ---------------------------------------------------------------------------
+
+export interface EngineStatus {
+  installed: boolean;
+  path: string | null;
+  signedIn: boolean | null; // null = could not tell
+  detail: string;
+  /** What `claude auth status` reports about the signed-in account (never a token) */
+  account?: { email: string | null; plan: string | null; method: string | null; usesApiKey: boolean };
+}
+
+export async function engineStatus(engine: SubscriptionEngine): Promise<EngineStatus> {
+  const launch = findProgram(engine === 'claude-code' ? 'claude' : 'codex');
+  if (!launch) return { installed: false, path: null, signedIn: false, detail: NOT_INSTALLED[engine] };
+
+  if (engine === 'codex') {
+    // Documented: exits with 0 when logged in
+    const { code, out } = await runOnce(launch, ['login', 'status'], 'codex');
+    const apiKey = /api key/i.test(out) && !/chatgpt/i.test(out);
+    return {
+      installed: true,
+      path: launch.path,
+      signedIn: code === 0,
+      detail: code === 0 ? (apiKey ? `${out} (this bills your API key, not your ChatGPT plan)` : out || 'Signed in') : out || 'Not signed in. Run "codex login".',
+    };
+  }
+
+  const { code, out } = await runOnce(launch, ['auth', 'status'], 'claude-code');
+  // `claude auth status` prints JSON like {"loggedIn": true, "authMethod": "claude.ai", ...}
+  let json: any = null;
+  try {
+    json = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
+  } catch {}
+  if (json && typeof json.loggedIn === 'boolean') {
+    const method = String(json.authMethod || '');
+    const usesApiKey = /api.?key|console/i.test(method);
+    return {
+      installed: true,
+      path: launch.path,
+      signedIn: json.loggedIn,
+      detail: json.loggedIn
+        ? [
+            json.email ? `Signed in as ${json.email}` : 'Signed in',
+            json.subscriptionType ? `(${json.subscriptionType} plan)` : method ? `(${method})` : '',
+            usesApiKey ? '— this login bills an API key, not a subscription plan' : '',
+          ].filter(Boolean).join(' ')
+        : 'Not signed in. Run "claude auth login".',
+      account: json.loggedIn
+        ? {
+            email: typeof json.email === 'string' ? json.email : null,
+            plan: typeof json.subscriptionType === 'string' ? json.subscriptionType : null,
+            method: method || null,
+            usesApiKey,
+          }
+        : undefined,
+    };
+  }
+  const negative = /not (logged|signed) in|no (credentials|account)|log ?in required|unauthenticated/i.test(out);
+  const signedIn = negative ? false : code === 0 ? true : null;
+  return {
+    installed: true,
+    path: launch.path,
+    signedIn,
+    detail: out.split('\n').slice(0, 6).join('\n') || (signedIn ? 'Signed in' : 'Run "claude auth login" to sign in.'),
+  };
+}

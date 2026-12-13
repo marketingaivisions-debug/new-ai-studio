@@ -1,0 +1,113 @@
+'use client';
+
+import { authClient } from '@/lib/auth/browser';
+import { primaryUrl, type SiteDomain } from '@/lib/cloud/sites-client';
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  prompt: string | null;
+  file_count: number;
+  thumbnail_path: string | null;
+  site_id: string | null;
+  pinned: boolean;
+  last_opened_at: string;
+  created_at: string;
+  updated_at: string;
+  sites: { status: 'new' | 'building' | 'live' | 'error'; production_url: string | null; site_domains: Pick<SiteDomain, 'domain' | 'verified' | 'configured'>[] } | null;
+  /** Signed link to the preview picture (valid for an hour). */
+  thumbnailUrl?: string | null;
+}
+
+const COLUMNS =
+  'id, name, prompt, file_count, thumbnail_path, site_id, pinned, last_opened_at, created_at, updated_at, sites(status, production_url, site_domains(domain, verified, configured))';
+
+/** Tells every open project list to reload. */
+export function notifyProjectsChanged() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('lumen-projects-change'));
+}
+
+/** The signed-in person's projects, newest change first, with links to their preview pictures. */
+export async function loadProjects(): Promise<ProjectSummary[]> {
+  const sb = authClient();
+  if (!sb) return [];
+  const { data: u } = await sb.auth.getUser();
+  if (!u.user) return [];
+  const { data, error } = await sb.from('projects').select(COLUMNS).eq('owner_id', u.user.id).order('updated_at', { ascending: false }).limit(200);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as unknown as ProjectSummary[];
+  const paths = rows.map((r) => r.thumbnail_path).filter(Boolean) as string[];
+  if (paths.length) {
+    const { data: signed } = await sb.storage.from('project-thumbs').createSignedUrls(paths, 3600);
+    const byPath = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
+    for (const r of rows) r.thumbnailUrl = r.thumbnail_path ? byPath.get(r.thumbnail_path) ?? null : null;
+  }
+  return rows;
+}
+
+export function projectLiveUrl(p: ProjectSummary) {
+  if (!p.sites || p.sites.status !== 'live') return '';
+  return primaryUrl({ production_url: p.sites.production_url, site_domains: p.sites.site_domains as SiteDomain[] });
+}
+
+async function update(id: string, values: Record<string, unknown>) {
+  const sb = authClient();
+  if (!sb) return;
+  const { error } = await sb.from('projects').update(values).eq('id', id);
+  if (error) throw new Error(error.message);
+  notifyProjectsChanged();
+}
+
+export const setPinned = (id: string, pinned: boolean) => update(id, { pinned });
+export const renameProject = (id: string, name: string) => update(id, { name: name.trim().slice(0, 80) });
+export const linkProjectSite = (id: string, siteId: string | null) => update(id, { site_id: siteId });
+
+export async function deleteProject(p: Pick<ProjectSummary, 'id' | 'thumbnail_path'>) {
+  const sb = authClient();
+  if (!sb) return;
+  const { error } = await sb.from('projects').delete().eq('id', p.id);
+  if (error) throw new Error(error.message);
+  if (p.thumbnail_path) await sb.storage.from('project-thumbs').remove([p.thumbnail_path]).catch(() => {});
+  notifyProjectsChanged();
+}
+
+/** A short project name from the first request ("A landing page for my coffee shop with…"). */
+export function nameFromPrompt(prompt: string) {
+  const clean = prompt.replace(/\s+/g, ' ').trim();
+  if (clean.length <= 48) return clean || 'Untitled project';
+  const cut = clean.slice(0, 48);
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 24 ? cut.lastIndexOf(' ') : 48)}…`;
+}
+
+/** Saves the app in the builder's sandbox. Returns the project id (new on the first save). */
+export async function saveProject(opts: { projectId: string | null; name: string; prompt?: string | null }) {
+  const res = await fetch('/api/projects/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `Saving failed (${res.status})`);
+  notifyProjectsChanged();
+  return data as { id: string; fileCount: number };
+}
+
+/** Writes a saved project into the builder's fresh sandbox. */
+export async function restoreProject(projectId: string) {
+  const res = await fetch('/api/projects/restore', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `Opening the project failed (${res.status})`);
+  return data as {
+    id: string;
+    name: string;
+    prompt: string | null;
+    siteId: string | null;
+    backendId: string | null;
+    files: string[];
+    packages: string[];
+  };
+}

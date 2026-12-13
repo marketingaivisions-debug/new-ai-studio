@@ -1,0 +1,180 @@
+/**
+ * Lumen Cloud for built apps: the small client library written into each app (src/lib/lumen.js)
+ * and the instructions that tell Claude how to use it.
+ */
+
+export const LUMEN_SDK_PATH = 'src/lib/lumen.js';
+export const APP_KEY = /^lk_[A-Za-z0-9]{32}$/;
+
+export interface AllowedAction {
+  tool_slug: string;
+  toolkit: string;
+  access: 'anyone' | 'signed_in' | 'admins';
+  fixed_args: Record<string, unknown>;
+  description?: string | null;
+  input_schema?: any;
+}
+
+/** The library's source. `url` is the lumen-app function; `key` is the app's public key. */
+export function lumenSdkSource(url: string, key: string) {
+  if (!APP_KEY.test(key)) throw new Error('Invalid app key');
+  return `// Studio Cloud: this app's backend (database, sign-in, files, connected apps).
+// Written by AI Studio. Do not edit; import from it instead.
+const API = ${JSON.stringify(url)};
+const KEY = ${JSON.stringify(key)};
+const TOKEN = 'lumen.session.' + KEY.slice(3, 11);
+const listeners = new Set();
+let current;
+
+const token = () => { try { return localStorage.getItem(TOKEN); } catch { return null; } };
+function setSession(t, user) {
+  try { t ? localStorage.setItem(TOKEN, t) : localStorage.removeItem(TOKEN); } catch {}
+  current = user || null;
+  listeners.forEach((fn) => { try { fn(current); } catch {} });
+}
+
+async function call(action, payload = {}) {
+  const t = token();
+  const res = await fetch(API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-lumen-app': KEY, ...(t ? { Authorization: 'Bearer ' + t } : {}) },
+    body: JSON.stringify({ action, ...payload }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (body.code === 'session_expired') setSession(null);
+    const err = new Error(body.error || 'Request failed (' + res.status + ')');
+    err.code = body.code;
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+/** db.collection('tasks').list({ where: { done: false }, order: '-created_at', limit: 50, mine: true }) */
+export const db = {
+  collection(name) {
+    return {
+      list: (opts = {}) => call('db.list', { collection: name, ...opts }).then((r) => r.items),
+      get: (id) => call('db.get', { collection: name, id }).then((r) => r.item),
+      insert: (data) => call('db.insert', { collection: name, data }).then((r) => r.item),
+      update: (id, data) => call('db.update', { collection: name, id, data }).then((r) => r.item),
+      delete: (id) => call('db.delete', { collection: name, id }).then(() => true),
+    };
+  },
+};
+
+export const auth = {
+  async signUp({ email, password, name }) {
+    const r = await call('auth.signUp', { email, password, name });
+    setSession(r.token, r.user);
+    return r.user;
+  },
+  async signIn({ email, password }) {
+    const r = await call('auth.signIn', { email, password });
+    setSession(r.token, r.user);
+    return r.user;
+  },
+  async signOut() {
+    try { await call('auth.signOut'); } finally { setSession(null); }
+  },
+  /** The signed-in visitor ({ id, email, name, isAdmin }) or null. */
+  async getUser() {
+    if (current !== undefined) return current;
+    if (!token()) return (current = null);
+    try { current = (await call('auth.me')).user; } catch { current = null; }
+    return current;
+  },
+  /** Calls fn(user) now and whenever someone signs in or out. Returns an unsubscribe function. */
+  onChange(fn) {
+    listeners.add(fn);
+    auth.getUser().then(fn);
+    return () => listeners.delete(fn);
+  },
+};
+
+export const files = {
+  /** Uploads a File (images, PDF, text, CSV, audio, video; 5 MB max). Needs a signed-in visitor. Returns { url, path }. */
+  async upload(file) {
+    const base64 = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1] || '');
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file);
+    });
+    return call('files.upload', { name: file.name, type: file.type, base64 });
+  },
+};
+
+/** Runs an action on an app the owner connected (allowed in AI Studio's Connectors tab). Returns { successful, data, error }. */
+export const integrations = {
+  run: (tool, args = {}) => call('integrations.run', { tool, args }),
+};
+
+export default { db, auth, files, integrations };
+`;
+}
+
+function describeInputs(schema: any, fixed: Record<string, unknown>) {
+  const props = schema?.properties && typeof schema.properties === 'object' ? schema.properties : {};
+  const required: string[] = Array.isArray(schema?.required) ? schema.required : [];
+  const lines = Object.entries(props)
+    .filter(([k]) => !(k in fixed))
+    .slice(0, 15)
+    .map(([k, v]: [string, any]) => {
+      const type = v?.type ? String(v.type) : 'any';
+      const desc = typeof v?.description === 'string' ? ` - ${v.description.replace(/\s+/g, ' ').slice(0, 120)}` : '';
+      return `      ${k} (${type}${required.includes(k) ? ', required' : ''})${desc}`;
+    });
+  return lines.length ? lines.join('\n') : '      (no inputs)';
+}
+
+/** Instructions for Claude when the app has a Lumen Cloud backend. */
+export function lumenCloudSystemPrompt(actions: AllowedAction[]) {
+  const actionText = actions.length
+    ? actions
+        .map((a) => {
+          const fixed = Object.keys(a.fixed_args || {});
+          return `  - ${a.tool_slug} (${a.toolkit}; ${a.access === 'anyone' ? 'anyone can run it' : a.access === 'admins' ? 'app admins only' : 'signed-in visitors only'})${
+            a.description ? `: ${a.description.replace(/\s+/g, ' ').slice(0, 200)}` : ''
+          }\n    inputs:\n${describeInputs(a.input_schema, a.fixed_args || {})}${fixed.length ? `\n    already set by the owner (do not ask for these): ${fixed.join(', ')}` : ''}`;
+        })
+        .join('\n')
+    : '  (none yet)';
+
+  return `
+
+LUMEN CLOUD BACKEND (this app has one; use it whenever the app needs to save data, sign people in, or store files)
+The file ${LUMEN_SDK_PATH} already exists. NEVER create, rewrite or edit it. Import from it:
+  import { db, auth, files, integrations } from './lib/lumen'   (adjust the relative path; from src/components use '../lib/lumen')
+
+Database (JSON records in named collections; no SQL, no migrations, no setup):
+  const tasks = db.collection('tasks');
+  await tasks.list({ where: { done: false }, order: '-created_at', limit: 50 })   // where = exact matches on top-level fields; order: 'created_at' | '-created_at' | 'updated_at' | '-updated_at'; limit max 100; offset for paging; mine: true = only the signed-in visitor's own
+  await tasks.get(id); await tasks.insert({ title: 'x', done: false }); await tasks.update(id, { done: true }); await tasks.delete(id)
+  Every record comes back with id, created_at, updated_at and created_by (the visitor who made it, or null). Sort or filter further in JavaScript.
+
+Access rules come from the collection NAME (pick names on purpose):
+  - plain names (e.g. "comments", "posts", "votes"): anyone can read and add; only the signed-in author can edit or delete their own.
+  - "private_..." (e.g. "private_notes", "private_tasks"): visitors must sign in; each sees and changes only their own records.
+  - "inbox_..." (e.g. "inbox_contact", "inbox_orders", "inbox_waitlist"): anyone can add; nobody can read them in the app except app admins. Use for contact forms, orders, sign-up lists and anything with other people's personal details.
+  - "admin_..." (e.g. "admin_products", "admin_menu", "admin_posts"): anyone can read; only app admins add, edit or delete. Use for content the owner manages.
+  App admins are visitors the owner marked as admin in AI Studio's Cloud tab. If the app needs an admin page, gate it on (await auth.getUser())?.isAdmin and tell the user to mark themselves admin in the Cloud tab after signing up.
+
+Sign-in (email and password, accounts belong to this app only):
+  await auth.signUp({ email, password, name }); await auth.signIn({ email, password }); await auth.signOut();
+  const user = await auth.getUser();   // { id, email, name, isAdmin } or null
+  useEffect(() => auth.onChange(setUser), [])   // stays in sync; returns an unsubscribe
+  Passwords need 8+ characters. There is no email verification or password reset yet; don't build pages for them.
+
+Files (signed-in visitors only; images, PDF, text, CSV, audio, video; 5 MB each):
+  const { url } = await files.upload(fileFromInput)   // url is a public link; save it in a record
+
+Every call throws an Error with a friendly message (err.message) and err.code (e.g. 'sign_in_required'). Show err.message to the person; show loading states; never assume data exists.
+Do NOT use Supabase, Firebase, localStorage-as-database or a custom server for these needs, and do not invent other methods.
+
+Connected apps the owner allowed (run with integrations.run(TOOL, inputs); returns { successful, data, error }):
+${actionText}
+${actions.length ? '  Only use the actions listed above. ' : '  '}If the request needs another service (e.g. send email, post to Slack, add to Google Sheets), build the UI and tell the user to connect that app and allow the action in the Connectors tab; do not call actions that are not listed.
+`;
+}

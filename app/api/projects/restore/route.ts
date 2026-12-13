@@ -1,0 +1,90 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { BASE_PACKAGE_JSON } from '@/lib/sandbox/providers/local-provider';
+import { authForRequest } from '@/lib/auth/server';
+import { isSafeProjectPath } from '@/lib/projects/server';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
+
+declare global {
+  var activeSandboxProvider: any;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PACKAGE_NAME = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+
+/**
+ * Opens a saved project: writes its files into the fresh sandbox and installs the extra
+ * packages its package.json lists. Only the owner can open a project (row-level security).
+ */
+export async function POST(request: NextRequest) {
+  const sb = authForRequest(request);
+  if (!sb) return NextResponse.json({ error: 'Sign-in is off, so projects are not available.' }, { status: 400 });
+
+  const body = await request.json().catch(() => ({}));
+  const projectId = typeof body.projectId === 'string' && UUID.test(body.projectId) ? body.projectId : null;
+  if (!projectId) return NextResponse.json({ error: 'Unknown project' }, { status: 400 });
+
+  const provider = sandboxManager.getActiveProvider() || global.activeSandboxProvider;
+  if (!provider) return NextResponse.json({ error: 'The sandbox is not ready yet.' }, { status: 409 });
+
+  const { data: project, error } = await sb
+    .from('projects')
+    .select('id, name, prompt, files, file_count, site_id, backend_id')
+    .eq('id', projectId)
+    .maybeSingle();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!project) return NextResponse.json({ error: 'This project was not found. It may have been deleted.' }, { status: 404 });
+
+  try {
+    const files = (project.files || {}) as Record<string, string>;
+    const written: string[] = [];
+    const skipped: string[] = [];
+    let packageJson: string | null = null;
+    for (const [p, content] of Object.entries(files)) {
+      if (typeof content !== 'string' || !isSafeProjectPath(p)) continue;
+      if (p === 'package.json') {
+        packageJson = content;
+        continue; // the sandbox keeps its own package.json; the extra packages are installed below
+      }
+      try {
+        await provider.writeFile(p, content);
+        written.push(p);
+      } catch (e) {
+        // The sandbox refuses some files (e.g. configuration that runs code); keep its own copy
+        skipped.push(p);
+        console.warn(`[projects/restore] kept the sandbox's ${p}:`, (e as Error).message);
+      }
+    }
+    if (!written.length && skipped.length) throw new Error('None of the saved files could be written to the sandbox.');
+
+    let packages: string[] = [];
+    if (packageJson) {
+      try {
+        const pkg = JSON.parse(packageJson);
+        const base = Object.keys(BASE_PACKAGE_JSON.dependencies);
+        packages = Object.keys({ ...(pkg.dependencies || {}) }).filter((n) => PACKAGE_NAME.test(n) && !base.includes(n)).slice(0, 40);
+      } catch {}
+    }
+    if (packages.length) {
+      const result = await provider.installPackages(packages);
+      if (!result?.success) console.warn('[projects/restore] package install:', result?.stderr);
+    }
+
+    await sb.from('projects').update({ last_opened_at: new Date().toISOString() }).eq('id', projectId);
+
+    return NextResponse.json({
+      id: project.id,
+      name: project.name,
+      prompt: project.prompt,
+      siteId: project.site_id,
+      backendId: project.backend_id ?? null,
+      files: written,
+      packages,
+    });
+  } catch (e) {
+    console.error('[projects/restore]', e);
+    return NextResponse.json({ error: (e as Error).message || 'Opening the project failed' }, { status: 500 });
+  }
+}

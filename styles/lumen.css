@@ -1,0 +1,841 @@
+/* Marketing AI Studio UI layer. Calm neutrals plus one brand colour, the logo's blue-to-violet.
+   Violet is the accent: the main action (as the full gradient), links, keyboard focus and text selection. */
+:root {
+  --lm-bg: #fbfbf7;
+  --lm-surface: #ffffff;
+  --lm-ink: #0b0b0b;
+  --lm-ink-2: #545450;
+  --lm-ink-3: #75756f;
+  --lm-line: #ebebe4;
+  --lm-line-2: #deded5;
+  --lm-chip: #f2f2ec;
+  /* Brand, from the logo tile. White text passes WCAG AA on every part of the gradient,
+     and violet text passes on white (6.3:1). */
+  --lm-brand-blue: #4262f4;
+  --lm-brand: #5b3fec;
+  --lm-brand-purple: #8b36e6;
+  --lm-brand-2: #4a2fd1;
+  --lm-brand-select: #dcd5ff;
+  --lm-brand-ring: rgba(91, 63, 236, 0.18);
+  --lm-brand-gradient: linear-gradient(131deg, var(--lm-brand-blue) 0%, var(--lm-brand) 55%, var(--lm-brand-purple) 100%);
+  --lm-accent: var(--lm-brand);
+  --lm-accent-2: var(--lm-brand);
+  --lm-ok: #18804a;
+  --lm-warn: #a66f00;
+  --lm-danger: #b42318;
+  /* Text on an ink-coloured shape (avatars, number badges), red text, and the lit tab of a tab bar.
+     The night look below gives these other values. */
+  --lm-on-ink: #ffffff;
+  --lm-danger-ink: #c2410c;
+  --lm-tab-on: #ffffff;
+  /* One radius scale and one shadow, used everywhere */
+  --lm-r-sm: 8px;
+  --lm-r-md: 12px;
+  --lm-r-lg: 16px;
+  --lm-shadow: 0 1px 2px rgba(16, 16, 16, 0.05);
+  --lm-shadow-pop: 0 12px 32px rgba(16, 16, 16, 0.12), 0 2px 6px rgba(16, 16, 16, 0.06);
+}
+
+.lm-app {
+  background: var(--lm-bg);
+  color: var(--lm-ink);
+}
+.lm-app ::selection {
+  background: var(--lm-brand-select);
+  color: var(--lm-ink);
+}
+/* Keyboard focus: a violet ring with a soft halo. The ring has 3:1 or more against white and black. */
+.lm-app :focus-visible {
+  outline: 2px solid var(--lm-brand);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--lm-brand-ring);
+}
+
+/* Read by screen readers, not shown on screen */
+.lm-sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+/* Small neutral label (counters, "soon", "admin") */
+.lm-badge {
+  background: var(--lm-chip);
+  color: var(--lm-ink-2);
+  box-shadow: inset 0 0 0 1px var(--lm-line-2);
+}
+
+/* Quiet backdrop behind the home hero and sign-in pages: a faint dot grid that fades out */
+.lm-aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  background-image: radial-gradient(circle at 1px 1px, rgba(11, 11, 11, 0.07) 1px, transparent 0);
+  background-size: 22px 22px;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.6) 35%, transparent 75%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.6) 35%, transparent 75%);
+}
+.lm-aurora > span,
+.lm-aurora-fade {
+  display: none;
+}
+
+.lm-card {
+  background: var(--lm-surface);
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-r-md);
+  box-shadow: var(--lm-shadow);
+}
+
+.lm-composer {
+  background: var(--lm-surface);
+  border: 1px solid var(--lm-line-2);
+  border-radius: var(--lm-r-lg);
+  box-shadow: 0 1px 2px rgba(16, 16, 16, 0.04), 0 6px 20px rgba(16, 16, 16, 0.05);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.lm-composer:focus-within {
+  border-color: var(--lm-brand);
+  box-shadow: 0 0 0 4px var(--lm-brand-ring), 0 6px 20px rgba(16, 16, 16, 0.06);
+}
+.lm-composer textarea {
+  resize: none;
+  background: transparent;
+  outline: none;
+  width: 100%;
+}
+/* The box itself shows focus; the text area inside doesn't need its own ring */
+.lm-app .lm-composer textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.lm-composer textarea::placeholder {
+  color: var(--lm-ink-3);
+}
+
+.lm-btn-send {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--lm-ink);
+  color: #fff;
+  transition: background 0.15s, opacity 0.15s;
+}
+.lm-btn-send:hover:not(:disabled) {
+  background: #000;
+}
+.lm-btn-send:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+.lm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--lm-line-2);
+  background: #fff;
+  color: var(--lm-ink-2);
+  font-size: 13px;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.lm-chip:hover {
+  background: #fff;
+  color: var(--lm-ink);
+  border-color: #cfcdc4;
+}
+.lm-chip[data-active="true"] {
+  background: #fff;
+  color: var(--lm-ink);
+  border-color: var(--lm-ink);
+  font-weight: 500;
+}
+
+.lm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--lm-r-sm);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.15s, color 0.15s, opacity 0.15s;
+  white-space: nowrap;
+}
+.lm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.lm-btn-ghost {
+  color: var(--lm-ink-2);
+}
+.lm-btn-ghost:hover:not(:disabled) {
+  background: var(--lm-chip);
+  color: var(--lm-ink);
+}
+.lm-btn-outline {
+  border: 1px solid var(--lm-line-2);
+  background: #fff;
+  color: var(--lm-ink);
+}
+.lm-btn-outline:hover:not(:disabled) {
+  background: var(--lm-chip);
+}
+.lm-btn-dark {
+  background: var(--lm-ink);
+  color: #fff;
+}
+.lm-btn-dark:hover:not(:disabled) {
+  background: #000;
+}
+/* Delete / disconnect confirmations */
+.lm-btn-danger {
+  background: var(--lm-danger);
+  color: #fff;
+}
+.lm-btn-danger:hover:not(:disabled) {
+  background: #912018;
+}
+/* The main action on a screen (Publish): the logo's gradient with white text */
+.lm-btn-accent {
+  background: var(--lm-brand-gradient);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(40, 24, 120, 0.25);
+  transition: filter 0.15s, box-shadow 0.15s, opacity 0.15s;
+}
+.lm-btn-accent:hover:not(:disabled) {
+  filter: brightness(0.93);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px -6px rgba(91, 63, 236, 0.7);
+}
+.lm-btn-accent:active:not(:disabled) {
+  filter: brightness(0.86);
+}
+
+.lm-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--lm-chip);
+  box-shadow: inset 0 0 0 1px var(--lm-line);
+  gap: 2px;
+}
+.lm-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lm-ink-2);
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.lm-seg button svg,
+.lm-btn svg {
+  flex-shrink: 0;
+}
+/* Icon-only buttons (close, delete, pin, refresh): square and big enough to hit */
+.lm-icon-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Touch screens: every button at least 44 x 44 (WCAG 2.5.5) */
+@media (pointer: coarse) {
+  .lm-app .lm-icon-btn,
+  .lm-app .lm-btn-send {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+  .lm-app .lm-btn,
+  .lm-app .lm-chip,
+  .lm-app .lm-seg button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .lm-app .lm-avatar-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+/* Phones: the builder's tabs get their own full-width row under the header */
+@media (max-width: 575px) {
+  .lm-app .lm-tabs-row {
+    order: 99;
+    display: flex;
+    width: 100%;
+  }
+  .lm-app .lm-tabs-row button {
+    flex: 1;
+    justify-content: center;
+  }
+}
+.lm-seg button:hover {
+  color: var(--lm-ink);
+}
+.lm-seg button[data-active="true"] {
+  background: #fff;
+  color: var(--lm-ink);
+  box-shadow: 0 1px 2px rgba(16, 16, 16, 0.08), inset 0 0 0 1px var(--lm-line-2);
+}
+
+.lm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.lm-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--lm-r-sm);
+  border: 1px solid var(--lm-line-2);
+  background: #fff;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.lm-input:focus {
+  border-color: var(--lm-brand);
+  box-shadow: 0 0 0 3px var(--lm-brand-ring);
+}
+.lm-input:focus-visible {
+  outline: none;
+}
+.lm-input:disabled {
+  background: var(--lm-chip);
+  color: var(--lm-ink-3);
+  cursor: not-allowed;
+}
+
+.lm-bubble-user {
+  background: var(--lm-chip);
+  color: var(--lm-ink);
+  border-radius: 18px 18px 4px 18px;
+}
+
+.lm-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.lm-scroll::-webkit-scrollbar-thumb {
+  background: #dcdad2;
+  border-radius: 999px;
+}
+.lm-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes lm-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+/* Status line while Claude works: plain text, no shimmer */
+.lm-shimmer-text {
+  color: var(--lm-ink-2);
+}
+
+/* Loading placeholder bar */
+@keyframes lm-skeleton {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.lm-skeleton {
+  display: inline-block;
+  border-radius: 6px;
+  background: var(--lm-chip);
+  animation: lm-skeleton 1.4s ease-in-out infinite;
+}
+
+/* Dropdown menus (account, project) */
+.lm-menu {
+  background: #fff;
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-r-md);
+  box-shadow: var(--lm-shadow-pop);
+  padding: 6px;
+}
+.lm-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--lm-ink);
+  text-align: left;
+}
+.lm-menu-item:hover:not(:disabled),
+.lm-menu-item:focus-visible {
+  background: var(--lm-chip);
+}
+.lm-menu-item:disabled {
+  color: var(--lm-ink-3);
+  cursor: not-allowed;
+}
+.lm-menu-item svg {
+  width: 15px;
+  height: 15px;
+  color: var(--lm-ink-2);
+  flex-shrink: 0;
+}
+.lm-menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--lm-line);
+}
+
+/* Sign-in pages and dialogs */
+@keyframes lm-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes lm-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.lm-fade-in { animation: lm-fade 0.25s ease both; }
+.lm-pop-in { animation: lm-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Logo: north-star mark on a blue-to-violet tile, and the "MARKETING AI Studio" wordmark.
+   The tile is drawn here rather than in SVG so the mark needs no SVG ids (many copies per page). */
+.lm-mark {
+  display: inline-block;
+  flex: none;
+  border-radius: 25%;
+  background:
+    radial-gradient(31.25% 31.25% at 50% 50%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0)),
+    radial-gradient(81.25% 81.25% at 25% 6.25%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0)),
+    var(--lm-brand-gradient);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 1px 2px rgba(40, 24, 120, 0.22);
+  transition: box-shadow 0.3s ease;
+}
+.lm-mark > svg { display: block; }
+.lm-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: var(--lm-r-sm);
+  color: var(--lm-ink);
+  text-decoration: none;
+}
+.lm-logo:hover { color: var(--lm-ink); }
+.lm-logo:hover .lm-mark {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 1px 2px rgba(40, 24, 120, 0.22), 0 6px 16px -6px rgba(91, 63, 236, 0.65);
+}
+.lm-wordmark {
+  font-size: 16px;
+  line-height: 1;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+}
+.lm-wordmark-kicker {
+  margin-right: -0.06em;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--lm-ink-2);
+}
+/* Blue-to-violet name; on hover a soft light sweeps across it once */
+.lm-wordmark-name {
+  font-weight: 650;
+  color: transparent;
+  background-image:
+    linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, 0.75) 50%, transparent 62%),
+    linear-gradient(90deg, #2f5bea 0%, #5b4bf5 52%, #8a3ffc 100%);
+  background-size: 260% 100%, 100% 100%;
+  background-position: 130% 0, 0 0;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  transition: background-position 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.lm-logo:hover .lm-wordmark-name { background-position: -30% 0, 0 0; }
+@media (forced-colors: active) {
+  .lm-wordmark-name { background: none; color: LinkText; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lm-fade-in, .lm-pop-in, .lm-skeleton { animation: none; }
+  .animate-spin, .animate-pulse { animation-duration: 3s; }
+  .lm-mark, .lm-wordmark-name { transition: none; }
+}
+
+/* ───────── Night: the dark look (home page) ─────────
+   Put .lm-night on a page's .lm-app wrapper. It swaps the colour variables, so cards, buttons,
+   menus and inputs inside follow; the rules after it cover the few places that name a colour. */
+.lm-night {
+  --lm-bg: #07080c;
+  --lm-surface: #13151b;
+  --lm-ink: #f5f6f8;
+  --lm-ink-2: #b4b8c3;
+  --lm-ink-3: #8b909d;
+  --lm-line: rgba(255, 255, 255, 0.08);
+  --lm-line-2: rgba(255, 255, 255, 0.15);
+  --lm-chip: rgba(255, 255, 255, 0.07);
+  --lm-on-ink: #0b0b0b;
+  --lm-tab-on: rgba(255, 255, 255, 0.13);
+  /* Violet light enough to read on black (7:1). Buttons keep the logo's gradient. */
+  --lm-brand: #a797ff;
+  --lm-brand-select: rgba(140, 120, 255, 0.45);
+  --lm-brand-ring: rgba(140, 120, 255, 0.3);
+  --lm-accent: var(--lm-brand);
+  --lm-accent-2: var(--lm-brand);
+  --lm-ok: #4ade80;
+  --lm-warn: #fbbf24;
+  --lm-danger-ink: #ff9d87;
+  --lm-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --lm-shadow-pop: 0 20px 50px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+/* The window's own scrollbar, and the space past the ends of the page */
+html:has(.lm-night) {
+  color-scheme: dark;
+  background-color: #07080c;
+}
+html:has(.lm-night) body {
+  background-color: #07080c;
+}
+/* Dialogs opened from a night page keep the light look */
+.lm-day {
+  color-scheme: light;
+}
+
+/* Menus float a step above the page */
+.lm-night .lm-card[role="menu"],
+.lm-night .lm-card[role="dialog"],
+.lm-night .lm-menu {
+  background: #1a1d25;
+  border-color: var(--lm-line-2);
+  box-shadow: var(--lm-shadow-pop);
+}
+.lm-night .lm-btn-dark {
+  background: #f5f6f8;
+  color: #0b0b0b;
+}
+.lm-night .lm-btn-dark:hover:not(:disabled) {
+  background: #ffffff;
+}
+.lm-night .lm-btn-outline {
+  background: rgba(255, 255, 255, 0.04);
+}
+.lm-night .lm-btn-outline:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+.lm-night .lm-chip {
+  background: rgba(255, 255, 255, 0.04);
+}
+.lm-night .lm-chip:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.lm-night .lm-chip[data-active="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.7);
+}
+.lm-night .lm-seg button[data-active="true"] {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px var(--lm-line-2);
+}
+.lm-night .lm-input {
+  background: rgba(255, 255, 255, 0.05);
+}
+.lm-night .lm-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+}
+.lm-night .lm-wordmark-name {
+  background-image:
+    linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, 0.8) 50%, transparent 62%),
+    linear-gradient(90deg, #7ea6ff 0%, #a08fff 52%, #c990ff 100%);
+}
+/* A picture-less project: a dim tile with the project's first letter */
+.lm-thumb-empty {
+  background: linear-gradient(135deg, #f7ffc2 0%, #f4f4ee 60%, #ececE4 100%);
+}
+.lm-night .lm-thumb-empty {
+  background:
+    radial-gradient(70% 90% at 18% 0%, rgba(99, 102, 241, 0.32), transparent 70%),
+    radial-gradient(60% 80% at 100% 100%, rgba(45, 212, 191, 0.18), transparent 70%),
+    #171a21;
+}
+
+/* The prompt box: frosted glass, with a round send button in the logo's gradient */
+.lm-night .lm-composer {
+  background: rgba(19, 21, 27, 0.84);
+  border-color: rgba(255, 255, 255, 0.13);
+  border-radius: 26px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 28px 70px -28px rgba(0, 0, 0, 0.85);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.lm-night .lm-composer:focus-within {
+  border-color: rgba(167, 151, 255, 0.8);
+  box-shadow: 0 0 0 4px var(--lm-brand-ring), 0 28px 70px -28px rgba(0, 0, 0, 0.85);
+}
+.lm-night .lm-btn-send {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--lm-brand-gradient);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px -8px rgba(110, 80, 255, 0.9);
+  transition: filter 0.15s, opacity 0.15s;
+}
+.lm-night .lm-btn-send:hover:not(:disabled) {
+  background: var(--lm-brand-gradient);
+  filter: brightness(1.14);
+}
+.lm-night .lm-btn-send:disabled {
+  opacity: 0.5;
+}
+
+/* Home hero: a slow aurora over a faint dot grid, fading into the page */
+.lm-sky {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 780px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.075) 1px, transparent 0);
+  background-size: 24px 24px;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 42%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 42%, transparent 100%);
+}
+.lm-sky::before {
+  content: "";
+  position: absolute;
+  inset: -22% -12% 8% -12%;
+  background:
+    radial-gradient(36% 44% at 18% 24%, rgba(16, 185, 129, 0.42), transparent 72%),
+    radial-gradient(44% 50% at 48% 16%, rgba(34, 211, 238, 0.34), transparent 72%),
+    radial-gradient(42% 54% at 78% 18%, rgba(99, 102, 241, 0.46), transparent 72%),
+    radial-gradient(30% 42% at 95% 46%, rgba(168, 85, 247, 0.3), transparent 72%);
+  filter: blur(46px) saturate(1.15);
+  animation: lm-sky-drift 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes lm-sky-drift {
+  from { transform: translate3d(-2.5%, -1%, 0) scale(1); }
+  to { transform: translate3d(2.5%, 3%, 0) scale(1.07); }
+}
+
+/* Announcement pill above the headline */
+.lm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 4px 14px 4px 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--lm-ink);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition: background 0.15s, border-color 0.15s;
+}
+.lm-pill:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: var(--lm-ink);
+}
+.lm-pill svg {
+  flex-shrink: 0;
+  transition: transform 0.2s;
+}
+.lm-pill:hover svg {
+  transform: translateX(2px);
+}
+.lm-new {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--lm-brand-gradient);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* Headline: a fixed first line, then a phrase that types itself in aurora colours */
+.lm-hero-title {
+  font-size: clamp(28px, 7vw, 60px);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  font-weight: 600;
+  color: var(--lm-ink);
+}
+.lm-hero-line {
+  display: block;
+}
+/* The typed line keeps its height while it is empty, and never wraps, so nothing below it moves */
+.lm-hero-line-typed {
+  white-space: nowrap;
+  min-height: 1.08em;
+}
+.lm-hero-typed {
+  display: inline-block;
+  /* Room for the tails of g, p and y inside the coloured area */
+  padding-bottom: 0.14em;
+  margin-bottom: -0.14em;
+  color: transparent;
+  background-image: linear-gradient(90deg, #5eead4 0%, #7dd3fc 38%, #a5b4fc 68%, #d8b4fe 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.lm-caret {
+  display: inline-block;
+  width: max(3px, 0.055em);
+  height: 0.92em;
+  margin-left: 0.07em;
+  vertical-align: -0.07em;
+  border-radius: 2px;
+  background: #ece9ff;
+  animation: lm-caret 1.1s steps(1, end) infinite;
+}
+@keyframes lm-caret {
+  0%, 58% { opacity: 1; }
+  59%, 100% { opacity: 0; }
+}
+@media (forced-colors: active) {
+  .lm-hero-typed { background: none; color: CanvasText; }
+}
+
+/* The panel under the prompt box: projects and templates.
+   No frosted-glass blur here: the panel is large and nearly opaque, and the moving glow behind it
+   would make a phone redo that blur on every frame for almost no visible gain. */
+.lm-shelf {
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(15, 17, 22, 0.9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 -24px 70px -36px rgba(99, 102, 241, 0.45);
+}
+
+/* Template cards: a small drawn preview, then the name */
+.lm-tpl {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 18px;
+}
+.lm-tpl-art {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--lm-line);
+  background: linear-gradient(165deg, #1b1e26 0%, #111318 100%);
+  /* A tint of the template's own colour in one corner, where the browser can mix colours */
+  background:
+    radial-gradient(80% 90% at 85% 0%, color-mix(in srgb, var(--tpl, #a797ff) 16%, transparent), transparent 70%),
+    linear-gradient(165deg, #1b1e26 0%, #111318 100%);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.lm-tpl-art > span,
+.lm-tpl-art > svg {
+  position: absolute;
+  display: block;
+}
+.lm-tpl-art-in {
+  inset: 0;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.lm-tpl-art-in > span,
+.lm-tpl-art-in > svg {
+  position: absolute;
+  display: block;
+}
+.lm-tpl:hover .lm-tpl-art,
+.lm-tpl:focus-visible .lm-tpl-art {
+  border-color: var(--lm-line-2);
+  border-color: color-mix(in srgb, var(--tpl, #a797ff) 55%, transparent);
+  box-shadow: 0 20px 44px -24px rgba(0, 0, 0, 0.9);
+}
+.lm-tpl:hover .lm-tpl-art-in {
+  transform: scale(1.025);
+}
+.lm-tpl-use {
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #f5f6f8;
+  color: #0b0b0b;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.18s, transform 0.18s;
+}
+.lm-tpl:hover .lm-tpl-use,
+.lm-tpl:focus-visible .lm-tpl-use {
+  opacity: 1;
+  transform: none;
+}
+@media (hover: none) {
+  .lm-tpl-use { opacity: 1; transform: none; }
+}
+/* Touch screens: the send button stays round at the 44px touch size, and the pill can be tapped
+   a little above and below its outline */
+@media (pointer: coarse) {
+  .lm-night .lm-btn-send {
+    width: 44px;
+    height: 44px;
+  }
+  .lm-pill {
+    position: relative;
+  }
+  .lm-pill::after {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lm-sky::before { animation: none; }
+  /* Nothing is typed, so there is no cursor to show */
+  .lm-caret { display: none; }
+  .lm-pill svg, .lm-tpl-art-in, .lm-tpl-use { transition: none; }
+  .lm-pill:hover svg, .lm-tpl:hover .lm-tpl-art-in { transform: none; }
+}

@@ -1,0 +1,76 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { authForRequest } from '@/lib/auth/server';
+import { readProjectFiles, refreshThumbnail } from '@/lib/projects/server';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
+
+declare global {
+  var activeSandboxProvider: any;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Saves the app in the active sandbox to the signed-in person's projects, so it shows on the
+ * home page and can be opened again later. Creates the project the first time (returns its id),
+ * then updates the same one. The preview picture is taken after the answer is sent.
+ */
+export async function POST(request: NextRequest) {
+  const sb = authForRequest(request);
+  if (!sb) return NextResponse.json({ error: 'Sign-in is off, so projects are not saved.' }, { status: 400 });
+  const { data: auth } = await sb.auth.getUser();
+  const user = auth.user;
+  if (!user) return NextResponse.json({ error: 'Sign in again to save your project.' }, { status: 401 });
+
+  const provider = sandboxManager.getActiveProvider() || global.activeSandboxProvider;
+  if (!provider) return NextResponse.json({ error: 'There is no app to save yet.' }, { status: 400 });
+
+  const body = await request.json().catch(() => ({}));
+  const projectId = typeof body.projectId === 'string' && UUID.test(body.projectId) ? body.projectId : null;
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
+  const prompt = typeof body.prompt === 'string' ? body.prompt.slice(0, 2000) : null;
+
+  try {
+    const files = await readProjectFiles(provider);
+    const fileCount = Object.keys(files).length;
+    if (!fileCount) return NextResponse.json({ error: 'The app has no files yet.' }, { status: 400 });
+
+    let id = projectId;
+    if (id) {
+      const { data, error } = await sb
+        .from('projects')
+        .update({ files, file_count: fileCount, last_opened_at: new Date().toISOString() })
+        .eq('id', id)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) id = null; // deleted meanwhile, or not this person's: save as a new project
+    }
+    if (!id) {
+      const { data, error } = await sb
+        .from('projects')
+        .insert({ name: name || 'Untitled project', prompt, files, file_count: fileCount })
+        .select('id')
+        .single();
+      if (error) throw error;
+      id = data.id as string;
+    }
+
+    const url = provider.getSandboxUrl?.();
+    if (url) {
+      // Give the preview a moment to reload with the new code, then take its picture
+      const savedId = id!;
+      setTimeout(() => {
+        refreshThumbnail(sb, user.id, savedId, url).catch((e) => console.warn('[projects] thumbnail:', e?.message));
+      }, 2500);
+    }
+    return NextResponse.json({ id, fileCount });
+  } catch (e: any) {
+    const message = e?.message || 'Saving failed';
+    const status = /200 projects/.test(message) ? 409 : /row-level security|permission/i.test(message) ? 403 : 500;
+    if (status === 500) console.error('[projects/save]', e);
+    return NextResponse.json({ error: status === 403 ? 'You cannot save projects on this device. Sign in again.' : message }, { status });
+  }
+}

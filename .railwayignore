@@ -1,0 +1,30 @@
+# Files `railway up` leaves out of the upload.
+# Secrets are never uploaded: set them as variables in the Railway dashboard instead.
+.env*
+!.env.example
+
+# Built or installed on Railway
+node_modules
+.next
+out
+build
+coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# Railway installs with npm from package-lock.json; the other lockfiles are out of date
+pnpm-lock.yaml
+bun.lock
+bun.lockb
+
+# Local tools and leftovers
+.cursor
+.vscode
+.idea
+.vercel
+*.log
+*.tmp
+*.temp
+*.tar.gz
+e2b-template-*
+repomix-output.txt
