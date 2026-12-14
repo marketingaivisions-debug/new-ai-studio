@@ -523,8 +523,14 @@ async function ownerAction(userId: string, action: string, body: Record<string, 
     // ---- Composio
     case "owner.toolkits": {
       const q = str(body.search, 60);
-      const list = await composio(`/toolkits?limit=48&sort_by=usage${q ? `&search=${encodeURIComponent(q)}` : ""}`);
+      // The next page of Composio's catalog (2,000+ apps), so the whole list can be browsed, not just the top 48
+      const cursor = str(body.cursor, 500);
+      const list = await composio(
+        `/toolkits?limit=48&sort_by=usage${q ? `&search=${encodeURIComponent(q)}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`
+      );
       return {
+        next_cursor: typeof list?.next_cursor === "string" && list.next_cursor ? list.next_cursor : null,
+        total: typeof list?.total_items === "number" ? list.total_items : null,
         toolkits: (list?.items ?? [])
           .filter((t: any) => typeof t?.slug === "string" && TOOLKIT.test(t.slug))
           .map((t: any) => ({

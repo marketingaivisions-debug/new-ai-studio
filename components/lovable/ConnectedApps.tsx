@@ -16,7 +16,10 @@ import {
 import { useDialogFocus } from '@/lib/a11y/useDialogFocus';
 import { confirmDialog } from '@/lib/ui/confirm';
 
-const ACCESS: { value: 'anyone' | 'signed_in' | 'admins'; label: string; hint: string }[] = [
+/** One page of Composio's app catalog. next_cursor and total are missing from an older lumen-app function. */
+type ToolkitPage = { toolkits: Toolkit[]; next_cursor?: string | null; total?: number | null };
+
+const ACCESS:{ value: 'anyone' | 'signed_in' | 'admins'; label: string; hint: string }[] = [
   { value: 'signed_in', label: 'Signed-in visitors', hint: 'People who signed up to your app' },
   { value: 'admins', label: 'App admins only', hint: 'Visitors you marked as admin in the Cloud tab' },
   { value: 'anyone', label: 'Anyone', hint: 'Every visitor, even without an account. Fix the recipient or channel below.' },
@@ -52,6 +55,10 @@ export default function ConnectedApps({
   const [toolkits, setToolkits] = useState<Toolkit[] | null>(null);
   const [known, setKnown] = useState<Record<string, Toolkit>>({});
   const [search, setSearch] = useState('');
+  // Composio's catalog comes a page at a time: where the next page starts, and how many apps there are
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [allowFor, setAllowFor] = useState<string | null>(null);
   const popupTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -76,14 +83,17 @@ export default function ConnectedApps({
     let stop = false;
     const t = setTimeout(async () => {
       try {
-        const { toolkits } = await ownerCall<{ toolkits: Toolkit[] }>('toolkits', { search: search.trim() });
+        const page = await ownerCall<ToolkitPage>('toolkits', { search: search.trim() });
         if (stop) return;
-        setToolkits(toolkits);
-        setKnown((k) => ({ ...k, ...Object.fromEntries(toolkits.map((x) => [x.slug, x])) }));
+        setToolkits(page.toolkits);
+        setNextCursor(page.next_cursor ?? null);
+        setTotal(page.total ?? null);
+        setKnown((k) => ({ ...k, ...Object.fromEntries(page.toolkits.map((x) => [x.slug, x])) }));
       } catch (e) {
         if (!stop) {
           toast.error((e as Error).message);
           setToolkits([]);
+          setNextCursor(null);
         }
       }
     }, search ? 350 : 0);
@@ -92,6 +102,26 @@ export default function ConnectedApps({
       clearTimeout(t);
     };
   }, [ready, search]);
+
+  const loadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    const asked = search.trim();
+    try {
+      const page = await ownerCall<ToolkitPage>('toolkits', { search: asked, cursor: nextCursor });
+      if (asked !== search.trim()) return; // the search changed meanwhile
+      setToolkits((prev) => {
+        const seen = new Set((prev ?? []).map((t) => t.slug));
+        return [...(prev ?? []), ...page.toolkits.filter((t) => !seen.has(t.slug))];
+      });
+      setNextCursor(page.next_cursor ?? null);
+      setKnown((k) => ({ ...k, ...Object.fromEntries(page.toolkits.map((x) => [x.slug, x])) }));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   // The sign-in window tells us when it's done
   useEffect(() => {
@@ -304,7 +334,7 @@ export default function ConnectedApps({
             <Search className="w-14 h-14 absolute left-12 top-1/2 -translate-y-1/2 text-[var(--lm-ink-3)]" />
             <input
               className="lm-input !pl-34"
-              placeholder="Search apps (Gmail, Slack, Google Sheets, Notion, HubSpot…)"
+              placeholder={`Search ${total ? `${total.toLocaleString()} ` : 'all '}apps (Gmail, Slack, Google Sheets, Notion, HubSpot…)`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search apps to connect"
@@ -347,6 +377,19 @@ export default function ConnectedApps({
                   </div>
                 );
               })}
+            </div>
+          )}
+          {!!toolkits?.length && nextCursor && (
+            <div className="flex flex-col items-center gap-6">
+              <button className="lm-btn lm-btn-outline !h-32 !text-[13px]" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? <Loader2 className="w-14 h-14 animate-spin" /> : <Plus className="w-14 h-14" />}
+                Show more apps
+              </button>
+              {total ? (
+                <span className="text-[12px] text-[var(--lm-ink-3)]">
+                  Showing {toolkits.length.toLocaleString()} of {total.toLocaleString()}
+                </span>
+              ) : null}
             </div>
           )}
           <p className="text-[12px] text-[var(--lm-ink-3)]">
