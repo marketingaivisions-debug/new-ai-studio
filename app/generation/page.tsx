@@ -13,9 +13,10 @@ import AccountMenu from '@/components/lovable/AccountMenu';
 import { assignedAccountMessage, buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, needsAssignedAccount, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
-import { Cloud, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plug, Plus, RefreshCw, Rocket, Smartphone, Sparkles, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal } from 'lucide-react';
+import { Cloud, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plug, Plus, RefreshCw, Rocket, Smartphone, Sparkles, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
 import PublishDialog from '@/components/lovable/PublishDialog';
 import ConnectorsPanel from '@/components/lovable/ConnectorsPanel';
+import CodeExplorer from '@/components/lovable/CodeExplorer';
 import { hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
 import { linkProjectSite, nameFromPrompt, notifyProjectsChanged, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
 import ProjectMenu from '@/components/lovable/ProjectMenu';
@@ -1564,126 +1565,30 @@ Tip: I automatically detect and install npm packages from your code imports (lik
 //   };
 
   const renderMainContent = () => {
-    if (activeTab === 'generation' && (generationProgress.isGenerating || generationProgress.files.length > 0)) {
+    if (activeTab === 'generation' && (generationProgress.isGenerating || generationProgress.files.length > 0 || Object.keys(sandboxFiles).length > 0)) {
+      // Every file in the project: what's in the sandbox, updated with what the AI just wrote
+      const normalizePath = (p: string) => p.replace(/^\.?\//, '');
+      const fileContents = new Map<string, string>();
+      Object.entries(sandboxFiles).forEach(([p, c]) => fileContents.set(normalizePath(p), c));
+      const editedPaths = new Set<string>();
+      generationProgress.files.forEach((f) => {
+        const p = normalizePath(f.path);
+        fileContents.set(p, f.content);
+        if (f.edited) editedPaths.add(p);
+      });
+      const explorerFiles = [...fileContents.keys()].map((path) => ({ path, edited: editedPaths.has(path) }));
+
       return (
         /* Generation Tab Content */
         <div className="absolute inset-0 flex overflow-hidden">
-          {/* File Explorer - Hide during edits */}
-          {!generationProgress.isEdit && (
-            <div className="w-[250px] border-r border-[var(--lm-line)] bg-[var(--lm-surface)] flex flex-col flex-shrink-0">
-            <div className="p-4 bg-[var(--lm-chip)] text-[var(--lm-ink)] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <BsFolderFill style={{ width: '16px', height: '16px' }} />
-                <span className="text-sm font-medium">Explorer</span>
-              </div>
-            </div>
-            
-            {/* File Tree */}
-            <div className="flex-1 overflow-y-auto p-4 scrollbar-hide">
-              <div className="text-sm">
-                {/* Root app folder */}
-                <div 
-                  className="flex items-center gap-2 py-0.5 px-3 hover:bg-[var(--lm-chip)] rounded cursor-pointer text-[var(--lm-ink-2)]"
-                  onClick={() => toggleFolder('app')}
-                >
-                  {expandedFolders.has('app') ? (
-                    <FiChevronDown style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />
-                  ) : (
-                    <FiChevronRight style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />
-                  )}
-                  {expandedFolders.has('app') ? (
-                    <BsFolder2Open style={{ width: '16px', height: '16px' }} className="text-sky-400" />
-                  ) : (
-                    <BsFolderFill style={{ width: '16px', height: '16px' }} className="text-sky-400" />
-                  )}
-                  <span className="font-medium text-[var(--lm-ink)]">app</span>
-                </div>
-                
-                {expandedFolders.has('app') && (
-                  <div className="ml-6">
-                    {/* Group files by directory */}
-                    {(() => {
-                      const fileTree: { [key: string]: Array<{ name: string; edited?: boolean }> } = {};
-                      
-                      // Create a map of edited files
-                      // const editedFiles = new Set(
-                      //   generationProgress.files
-                      //     .filter(f => f.edited)
-                      //     .map(f => f.path)
-                      // );
-                      
-                      // Process all files from generation progress
-                      generationProgress.files.forEach(file => {
-                        const parts = file.path.split('/');
-                        const dir = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
-                        const fileName = parts[parts.length - 1];
-                        
-                        if (!fileTree[dir]) fileTree[dir] = [];
-                        fileTree[dir].push({
-                          name: fileName,
-                          edited: file.edited || false
-                        });
-                      });
-                      
-                      return Object.entries(fileTree).map(([dir, files]) => (
-                        <div key={dir} className="mb-1">
-                          {dir && (
-                            <div 
-                              className="flex items-center gap-2 py-0.5 px-3 hover:bg-[var(--lm-chip)] rounded cursor-pointer text-[var(--lm-ink-2)]"
-                              onClick={() => toggleFolder(dir)}
-                            >
-                              {expandedFolders.has(dir) ? (
-                                <FiChevronDown style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />
-                              ) : (
-                                <FiChevronRight style={{ width: '16px', height: '16px' }} className="text-[var(--lm-ink-3)]" />
-                              )}
-                              {expandedFolders.has(dir) ? (
-                                <BsFolder2Open style={{ width: '16px', height: '16px' }} className="text-amber-400" />
-                              ) : (
-                                <BsFolderFill style={{ width: '16px', height: '16px' }} className="text-amber-400" />
-                              )}
-                              <span className="text-[var(--lm-ink-2)]">{dir.split('/').pop()}</span>
-                            </div>
-                          )}
-                          {(!dir || expandedFolders.has(dir)) && (
-                            <div className={dir ? 'ml-8' : ''}>
-                              {files.sort((a, b) => a.name.localeCompare(b.name)).map(fileInfo => {
-                                const fullPath = dir ? `${dir}/${fileInfo.name}` : fileInfo.name;
-                                const isSelected = selectedFile === fullPath;
-                                
-                                return (
-                                  <div 
-                                    key={fullPath} 
-                                    className={`flex items-center gap-2 py-0.5 px-3 rounded cursor-pointer transition-all ${
-                                      isSelected 
-                                        ? 'bg-[var(--lm-tab-on)] text-[var(--lm-ink)] ring-1 ring-[var(--lm-line-2)]' 
-                                        : 'text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)]'
-                                    }`}
-                                    onClick={() => handleFileClick(fullPath)}
-                                  >
-                                    {getFileIcon(fileInfo.name)}
-                                    <span className={`text-xs flex items-center gap-1 ${isSelected ? 'font-medium' : ''}`}>
-                                      {fileInfo.name}
-                                      {fileInfo.edited && (
-                                        <span className={`text-[10px] px-1 rounded ${
-                                          isSelected ? 'bg-[var(--lm-ink)] text-[var(--lm-on-ink)]' : 'bg-[var(--lm-chip)] text-[var(--lm-ink)] ring-1 ring-[var(--lm-line-2)]'
-                                        }`}>✓</span>
-                                      )}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      ));
-                    })()}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-          )}
+          {/* File explorer: search, folder tree, download */}
+          <CodeExplorer
+            files={explorerFiles}
+            selected={selectedFile}
+            onSelect={handleFileClick}
+            onDownload={sandboxData ? downloadZip : undefined}
+            downloading={loading}
+          />
           
           {/* Code Content */}
           <div className="flex-1 flex flex-col overflow-hidden">
@@ -1720,23 +1625,25 @@ Tip: I automatically detect and install npm packages from your code imports (lik
               <div className="flex-1 overflow-y-auto min-h-0 scrollbar-hide" ref={codeDisplayRef}>
                 {/* Show selected file if one is selected */}
                 {selectedFile ? (
-                  <div className="animate-in fade-in slide-in-from-top-2 duration-300">
-                    <div className="bg-black border border-[var(--lm-line-2)] rounded-lg overflow-hidden shadow-sm">
-                      <div className="px-4 py-2 bg-[#1a1d25] text-white flex items-center justify-between">
-                        <div className="flex items-center gap-2">
+                  <div className="min-h-full flex flex-col">
+                    <div className="min-h-full flex-1 flex flex-col border border-[var(--lm-line)] rounded-10 overflow-hidden bg-[var(--lm-surface)]">
+                      <div className="sticky top-0 z-[1] h-38 px-12 border-b border-[var(--lm-line)] bg-[var(--lm-surface)] flex items-center justify-between gap-8">
+                        <div className="flex items-center gap-8 min-w-0">
                           {getFileIcon(selectedFile)}
-                          <span className="font-mono text-sm">{selectedFile}</span>
+                          <span className="font-mono text-[12px] text-[var(--lm-ink-2)] truncate">{selectedFile}</span>
                         </div>
                         <button
                           onClick={() => setSelectedFile(null)}
-                          className="hover:bg-black/20 p-1 rounded transition-colors"
+                          className="lm-btn lm-btn-ghost lm-icon-btn !w-26 !h-26"
+                          aria-label="Close file"
+                          title="Close file"
                         >
-                          <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                           </svg>
                         </button>
                       </div>
-                      <div className="bg-gray-900 border border-gray-700 rounded">
+                      <div className="flex-1">
                         <SyntaxHighlighter
                           language={(() => {
                             const ext = selectedFile.split('.').pop()?.toLowerCase();
@@ -1754,14 +1661,16 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                           }}
                           showLineNumbers={true}
                         >
-                          {(() => {
-                            // Find the file content from generated files
-                            const file = generationProgress.files.find(f => f.path === selectedFile);
-                            return file?.content || '// File content will appear here';
-                          })()}
+                          {fileContents.get(selectedFile) ?? '// File content will appear here'}
                         </SyntaxHighlighter>
                       </div>
                     </div>
+                  </div>
+                ) : !generationProgress.isGenerating ? (
+                  /* Nothing selected: same empty state as a code editor */
+                  <div className="h-full flex flex-col items-center justify-center gap-10 text-[var(--lm-ink-3)]">
+                    <FileCode2 className="w-32 h-32" aria-hidden />
+                    <p className="text-[13px]">Select a file to view its contents</p>
                   </div>
                 ) : /* If no files parsed yet, show loading or raw stream */
                 generationProgress.files.length === 0 && !generationProgress.currentFile ? (
@@ -1847,47 +1756,6 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                         </div>
                       </div>
                     )}
-                    
-                    {/* Show completed files */}
-                    {generationProgress.files.map((file, idx) => (
-                      <div key={idx} className="bg-black border border-[var(--lm-line-2)] rounded-lg overflow-hidden">
-                        <div className="px-4 py-2 bg-[#1a1d25] text-white flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <span className="text-green-500">✓</span>
-                            <span className="font-mono text-sm">{file.path}</span>
-                          </div>
-                          <span className={`px-2 py-0.5 text-xs rounded ${
-                            file.type === 'css' ? 'bg-blue-600 text-white' :
-                            file.type === 'javascript' ? 'bg-yellow-600 text-white' :
-                            file.type === 'json' ? 'bg-green-600 text-white' :
-                            'bg-white/15 text-white'
-                          }`}>
-                            {file.type === 'javascript' ? 'JSX' : file.type.toUpperCase()}
-                          </span>
-                        </div>
-                        <div className="bg-gray-900 border border-gray-700  max-h-48 overflow-y-auto scrollbar-hide">
-                          <SyntaxHighlighter
-                            language={
-                              file.type === 'css' ? 'css' :
-                              file.type === 'json' ? 'json' :
-                              file.type === 'html' ? 'html' :
-                              'jsx'
-                            }
-                            style={vscDarkPlus}
-                            customStyle={{
-                              margin: 0,
-                              padding: '1rem',
-                              fontSize: '0.75rem',
-                              background: 'transparent',
-                            }}
-                            showLineNumbers={true}
-                            wrapLongLines={true}
-                          >
-                            {file.content}
-                          </SyntaxHighlighter>
-                        </div>
-                      </div>
-                    ))}
                     
                     {/* Show remaining raw stream if there's content after the last file */}
                     {!generationProgress.currentFile && generationProgress.streamedCode.length > 0 && (
@@ -4202,7 +4070,12 @@ Focus on the key sections and content, making it clean and modern.`;
                 </button>
                 {activeTab === 'generation' ? (
                   <div className="flex-1 min-w-0 h-30 px-4 flex items-center text-[12px] text-[var(--lm-ink-3)] truncate">
-                    {`${generationProgress.files.length} file${generationProgress.files.length === 1 ? '' : 's'}${generationProgress.isGenerating ? ' · writing…' : ''}`}
+                    {(() => {
+                      // Whole project: sandbox files plus anything the AI just wrote
+                      const norm = (p: string) => p.replace(/^\.?\//, '');
+                      const n = new Set([...Object.keys(sandboxFiles).map(norm), ...generationProgress.files.map((f) => norm(f.path))]).size;
+                      return `${n} file${n === 1 ? '' : 's'}${generationProgress.isGenerating ? ' · writing…' : ''}`;
+                    })()}
                   </div>
                 ) : (
                   <>
