@@ -176,3 +176,143 @@ export function BuildSummary({ files, edit = false }: { files: string[]; edit?: 
     </div>
   );
 }
+
+/** Parts that are setup, not something you can see on the page */
+const SETUP = new Set(['styles', 'project settings', 'app setup', 'page layout', 'page navigation']);
+
+function Lines({ widths }: { widths: string[] }) {
+  return (
+    <div className="flex flex-col gap-6">
+      {widths.map((w, i) => (
+        <span key={i} className="h-6 rounded-full bg-white/15" style={{ width: w }} />
+      ))}
+    </div>
+  );
+}
+
+/** A rough drawing of one part, so the page can be seen taking shape */
+function Wire({ part }: { part: string }) {
+  if (part === 'header' || part === 'navigation') {
+    return (
+      <div className="flex items-center justify-between">
+        <span className="h-10 w-80 rounded-full bg-white/30" />
+        <div className="flex items-center gap-10">
+          <span className="h-6 w-40 rounded-full bg-white/15" />
+          <span className="h-6 w-40 rounded-full bg-white/15" />
+          <span className="h-18 w-64 rounded-6 bg-indigo-500/60" />
+        </div>
+      </div>
+    );
+  }
+  if (part === 'hero section') {
+    return (
+      <div className="py-10 flex flex-col gap-10">
+        <span className="h-6 w-120 rounded-full bg-indigo-400/50" />
+        <span className="h-14 w-[70%] rounded-full bg-white/35" />
+        <span className="h-14 w-[50%] rounded-full bg-white/35" />
+        <Lines widths={['60%', '45%']} />
+        <span className="mt-4 h-22 w-110 rounded-6 bg-indigo-500/60" />
+      </div>
+    );
+  }
+  if (part === 'footer') {
+    return (
+      <div className="flex items-center justify-between">
+        <span className="h-6 w-120 rounded-full bg-white/15" />
+        <span className="h-6 w-80 rounded-full bg-white/15" />
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-10">
+      <span className="h-10 w-[40%] rounded-full bg-white/30" />
+      <div className="grid grid-cols-3 gap-8">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-44 rounded-8 bg-white/[0.07] border border-white/10 p-8">
+            <Lines widths={['70%', '50%']} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface StageProps {
+  done: string[];
+  current?: string | null;
+  isThinking?: boolean;
+  /** An edit to an app that already exists */
+  isEdit?: boolean;
+  /** Code is written and is being put on the live preview */
+  applying?: 'analyzing' | 'installing' | 'applying' | null;
+}
+
+/**
+ * Covers the live preview while AI Studio works, so people watch their page being put together
+ * ("Building the hero section…") instead of a blank "Sandbox ready" placeholder.
+ */
+export function PreviewBuildStage({ done, current, isThinking, isEdit, applying }: StageProps) {
+  const seconds = useElapsed(true);
+  const doneParts = uniqueParts(done);
+  const currentPart = current ? partName(current) : null;
+  const visible = doneParts.filter((p) => !SETUP.has(p));
+  const showCurrent = currentPart && !SETUP.has(currentPart) && !visible.includes(currentPart);
+
+  const headline = applying
+    ? applying === 'installing'
+      ? 'Adding the building blocks your app needs'
+      : 'Putting it on your live preview'
+    : isThinking
+      ? isEdit
+        ? 'Working out your change'
+        : 'Planning your page'
+      : currentPart
+        ? `${isEdit ? 'Changing' : 'Building'} the ${currentPart}`
+        : doneParts.length
+          ? 'Putting the pieces together'
+          : 'Getting started';
+
+  const sub = applying
+    ? 'The preview appears here in a moment.'
+    : `${doneParts.length} part${doneParts.length === 1 ? '' : 's'} ready · ${seconds}s`;
+
+  return (
+    <div className="absolute inset-0 z-10 bg-[#0d0f14] text-white overflow-hidden flex flex-col" role="status" aria-live="polite">
+      <div className="shrink-0 flex items-center justify-between gap-12 px-20 py-14 border-b border-white/10">
+        <div className="flex items-center gap-10 min-w-0">
+          <Loader2 className="w-16 h-16 animate-spin shrink-0 text-white/70" aria-hidden />
+          <span className="text-[15px] font-medium truncate">{headline}…</span>
+        </div>
+        <span className="text-[12px] text-white/50 shrink-0 tabular-nums">{sub}</span>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-hidden px-20 py-18">
+        <div className="max-w-[880px] mx-auto flex flex-col gap-12">
+          {visible.map((p) => (
+            <div key={p} className="relative rounded-12 border border-white/10 bg-white/[0.04] p-16 animate-fade-in-up">
+              <span className="absolute -top-9 left-12 px-6 text-[11px] text-white/60 bg-[#0d0f14] inline-flex items-center gap-4">
+                <Check className="w-11 h-11 text-[var(--lm-ok)]" aria-hidden /> {cap(p)}
+              </span>
+              <Wire part={p} />
+            </div>
+          ))}
+          {showCurrent && (
+            <div className="relative rounded-12 border border-dashed border-indigo-400/70 bg-indigo-500/[0.06] p-16 animate-pulse">
+              <span className="absolute -top-9 left-12 px-6 text-[11px] text-white bg-[#0d0f14]">{cap(currentPart!)}…</span>
+              <Wire part={currentPart!} />
+            </div>
+          )}
+          {!visible.length && !showCurrent && (
+            <div className="flex flex-col gap-12 opacity-60">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="rounded-12 border border-white/10 bg-white/[0.03] p-16 animate-pulse" style={{ animationDelay: `${i * 150}ms` }}>
+                  <Lines widths={['35%', '80%', '60%']} />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

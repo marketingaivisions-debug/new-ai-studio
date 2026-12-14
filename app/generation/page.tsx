@@ -17,7 +17,7 @@ import { Cloud, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plug, P
 import PublishDialog from '@/components/lovable/PublishDialog';
 import ConnectorsPanel from '@/components/lovable/ConnectorsPanel';
 import CodeExplorer from '@/components/lovable/CodeExplorer';
-import { BuildSummary, LiveBuildSteps, partName } from '@/components/lovable/BuildSteps';
+import { BuildSummary, LiveBuildSteps, partName, PreviewBuildStage } from '@/components/lovable/BuildSteps';
 import { hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
 import { linkProjectSite, nameFromPrompt, notifyProjectsChanged, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
 import ProjectMenu from '@/components/lovable/ProjectMenu';
@@ -1837,8 +1837,17 @@ Tip: I automatically detect and install npm packages from your code imports (lik
               />
             )}
             
+            {/* While code is being written from a prompt, show the page taking shape */}
+            {shouldShowLoadingOverlay && generationProgress.isGenerating && !urlScreenshot && !isCapturingScreenshot && !isPreparingDesign ? (
+              <PreviewBuildStage
+                done={generationProgress.files.map((f) => f.path)}
+                current={generationProgress.currentFile?.path ?? null}
+                isThinking={generationProgress.isThinking}
+              />
+            ) : null}
+
             {/* Loading overlay - only show when actively processing initial generation */}
-            {shouldShowLoadingOverlay && (
+            {shouldShowLoadingOverlay && !(generationProgress.isGenerating && !urlScreenshot && !isCapturingScreenshot && !isPreparingDesign) && (
               <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center backdrop-blur-sm">
                 {/* Loading animation with skeleton */}
                 <div className="text-center max-w-md">
@@ -1894,8 +1903,19 @@ Tip: I automatically detect and install npm packages from your code imports (lik
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
             />
             
-            {/* Package installation overlay - shows when installing packages or applying code */}
-            {codeApplicationState.stage && codeApplicationState.stage !== 'complete' && (
+            {/* A new build: the preview shows the page being put together instead of the empty starter app */}
+            {!generationProgress.isEdit &&
+              (generationProgress.isGenerating || (codeApplicationState.stage && codeApplicationState.stage !== 'complete')) && (
+                <PreviewBuildStage
+                  done={generationProgress.files.map((f) => f.path)}
+                  current={generationProgress.currentFile?.path ?? null}
+                  isThinking={generationProgress.isThinking}
+                  applying={codeApplicationState.stage && codeApplicationState.stage !== 'complete' ? codeApplicationState.stage : null}
+                />
+              )}
+
+            {/* Package installation overlay for edits - shows when installing packages or applying code */}
+            {generationProgress.isEdit && codeApplicationState.stage && codeApplicationState.stage !== 'complete' && (
               <div className="absolute inset-0 bg-[var(--lm-veil)] backdrop-blur-sm flex items-center justify-center z-10">
                 <div className="text-center max-w-md">
                   <div className="mb-6">
@@ -1959,7 +1979,13 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             {generationProgress.isGenerating && generationProgress.isEdit && !codeApplicationState.stage && (
               <div className="absolute top-12 right-12 inline-flex items-center gap-8 h-28 px-10 bg-[var(--lm-raised)] border border-[var(--lm-line-2)] rounded-8 shadow-[0_1px_2px_rgba(16,16,16,0.06)]" role="status">
                 <span className="w-6 h-6 bg-[var(--lm-ink-3)] rounded-full animate-pulse" />
-                <span className="text-[12px] font-medium text-[var(--lm-ink-2)]">AI Studio is editing…</span>
+                <span className="text-[12px] font-medium text-[var(--lm-ink-2)]">
+                  {generationProgress.isThinking
+                    ? 'Working out your change…'
+                    : generationProgress.currentFile
+                      ? `Changing the ${partName(generationProgress.currentFile.path)}…`
+                      : 'AI Studio is editing…'}
+                </span>
               </div>
             )}
             
