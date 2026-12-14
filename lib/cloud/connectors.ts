@@ -116,7 +116,7 @@ export const CONNECTORS: ConnectorDef[] = [
   },
   {
     id: 'webhook',
-    name: 'Zapier, Make or n8n',
+    name: 'Any webhook',
     category: 'Automation',
     description: 'Send form submissions or events to a webhook and automate anything from there.',
     docsUrl: 'https://zapier.com/apps/webhook/integrations',
@@ -141,7 +141,174 @@ export const CONNECTORS: ConnectorDef[] = [
     fields: [{ key: 'VITE_GOOGLE_MAPS_API_KEY', label: 'Browser API key', kind: 'public', required: true, placeholder: 'AIza…' }],
     guide: 'Load Google Maps in the browser with import.meta.env.VITE_GOOGLE_MAPS_API_KEY (for example with the "@vis.gl/react-google-maps" package).',
   },
+  {
+    id: 'razorpay',
+    name: 'Razorpay',
+    category: 'Payments',
+    description: 'Take payments in India with Razorpay Checkout.',
+    docsUrl: 'https://dashboard.razorpay.com/app/website-app-settings/api-keys',
+    fields: [
+      { key: 'VITE_RAZORPAY_KEY_ID', label: 'Key ID', kind: 'public', required: true, placeholder: 'rzp_live_… or rzp_test_…' },
+      { key: 'RAZORPAY_KEY_SECRET', label: 'Key secret', kind: 'secret', required: true },
+      { key: 'RAZORPAY_WEBHOOK_SECRET', label: 'Webhook secret', kind: 'secret', placeholder: 'optional' },
+    ],
+    guide:
+      'Create orders in a serverless function (api/create-order.js) with the "razorpay" npm package: new Razorpay({ key_id: process.env.VITE_RAZORPAY_KEY_ID, key_secret: process.env.RAZORPAY_KEY_SECRET }).orders.create({ amount, currency: "INR" }). Open Checkout in the browser with import.meta.env.VITE_RAZORPAY_KEY_ID and the order id, then verify the payment signature in another function with RAZORPAY_KEY_SECRET. Never use the secret in src/.',
+  },
+  {
+    id: 'sendgrid',
+    name: 'SendGrid',
+    category: 'Email',
+    description: 'Send transactional emails with Twilio SendGrid.',
+    docsUrl: 'https://app.sendgrid.com/settings/api_keys',
+    fields: [
+      { key: 'SENDGRID_API_KEY', label: 'API key', kind: 'secret', required: true, placeholder: 'SG.…' },
+      { key: 'SENDGRID_FROM_EMAIL', label: 'Send from', kind: 'config', required: true, placeholder: 'hello@yourdomain.com', help: 'Must be a verified sender in SendGrid.' },
+    ],
+    guide:
+      'Send email from a serverless function: fetch("https://api.sendgrid.com/v3/mail/send", { method: "POST", headers: { Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ personalizations: [{ to: [{ email: to }] }], from: { email: process.env.SENDGRID_FROM_EMAIL }, subject, content: [{ type: "text/html", value: html }] }) }).',
+  },
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    category: 'AI',
+    description: 'Use Gemini models from the app’s server functions.',
+    docsUrl: 'https://aistudio.google.com/app/apikey',
+    fields: [{ key: 'GEMINI_API_KEY', label: 'API key', kind: 'secret', required: true, placeholder: 'AIza…' }],
+    guide:
+      'Call Gemini only from a serverless function: fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", { method: "POST", headers: { "x-goog-api-key": process.env.GEMINI_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ contents }) }). The browser never sees the key.',
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    category: 'AI',
+    description: 'Fast open-model inference from the app’s server functions.',
+    docsUrl: 'https://console.groq.com/keys',
+    fields: [{ key: 'GROQ_API_KEY', label: 'API key', kind: 'secret', required: true, placeholder: 'gsk_…' }],
+    guide:
+      'Call Groq only from a serverless function with its OpenAI-compatible API: fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model, messages }) }).',
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    category: 'AI',
+    description: 'Use DeepSeek models from the app’s server functions.',
+    docsUrl: 'https://platform.deepseek.com/api_keys',
+    fields: [{ key: 'DEEPSEEK_API_KEY', label: 'API key', kind: 'secret', required: true, placeholder: 'sk-…' }],
+    guide:
+      'Call DeepSeek only from a serverless function with its OpenAI-compatible API: fetch("https://api.deepseek.com/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "deepseek-chat", messages }) }).',
+  },
+  {
+    id: 'whatsapp',
+    name: 'WhatsApp Cloud API',
+    category: 'Messaging',
+    description: 'Send WhatsApp messages from your business number through Meta.',
+    docsUrl: 'https://developers.facebook.com/docs/whatsapp/cloud-api/get-started',
+    fields: [
+      { key: 'WHATSAPP_ACCESS_TOKEN', label: 'Access token', kind: 'secret', required: true, placeholder: 'EAA…' },
+      { key: 'WHATSAPP_PHONE_NUMBER_ID', label: 'Phone number ID', kind: 'config', required: true, placeholder: '1234567890' },
+    ],
+    guide:
+      'Send messages from a serverless function: fetch(`https://graph.facebook.com/v21.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, { method: "POST", headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body } }) }).',
+  },
+  {
+    id: 'telegram',
+    name: 'Telegram',
+    category: 'Messaging',
+    description: 'Send messages through your Telegram bot, for example alerts on new orders.',
+    docsUrl: 'https://core.telegram.org/bots/tutorial#obtain-your-bot-token',
+    fields: [
+      { key: 'TELEGRAM_BOT_TOKEN', label: 'Bot token', kind: 'secret', required: true, placeholder: '123456:ABC-…' },
+      { key: 'TELEGRAM_CHAT_ID', label: 'Chat ID', kind: 'config', placeholder: 'optional, for example -1001234567890' },
+    ],
+    guide:
+      'Send messages from a serverless function: fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, text }) }).',
+  },
+  {
+    id: 'make',
+    name: 'Make.com',
+    category: 'Automation',
+    description: 'Send events to a Make scenario and automate anything from there.',
+    docsUrl: 'https://www.make.com/en/help/tools/webhooks',
+    fields: [{ key: 'MAKE_WEBHOOK_URL', label: 'Webhook URL', kind: 'secret', required: true, placeholder: 'https://hook.eu1.make.com/…' }],
+    guide: 'Forward events from a serverless function: fetch(process.env.MAKE_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(event) }).',
+  },
+  {
+    id: 'zapier',
+    name: 'Zapier',
+    category: 'Automation',
+    description: 'Trigger a Zap with a webhook when something happens in the app.',
+    docsUrl: 'https://zapier.com/apps/webhook/integrations',
+    fields: [{ key: 'ZAPIER_WEBHOOK_URL', label: 'Catch hook URL', kind: 'secret', required: true, placeholder: 'https://hooks.zapier.com/hooks/catch/…' }],
+    guide: 'Forward events from a serverless function: fetch(process.env.ZAPIER_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(event) }).',
+  },
+  {
+    id: 'n8n',
+    name: 'n8n',
+    category: 'Automation',
+    description: 'Start an n8n workflow with a webhook.',
+    docsUrl: 'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/',
+    fields: [{ key: 'N8N_WEBHOOK_URL', label: 'Webhook URL', kind: 'secret', required: true, placeholder: 'https://your-n8n.example.com/webhook/…' }],
+    guide: 'Forward events from a serverless function: fetch(process.env.N8N_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(event) }).',
+  },
+  {
+    id: 'supabase',
+    name: 'Supabase',
+    category: 'Data',
+    description: 'Use your own Supabase project for data, sign-in and storage.',
+    docsUrl: 'https://supabase.com/dashboard/project/_/settings/api',
+    fields: [
+      { key: 'VITE_SUPABASE_URL', label: 'Project URL', kind: 'public', required: true, placeholder: 'https://xxxx.supabase.co' },
+      { key: 'VITE_SUPABASE_ANON_KEY', label: 'Publishable (anon) key', kind: 'public', required: true, placeholder: 'sb_publishable_… or eyJ…' },
+      { key: 'SUPABASE_SERVICE_ROLE_KEY', label: 'Secret (service role) key', kind: 'secret', placeholder: 'optional, server functions only' },
+    ],
+    guide:
+      'In the browser use the "@supabase/supabase-js" client with import.meta.env.VITE_SUPABASE_URL and import.meta.env.VITE_SUPABASE_ANON_KEY, relying on row level security. Use process.env.SUPABASE_SERVICE_ROLE_KEY only inside api/ functions when admin access is required, never in src/.',
+  },
+  {
+    id: 'firebase',
+    name: 'Firebase',
+    category: 'Data',
+    description: 'Use Firebase for sign-in, Firestore data and storage.',
+    docsUrl: 'https://console.firebase.google.com/',
+    fields: [
+      { key: 'VITE_FIREBASE_API_KEY', label: 'Web API key', kind: 'public', required: true, placeholder: 'AIza…' },
+      { key: 'VITE_FIREBASE_AUTH_DOMAIN', label: 'Auth domain', kind: 'public', required: true, placeholder: 'your-app.firebaseapp.com' },
+      { key: 'VITE_FIREBASE_PROJECT_ID', label: 'Project ID', kind: 'public', required: true, placeholder: 'your-app' },
+      { key: 'VITE_FIREBASE_APP_ID', label: 'App ID', kind: 'public', required: true, placeholder: '1:1234:web:abcd' },
+      { key: 'FIREBASE_SERVICE_ACCOUNT', label: 'Service account JSON', kind: 'secret', placeholder: 'optional, server functions only' },
+    ],
+    guide:
+      'Initialize the "firebase" npm package in src/ with the VITE_FIREBASE_* values from import.meta.env and protect data with Firebase security rules. Use process.env.FIREBASE_SERVICE_ACCOUNT (JSON) with "firebase-admin" only inside api/ functions.',
+  },
+  {
+    id: 'cloudinary',
+    name: 'Cloudinary',
+    category: 'Data',
+    description: 'Upload, store and transform images and videos.',
+    docsUrl: 'https://console.cloudinary.com/settings/api-keys',
+    fields: [
+      { key: 'VITE_CLOUDINARY_CLOUD_NAME', label: 'Cloud name', kind: 'public', required: true, placeholder: 'your-cloud' },
+      { key: 'CLOUDINARY_API_KEY', label: 'API key', kind: 'config', required: true, placeholder: '123456789012345' },
+      { key: 'CLOUDINARY_API_SECRET', label: 'API secret', kind: 'secret', required: true },
+    ],
+    guide:
+      'Sign uploads in a serverless function with the "cloudinary" npm package (cloud_name: process.env.VITE_CLOUDINARY_CLOUD_NAME, api_key: process.env.CLOUDINARY_API_KEY, api_secret: process.env.CLOUDINARY_API_SECRET) and return the signature to the browser. Build delivery URLs in src/ from import.meta.env.VITE_CLOUDINARY_CLOUD_NAME.',
+  },
 ];
+
+/** How each category is labelled and ordered in the Connectors tab */
+export const CATEGORY_LABELS: Record<ConnectorDef['category'], string> = {
+  Payments: 'Payments',
+  Email: 'Email',
+  AI: 'AI',
+  Messaging: 'Messaging',
+  Automation: 'Automation',
+  Data: 'Database and storage',
+  Analytics: 'Analytics',
+  Maps: 'Maps',
+  Custom: 'Custom',
+};
 
 /** Custom connector: any API, keys named by the person */
 export const CUSTOM_CONNECTOR = {

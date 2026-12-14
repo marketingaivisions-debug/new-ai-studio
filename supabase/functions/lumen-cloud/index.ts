@@ -67,6 +67,46 @@ const CONNECTORS: Record<string, { key: string; kind: Kind; required?: boolean }
   webhook: [{ key: "AUTOMATION_WEBHOOK_URL", kind: "secret", required: true }],
   google_analytics: [{ key: "VITE_GA_MEASUREMENT_ID", kind: "public", required: true }],
   google_maps: [{ key: "VITE_GOOGLE_MAPS_API_KEY", kind: "public", required: true }],
+  razorpay: [
+    { key: "VITE_RAZORPAY_KEY_ID", kind: "public", required: true },
+    { key: "RAZORPAY_KEY_SECRET", kind: "secret", required: true },
+    { key: "RAZORPAY_WEBHOOK_SECRET", kind: "secret" },
+  ],
+  sendgrid: [
+    { key: "SENDGRID_API_KEY", kind: "secret", required: true },
+    { key: "SENDGRID_FROM_EMAIL", kind: "config", required: true },
+  ],
+  gemini: [{ key: "GEMINI_API_KEY", kind: "secret", required: true }],
+  groq: [{ key: "GROQ_API_KEY", kind: "secret", required: true }],
+  deepseek: [{ key: "DEEPSEEK_API_KEY", kind: "secret", required: true }],
+  whatsapp: [
+    { key: "WHATSAPP_ACCESS_TOKEN", kind: "secret", required: true },
+    { key: "WHATSAPP_PHONE_NUMBER_ID", kind: "config", required: true },
+  ],
+  telegram: [
+    { key: "TELEGRAM_BOT_TOKEN", kind: "secret", required: true },
+    { key: "TELEGRAM_CHAT_ID", kind: "config" },
+  ],
+  make: [{ key: "MAKE_WEBHOOK_URL", kind: "secret", required: true }],
+  zapier: [{ key: "ZAPIER_WEBHOOK_URL", kind: "secret", required: true }],
+  n8n: [{ key: "N8N_WEBHOOK_URL", kind: "secret", required: true }],
+  supabase: [
+    { key: "VITE_SUPABASE_URL", kind: "public", required: true },
+    { key: "VITE_SUPABASE_ANON_KEY", kind: "public", required: true },
+    { key: "SUPABASE_SERVICE_ROLE_KEY", kind: "secret" },
+  ],
+  firebase: [
+    { key: "VITE_FIREBASE_API_KEY", kind: "public", required: true },
+    { key: "VITE_FIREBASE_AUTH_DOMAIN", kind: "public", required: true },
+    { key: "VITE_FIREBASE_PROJECT_ID", kind: "public", required: true },
+    { key: "VITE_FIREBASE_APP_ID", kind: "public", required: true },
+    { key: "FIREBASE_SERVICE_ACCOUNT", kind: "secret" },
+  ],
+  cloudinary: [
+    { key: "VITE_CLOUDINARY_CLOUD_NAME", kind: "public", required: true },
+    { key: "CLOUDINARY_API_KEY", kind: "config", required: true },
+    { key: "CLOUDINARY_API_SECRET", kind: "secret", required: true },
+  ],
 };
 const KEY_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const RESERVED = /^(VERCEL|NOW|AWS|LAMBDA|NODE|PATH|HOME|TZ|LANG)(_|$)/;
