@@ -50,7 +50,11 @@ export default function CodeApplicationProgress({ state }: CodeApplicationProgre
 
           {/* Simple loading text */}
           <div className="text-sm font-medium text-[var(--lm-ink-2)]">
-            Applying to sandbox...
+            {state.stage === 'installing'
+              ? 'Adding the building blocks your app needs…'
+              : state.stage === 'analyzing'
+                ? 'Checking everything fits together…'
+                : 'Putting it on your live preview…'}
           </div>
         </div>
       </motion.div>

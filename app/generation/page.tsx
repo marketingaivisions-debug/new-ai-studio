@@ -17,6 +17,7 @@ import { Cloud, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plug, P
 import PublishDialog from '@/components/lovable/PublishDialog';
 import ConnectorsPanel from '@/components/lovable/ConnectorsPanel';
 import CodeExplorer from '@/components/lovable/CodeExplorer';
+import { BuildSummary, LiveBuildSteps, partName } from '@/components/lovable/BuildSteps';
 import { hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
 import { linkProjectSite, nameFromPrompt, notifyProjectsChanged, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
 import ProjectMenu from '@/components/lovable/ProjectMenu';
@@ -57,6 +58,8 @@ interface ChatMessage {
     scrapedContent?: any;
     generatedCode?: string;
     appliedFiles?: string[];
+    /** The files came from an edit, not a new build */
+    isEdit?: boolean;
     commandType?: 'input' | 'output' | 'error' | 'success';
     brandingData?: any;
     sourceUrl?: string;
@@ -1104,10 +1107,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                   break;
                   
                 case 'command':
-                  // Don't show npm install commands - they're handled by info messages
-                  if (data.command && !data.command.includes('npm install')) {
-                    addChatMessage(data.command, 'command', { commandType: 'input' });
-                  }
+                  // Terminal commands aren't shown in the chat: the progress line says what is happening
                   break;
                   
                 case 'success':
@@ -1128,20 +1128,14 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                   break;
                   
                 case 'command-progress':
-                  addChatMessage(`${data.action} command: ${data.command}`, 'command', { commandType: 'input' });
-                  break;
-                  
                 case 'command-output':
-                  addChatMessage(data.output, 'command', { 
-                    commandType: data.stream === 'stderr' ? 'error' : 'output' 
-                  });
+                  // Setup commands and their output stay out of the chat
+                  setCodeApplicationState((prev) => ({ ...prev, stage: prev.stage ?? 'applying' }));
                   break;
-                  
+
                 case 'command-complete':
-                  if (data.success) {
-                    addChatMessage(`Command completed successfully`, 'system');
-                  } else {
-                    addChatMessage(`Command failed with exit code ${data.exitCode}`, 'system');
+                  if (!data.success) {
+                    addChatMessage('One setup step didn’t finish. If the preview looks wrong, ask me to fix it.', 'system');
                   }
                   break;
                   
@@ -1167,9 +1161,9 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                   break;
                   
                 case 'info':
-                  // Show info messages, especially for package installation
+                  // Shown on the progress line ("Adding react-router-dom…"), not as chat messages
                   if (data.message) {
-                    addChatMessage(data.message, 'system');
+                    setCodeApplicationState((prev) => ({ ...prev, stage: prev.stage ?? 'applying', message: data.message }));
                   }
                   break;
               }
@@ -1328,7 +1322,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
           // Update the chat message to show success
           // Only show file list if not in edit mode
           if (isEdit) {
-            addChatMessage(`Edit applied successfully!`, 'system');
+            addChatMessage('Your change is in the preview.', 'system');
           } else {
             // Check if this is part of a generation flow (has recent AI recreation message)
             const recentMessages = chatMessages.slice(-5);
@@ -1339,9 +1333,9 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             
             // Don't show files if part of generation flow to avoid duplication
             if (isPartOfGeneration) {
-              addChatMessage(`Applied ${results.filesCreated.length} files successfully!`, 'system');
+              addChatMessage('Your preview is ready.', 'system');
             } else {
-              addChatMessage(`Applied ${results.filesCreated.length} files successfully!`, 'system', {
+              addChatMessage('Your preview is ready.', 'system', {
                 appliedFiles: results.filesCreated
               });
             }
@@ -2092,7 +2086,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     
     if (!sandboxData) {
       sandboxCreating = true;
-      addChatMessage('Creating sandbox while I plan your app...', 'system');
+      addChatMessage('Getting your live preview ready while I plan the app.', 'system');
       sandboxPromise = createSandbox(true).catch((error: any) => {
         addChatMessage(`Failed to create sandbox: ${error.message}`, 'system');
         throw error;
@@ -2409,12 +2403,13 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         // Show appropriate message based on edit mode
         if (isEdit && generatedFiles.length > 0) {
           // For edits, show which file(s) were edited
-          const editedFileNames = generatedFiles.map(f => f.split('/').pop()).join(', ');
+          const editedParts = [...new Set(generatedFiles.map((f) => partName(f)))].join(', ');
           addChatMessage(
-            explanation || `Updated ${editedFileNames}`,
+            explanation || `Updated the ${editedParts}.`,
             'ai',
             {
-              appliedFiles: [generatedFiles[0]] // Only show the first edited file
+              appliedFiles: generatedFiles,
+              isEdit: true
             }
           );
         } else {
@@ -2431,7 +2426,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         // Wait for sandbox creation if it's still in progress
         let activeSandboxData = sandboxData;
         if (sandboxPromise) {
-          addChatMessage('Waiting for sandbox to be ready...', 'system');
+          addChatMessage('Almost there: the live preview is still starting.', 'system');
           try {
             const newSandboxData = await sandboxPromise;
             if (newSandboxData != null) {
@@ -2864,7 +2859,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
 //         // Wait for sandbox creation if it's still in progress
 //         let activeSandboxData = sandboxData;
 //         if (sandboxPromise) {
-//           addChatMessage('Waiting for sandbox to be ready...', 'system');
+//           addChatMessage('Almost there: the live preview is still starting.', 'system');
 //           try {
 //             const newSandboxData = await sandboxPromise;
 //             if (newSandboxData) {
@@ -3684,9 +3679,6 @@ Focus on the key sections and content, making it clean and modern.`;
     if (iframeRef.current && sandboxData?.url) iframeRef.current.src = previewSrc(clean);
   };
 
-  const fileDot = (type: string) =>
-    type === 'css' ? 'bg-sky-400' : type === 'javascript' ? 'bg-amber-400' : type === 'json' ? 'bg-emerald-400' : 'bg-gray-400';
-
   return (
     <div className="lm-app font-sans h-screen flex flex-col">
       {/* Top bar */}
@@ -3955,19 +3947,7 @@ Focus on the key sections and content, making it clean and modern.`;
 
                     {/* Files written by this step */}
                     {msg.metadata?.appliedFiles && msg.metadata.appliedFiles.length > 0 && (
-                      <div className="mt-10 flex flex-wrap gap-6">
-                        {msg.metadata.appliedFiles.map((filePath, fileIdx) => {
-                          const fileName = filePath.split('/').pop() || filePath;
-                          const ext = fileName.split('.').pop() || '';
-                          const t = ext === 'jsx' || ext === 'js' ? 'javascript' : ext === 'css' ? 'css' : ext === 'json' ? 'json' : 'text';
-                          return (
-                            <span key={fileIdx} className="inline-flex items-center gap-6 h-26 px-10 rounded-full bg-[var(--lm-chip)] border border-[var(--lm-line)] text-[12px] animate-fade-in-up" style={{ animationDelay: `${fileIdx * 30}ms` }}>
-                              <span className={`w-6 h-6 rounded-full ${fileDot(t)}`} />
-                              {fileName}
-                            </span>
-                          );
-                        })}
-                      </div>
+                      <BuildSummary files={msg.metadata.appliedFiles} edit={!!msg.metadata.isEdit} />
                     )}
 
                     {isGenerationComplete &&
@@ -3975,14 +3955,7 @@ Focus on the key sections and content, making it clean and modern.`;
                       idx === chatMessages.length - 1 &&
                       !msg.metadata?.appliedFiles &&
                       !chatMessages.some((m) => m.metadata?.appliedFiles) && (
-                        <div className="mt-10 flex flex-wrap gap-6">
-                          {generationProgress.files.map((file, fileIdx) => (
-                            <span key={fileIdx} className="inline-flex items-center gap-6 h-26 px-10 rounded-full bg-[var(--lm-chip)] border border-[var(--lm-line)] text-[12px]">
-                              <span className={`w-6 h-6 rounded-full ${fileDot(file.type)}`} />
-                              {file.path.split('/').pop()}
-                            </span>
-                          ))}
-                        </div>
+                        <BuildSummary files={generationProgress.files.map((f) => f.path)} />
                       )}
                   </div>
                 </div>
@@ -3997,28 +3970,17 @@ Focus on the key sections and content, making it clean and modern.`;
                 <div className="mt-2 shrink-0">
                   <LogoMark size={22} />
                 </div>
-                <div className="min-w-0 flex-1 lm-card !rounded-16 p-12">
-                  <div className="text-[14px] font-medium lm-shimmer-text">{generationProgress.status || 'AI Studio is building…'}</div>
-                  {(generationProgress.files.length > 0 || generationProgress.currentFile) && (
-                    <div className="mt-10 flex flex-wrap gap-6">
-                      {generationProgress.files.map((file, i) => (
-                        <span key={i} className="inline-flex items-center gap-6 h-26 px-10 rounded-full bg-[var(--lm-chip)] text-[12px] animate-fade-in-up">
-                          <span className={`w-6 h-6 rounded-full ${fileDot(file.type)}`} />
-                          {file.path.split('/').pop()}
-                        </span>
-                      ))}
-                      {generationProgress.currentFile && (
-                        <span className="inline-flex items-center gap-6 h-26 px-10 rounded-full border border-dashed border-[var(--lm-line-2)] text-[12px] text-[var(--lm-ink-2)]">
-                          <span className="w-10 h-10 border-2 border-[var(--lm-ink-3)] border-t-transparent rounded-full animate-spin" />
-                          {generationProgress.currentFile.path.split('/').pop()}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                <LiveBuildSteps
+                  done={generationProgress.files.map((f) => f.path)}
+                  current={generationProgress.currentFile?.path ?? null}
+                  isThinking={generationProgress.isThinking}
+                  thinkingDuration={generationProgress.thinkingDuration}
+                  hasStream={!!generationProgress.streamedCode}
+                >
                   {generationProgress.streamedCode && (
                     <div className="mt-10">
                       <button className="text-[12px] text-[var(--lm-ink-3)] hover:text-[var(--lm-ink)] inline-flex items-center gap-4" onClick={() => setShowStream((s) => !s)}>
-                        <Code2 className="w-12 h-12" /> {showStream ? 'Hide' : 'Show'} live code
+                        <Code2 className="w-12 h-12" /> {showStream ? 'Hide the code' : 'Peek at the code'}
                       </button>
                       {showStream && (
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-8 rounded-10 bg-[#1c1c1c] overflow-hidden">
@@ -4037,7 +3999,7 @@ Focus on the key sections and content, making it clean and modern.`;
                       )}
                     </div>
                   )}
-                </div>
+                </LiveBuildSteps>
               </div>
             )}
           </div>
