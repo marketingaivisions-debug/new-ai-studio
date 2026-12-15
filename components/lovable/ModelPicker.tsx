@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Sparkles } from 'lucide-react';
 import { appConfig, DEFAULT_STUDIO_MODEL, modelDisplayName, OTHER_MODELS, STUDIO_MODELS, studioModel } from '@/config/app.config';
+import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey } from './ApiKeySettings';
 import { buildsWithWorkspaceKey, claudeCodeOnly, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
@@ -43,7 +44,8 @@ export default function ModelPicker({
   // models when an admin lets them use it
   const ownPlanOnly = claudeCodeOnly(access);
   const workspace = buildsWithWorkspaceKey(access);
-  const tabs = TABS.filter((t) => !ownPlanOnly || t.key === 'claude-code' || (t.key === 'anthropic' && workspaceAiReady(access))).map((t) =>
+  // The Other tab only when the server offers other providers (Claude only is the default)
+  const tabs = TABS.filter((t) => t.key !== 'other' || OTHER_PROVIDERS_ON).filter((t) => !ownPlanOnly || t.key === 'claude-code' || (t.key === 'anthropic' && workspaceAiReady(access))).map((t) =>
     t.key === 'anthropic' && workspace
       ? {
           ...t,

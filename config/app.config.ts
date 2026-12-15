@@ -2,6 +2,7 @@
 // This file contains all configurable settings for the application
 
 import { apiModelDisplayName, isApiModelId, parseApiModelId } from '@/lib/ai/api-providers';
+import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 
 /**
  * Every current model AI Studio can build with. `id` is the exact API model id (keep it in step
@@ -37,8 +38,11 @@ export const STUDIO_MODELS: StudioModel[] = [
 /** The model new projects start with. */
 export const DEFAULT_STUDIO_MODEL = 'claude-opus-5-5';
 
-/** Models from other providers, offered under "Other" (each billed to its own key or plan). */
-export const OTHER_MODELS: { id: string; note: string }[] = [
+/**
+ * Models from other providers, offered under "Other" (each billed to its own key or plan). Empty while
+ * AI Studio is Claude only, the default (lib/ai/provider-policy.ts).
+ */
+export const OTHER_MODELS: { id: string; note: string }[] = !OTHER_PROVIDERS_ON ? [] : [
   { id: 'codex/default', note: 'Your ChatGPT plan' },
   { id: 'openai/gpt-5', note: 'OpenAI key' },
   { id: 'google/gemini-3-pro-preview', note: 'Google key' },
@@ -256,6 +260,8 @@ export const appConfig = {
 /** A model id AI Studio can run (old ids are upgraded), or null if it isn't one. */
 export function normalizeModel(modelId: string | null | undefined): string | null {
   if (!modelId) return null;
+  // Claude only (the default): a saved or linked choice of another provider falls back to Claude
+  if (!OTHER_PROVIDERS_ON && !/^(anthropic|claude-code)\//.test(LEGACY_MODEL_IDS[modelId] || modelId)) return null;
   // A model of one of the OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts).
   // Whether the server has that provider set up is checked on the server, before the model is used.
   if (isApiModelId(modelId)) return parseApiModelId(modelId) ? modelId : null;

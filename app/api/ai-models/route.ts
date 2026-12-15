@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { configuredApiProviders, providerModels } from '@/lib/ai/api-provider-server';
+import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { authForRequest, CLAUDE_CODE_REQUIRED, type AiAccess } from '@/lib/auth/server';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,8 @@ const answer = (body: object, status = 200) => NextResponse.json(body, { status,
  * the person's role (blocked_models, by exact id) are left out.
  */
 export async function GET(request: NextRequest) {
+  // Claude only (the default): no other provider's models are offered (lib/ai/provider-policy.ts)
+  if (!OTHER_PROVIDERS_ON) return answer({ providers: [] });
   let blocked: string[] = [];
   const sb = authForRequest(request);
   if (sb) {
