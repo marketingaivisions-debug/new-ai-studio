@@ -17,6 +17,7 @@ import { Cloud, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plug, P
 import PublishDialog from '@/components/lovable/PublishDialog';
 import ConnectorsPanel from '@/components/lovable/ConnectorsPanel';
 import CodeExplorer from '@/components/lovable/CodeExplorer';
+import MoreMenu from '@/components/lovable/MoreMenu';
 import { BuildSummary, LiveBuildSteps, partName, PreviewBuildStage } from '@/components/lovable/BuildSteps';
 import { hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
 import { linkProjectSite, nameFromPrompt, notifyProjectsChanged, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
@@ -3782,15 +3783,18 @@ Focus on the key sections and content, making it clean and modern.`;
           >
             <Code2 className="w-14 h-14" /> <span className="hidden lg:inline">Code</span>
           </button>
-          <button data-active={workspaceView === 'cloud'} aria-pressed={workspaceView === 'cloud'} onClick={() => setWorkspaceView('cloud')} title="Cloud" aria-label="Cloud">
-            <Cloud className="w-14 h-14" /> <span className="hidden lg:inline">Cloud</span>
-          </button>
-          <button data-active={workspaceView === 'connectors'} aria-pressed={workspaceView === 'connectors'} onClick={() => setWorkspaceView('connectors')} title="Connectors" aria-label="Connectors">
-            <Plug className="w-14 h-14" /> <span className="hidden xl:inline">Connectors</span>
-          </button>
-          <button data-active={workspaceView === 'ai'} aria-pressed={workspaceView === 'ai'} onClick={() => setWorkspaceView('ai')} title="AI" aria-label="AI">
-            <Sparkles className="w-14 h-14" /> <span className="hidden lg:inline">AI</span>
-          </button>
+          {/* Everything else sits in one vertical menu */}
+          <MoreMenu
+            active={workspaceView === 'app' ? null : workspaceView}
+            onPick={(key) => {
+              setWorkspaceView(key as 'cloud' | 'connectors' | 'ai');
+            }}
+            items={[
+              { key: 'cloud', label: 'Cloud', hint: 'Database, users, files and publishing', icon: <Cloud className="w-14 h-14" /> },
+              { key: 'connectors', label: 'Connectors', hint: 'Payments, email, AI and other services', icon: <Plug className="w-14 h-14" /> },
+              { key: 'ai', label: 'AI', hint: 'Your AI plan, keys and model', icon: <Sparkles className="w-14 h-14" /> },
+            ]}
+          />
         </div>
 
         <div className="flex items-center justify-end gap-6 shrink-0 lg:w-[340px]">
