@@ -33,6 +33,54 @@ const asLabel = (v: string) =>
     .slice(0, 48);
 
 /**
+ * Whether a name can be a site's address: what is wrong with it as typed, and what the server says about it
+ * being free. With autoPick, a taken name is replaced by the one the server suggests.
+ */
+export function useAddressCheck({ value, onChange, siteId, disabled, optional, autoPick, current: now }: { value: string; onChange: (label: string) => void; siteId?: string; disabled?: boolean; optional?: boolean; autoPick?: boolean; current?: string }) {
+  const [checked, setChecked] = useState<Checked | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [refused, setRefused] = useState('');
+  const run = useRef(0);
+  const same = !!now && value === now;
+  const problem = same ? '' : value ? labelProblem(value) : optional ? '' : 'Choose a name for the address.';
+
+  useEffect(() => {
+    const mine = ++run.current;
+    setRefused('');
+    if (!value || problem || disabled || same) {
+      setChecking(false);
+      return;
+    }
+    setChecking(true);
+    const t = setTimeout(async () => {
+      try {
+        const r = await cloudCall<Omit<Checked, 'label'>>('check_address', { address: value, ...(siteId ? { siteId } : {}), suggest: true });
+        if (mine === run.current) setChecked({ label: value, ...r });
+      } catch (e) {
+        if (mine !== run.current) return;
+        setChecked(null);
+        // A name the server refuses is said here. A check that couldn't run doesn't block: saving checks again.
+        setRefused(e instanceof CloudError && e.code === 'address_invalid' ? e.message : '');
+      } finally {
+        if (mine === run.current) setChecking(false);
+      }
+    }, 450);
+    return () => clearTimeout(t);
+  }, [value, siteId, problem, disabled, same]);
+
+  const current = !same && checked && checked.label === value ? checked : null;
+  const taken = !!current && !current.free;
+  const ok = !problem && !refused && !taken;
+
+  const suggestion = taken ? current?.suggestion : undefined;
+  useEffect(() => {
+    if (autoPick && suggestion) onChange(suggestion);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPick, suggestion]);
+  return { checked, checking, refused, same, problem, current, taken, ok };
+}
+
+/**
  * The name in a site's address, with what follows it (.vercel.app, or the workspace's own domain).
  * Says while typing whether the name is free, and offers another one when it is taken.
  */
@@ -70,13 +118,8 @@ export function AddressField({
   error?: string;
   onState?: (s: AddressState) => void;
 }) {
-  const [checked, setChecked] = useState<Checked | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [refused, setRefused] = useState('');
-  const run = useRef(0);
   const hintId = useId();
-  const same = !!now && value === now;
-  const problem = same ? '' : value ? labelProblem(value) : optional ? '' : 'Choose a name for the address.';
+  const { checked, checking, refused, same, problem, current, taken, ok } = useAddressCheck({ value, onChange, siteId, disabled, optional, autoPick, current: now });
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -88,42 +131,9 @@ export function AddressField({
   }, []);
 
   useEffect(() => {
-    const mine = ++run.current;
-    setRefused('');
-    if (!value || problem || disabled || same) {
-      setChecking(false);
-      return;
-    }
-    setChecking(true);
-    const t = setTimeout(async () => {
-      try {
-        const r = await cloudCall<Omit<Checked, 'label'>>('check_address', { address: value, ...(siteId ? { siteId } : {}), suggest: true });
-        if (mine === run.current) setChecked({ label: value, ...r });
-      } catch (e) {
-        if (mine !== run.current) return;
-        setChecked(null);
-        // A name the server refuses is said here. A check that couldn't run doesn't block: saving checks again.
-        setRefused(e instanceof CloudError && e.code === 'address_invalid' ? e.message : '');
-      } finally {
-        if (mine === run.current) setChecking(false);
-      }
-    }, 450);
-    return () => clearTimeout(t);
-  }, [value, siteId, problem, disabled, same]);
-
-  const current = !same && checked && checked.label === value ? checked : null;
-  const taken = !!current && !current.free;
-  const ok = !problem && !refused && !taken;
-  useEffect(() => {
     onState?.({ ok, checking });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ok, checking]);
-
-  const suggestion = taken ? current?.suggestion : undefined;
-  useEffect(() => {
-    if (autoPick && suggestion) onChange(suggestion);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPick, suggestion]);
 
   const shownSuffix = checked?.suffix || suffix;
   const bad = !!(error || (value && problem) || refused || taken);
@@ -521,6 +531,18 @@ export function HostingSettings({ site }: { site: Site | null }) {
 }
 
 /** When asking about hosting failed (offline, or the service is down): say so, and let them ask again */
+/** Shown where publishing would be, when the Owner switched it off for this person */
+export function PublishingOff({ live }: { live?: boolean }) {
+  return (
+    <div role="status" className="rounded-14 border border-[var(--lm-line)] bg-[var(--lm-chip)] p-14 text-[13px] text-[var(--lm-ink-2)]">
+      <div className="text-[14px] font-semibold text-[var(--lm-ink)]">Publishing is turned off for your account</div>
+      <p className="mt-4 leading-[19px]">
+        {live ? 'Your site stays online as it is. ' : 'Your app keeps working in the preview. '}Ask the owner of this workspace to turn publishing on.
+      </p>
+    </div>
+  );
+}
+
 export function CloudUnreachable() {
   return (
     <div role="alert" className="rounded-14 border border-[var(--lm-line)] bg-[var(--lm-bg)] p-16 text-[13px] text-[var(--lm-ink-2)]">

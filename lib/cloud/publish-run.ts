@@ -12,10 +12,12 @@ import {
   notifySiteChanged,
   primaryUrl,
   publishSandbox,
-  publishUrl,
   rememberSiteForSandbox,
+  saveSeo,
+  siteChoices,
   type Site,
 } from './sites-client';
+import type { SiteSeo } from './seo';
 
 export type PublishPhase = 'idle' | 'packaging' | 'building' | 'live' | 'error';
 
@@ -50,6 +52,10 @@ const subscribe = (l: () => void) => {
     listeners.delete(l);
   };
 };
+/** What this page put online, by site. The host may need a moment until the site itself says so. */
+const published = new Map<string, string>();
+export const publishedStamp = (siteId?: string | null) => (siteId && published.get(siteId)) || null;
+
 const isBusy = (r?: PublishRun) => r?.phase === 'packaging' || r?.phase === 'building';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -92,12 +98,17 @@ export function clearPublishError(sandboxId: string) {
   if (runs.get(sandboxId)?.phase === 'error') set(sandboxId, { phase: 'idle', error: null, code: undefined });
 }
 
+/** The person has seen that their app is live */
+export function clearPublishLive(sandboxId: string) {
+  if (runs.get(sandboxId)?.phase === 'live') set(sandboxId, { phase: 'idle' });
+}
+
 /** Follows a build until the site is live or the build has failed. One follower per app, whoever asks. */
-export async function watchPublish(sandboxId: string, siteId: string) {
+export async function watchPublish(sandboxId: string, siteId: string, update = false) {
   const key = sandboxId;
   if (watching.has(key)) return;
   watching.add(key);
-  set(key, isBusy(runs.get(key)) ? { phase: 'building' } : { phase: 'building', error: null, code: undefined, started: Date.now() });
+  set(key, isBusy(runs.get(key)) ? { phase: 'building' } : { phase: 'building', error: null, code: undefined, started: Date.now(), update });
   const deadline = Date.now() + 8 * 60_000;
   let missed = 0;
   try {
@@ -114,11 +125,12 @@ export async function watchPublish(sandboxId: string, siteId: string) {
         continue;
       }
       if (s.state === 'live') {
-        const update = runs.get(key)?.update;
-        set(key, { phase: 'live' });
+        const again = runs.get(key)?.update;
         const fresh = await loadSite(siteId).catch(() => null);
+        set(key, { phase: 'live' });
         notifySiteChanged();
-        toast.success(update ? 'Your changes are live' : 'Your app is live', { description: hostOf(fresh ? primaryUrl(fresh) : s.url) || undefined });
+        // A view on screen shows a new site itself
+        if (again || !shown) toast.success(again ? 'Your changes are live' : 'Your app is live', { description: hostOf(fresh ? primaryUrl(fresh) : s.url) || undefined });
         return;
       }
       if (s.state === 'error') {
@@ -150,10 +162,12 @@ export async function startPublish(o: {
   /** The name in the address, for a new site or one that was never online. Empty lets the server pick. */
   address?: string;
   backendId?: string | null;
+  /** Search settings chosen before the site was made */
+  seo?: SiteSeo;
 }) {
   const key = o.sandboxId;
   if (isBusy(runs.get(key))) return;
-  set(key, { phase: 'packaging', error: null, code: undefined, note: null, started: Date.now(), update: !!o.site && everPublished(o.site) });
+  set(key, { phase: 'packaging', error: null, code: undefined, note: null, started: Date.now(), update: !!o.site && everPublished(o.site) && o.site.status !== 'offline' });
   try {
     let site = o.site;
     let note: string | undefined;
@@ -161,6 +175,11 @@ export async function startPublish(o: {
       const { note: said, ...row } = await cloudCall<Site & { note?: string }>('create_site', { name: o.name, ...(o.address ? { address: o.address } : {}) });
       site = { ...row, site_domains: [], site_connectors: [] };
       note = said;
+      if (o.seo && Object.keys(o.seo).length) {
+        rememberSiteForSandbox(key, site.id);
+        await saveSeo(site.id, o.seo);
+        site = { ...site, seo: o.seo };
+      }
     } else if (o.address && !everPublished(site) && o.address !== labelOf(site.address)) {
       try {
         const moved = await cloudCall<{ address: string; note?: string }>('set_address', { siteId: site.id, address: o.address });
@@ -174,8 +193,8 @@ export async function startPublish(o: {
     }
     if (note) set(key, { note });
     rememberSiteForSandbox(key, site.id);
-    const ga = site.site_connectors?.find((c) => c.connector === 'google_analytics')?.public_values?.VITE_GA_MEASUREMENT_ID;
-    await publishSandbox({ sandboxId: o.sandboxId, siteId: site.id, name: o.name.trim() || site.name, seo: site.seo || {}, siteUrl: publishUrl(site), gaId: ga, backendId: o.backendId });
+    const sent = await publishSandbox({ ...siteChoices(site, o.backendId), sandboxId: o.sandboxId, siteId: site.id, name: o.name.trim() || site.name });
+    if (sent.stamp) published.set(site.id, sent.stamp);
     notifySiteChanged();
     await watchPublish(key, site.id);
   } catch (e) {

@@ -89,8 +89,19 @@ export function notifySiteChanged() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('lumen-site-change'));
 }
 
+/** What the person chose for a site, as publishing and the check for changes both need it */
+export function siteChoices(site: Pick<Site, 'seo' | 'address' | 'production_url' | 'site_domains' | 'site_connectors' | 'slug'>, backendId?: string | null) {
+  return {
+    seo: site.seo || {},
+    siteUrl: publishUrl(site),
+    gaId: site.site_connectors?.find((c) => c.connector === 'google_analytics')?.public_values?.VITE_GA_MEASUREMENT_ID,
+    backendId,
+    connectors: (site.site_connectors ?? []).map((c) => `${c.connector}:${Date.parse(c.updated_at) || 0}`),
+  };
+}
+
 /** Publishes the app in the current sandbox (files are gathered by this computer's Lumen). */
-export async function publishSandbox(opts: { /** The preview the app is in */ sandboxId?: string; siteId?: string; name: string; address?: string; seo: SiteSeo; siteUrl?: string; gaId?: string; backendId?: string | null }) {
+export async function publishSandbox(opts: { /** The preview the app is in */ sandboxId?: string; siteId?: string; name: string; address?: string } & Partial<ReturnType<typeof siteChoices>>) {
   const res = await fetch('/api/cloud/publish', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -98,7 +109,7 @@ export async function publishSandbox(opts: { /** The preview the app is in */ sa
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new CloudError(data?.error || `Publishing failed (${res.status})`, data?.code, res.status);
-  return data as { siteId: string; deploymentId: string; slug: string; address?: string | null; fileCount: number };
+  return data as { siteId: string; deploymentId: string; slug: string; address?: string | null; fileCount: number; /** Names what went online, see publish-files.ts */ stamp?: string };
 }
 
 /** The URL people should use: the first working custom domain, else the site's own address. Empty while it isn't live. */
@@ -267,8 +278,11 @@ export interface CloudStatus {
   own?: { name: string; hint: string } | null;
   /** What follows the name in a new site's address */
   suffix?: string;
-  /** May set up the workspace's hosting (admins who manage settings) */
+  /** May set up the workspace's hosting (the Owner) */
   canManage?: boolean;
+  /** False when the Owner turned publishing, or custom domains, off for this person */
+  canPublish?: boolean;
+  canDomains?: boolean;
 }
 
 /**

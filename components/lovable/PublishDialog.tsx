@@ -25,7 +25,7 @@ import {
   type SiteDomain,
 } from '@/lib/cloud/sites-client';
 import { clearPublishError, startPublish, usePublishRun, useShowsPublish, watchPublish } from '@/lib/cloud/publish-run';
-import { ADDRESS_CODES, AddressField, CloudUnreachable, HostingSettings, HostingSetup, type AddressState } from './Hosting';
+import { ADDRESS_CODES, AddressField, CloudUnreachable, HostingSettings, HostingSetup, PublishingOff, type AddressState } from './Hosting';
 
 type Tab = 'publish' | 'domains' | 'hosting';
 
@@ -108,9 +108,10 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
 
   // A publish that was under way when the page opened is followed to its end
   const building = site?.status === 'building';
+  const again = !!site && everPublished(site);
   useEffect(() => {
-    if (sandboxId && siteId && building) watchPublish(sandboxId, siteId);
-  }, [sandboxId, siteId, building]);
+    if (sandboxId && siteId && building) watchPublish(sandboxId, siteId, again);
+  }, [sandboxId, siteId, building, again]);
 
   const busy = run.busy;
   const chosen = site ?? mySites.find((s) => s.id === target) ?? null;
@@ -133,16 +134,16 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
   async function takeOffline() {
     if (!site) return;
     const ok = await confirmDialog({
-      title: 'Take this site offline?',
+      title: 'Unpublish this website?',
       message: `Visitors to ${hostOf(primaryUrl(site)) || 'the site'} will see that it is paused. Its address, domains and settings are kept, and publishing again brings it back.`,
-      confirmLabel: 'Take offline',
+      confirmLabel: 'Unpublish',
       danger: true,
     });
     if (!ok) return;
     setGoingOffline(true);
     try {
       await cloudCall('unpublish', { siteId: site.id });
-      toast.success('Your site is offline', { description: 'Publish again to bring it back.' });
+      toast.success('Your website is unpublished', { description: 'Publish again to bring it back.' });
       await reload();
     } catch (e) {
       toast.error((e as Error).message);
@@ -208,6 +209,8 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
             <CloudUnreachable />
           ) : tab === 'hosting' ? (
             <HostingSettings site={site} />
+          ) : cloud.canPublish === false && tab === 'publish' ? (
+            <PublishingOff live={!!liveUrl} />
           ) : !cloud.configured ? (
             <HostingSetup canManage={cloud.canManage} onUseOwn={() => setTab('hosting')} />
           ) : tab === 'publish' ? (
@@ -232,7 +235,7 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
                   <div className="flex items-center justify-between gap-8 mt-2">
                     <span className="text-[12px] text-[var(--lm-ink-3)]">{site?.last_deployed_at ? `Last published ${timeAgo(site.last_deployed_at)}` : ''}</span>
                     <button className="lm-btn lm-btn-ghost !h-28 !px-8 !text-[12px] shrink-0" onClick={takeOffline} disabled={busy || goingOffline}>
-                      {goingOffline ? <Loader2 className="w-14 h-14 animate-spin" /> : <PowerOff className="w-14 h-14" />} Take offline
+                      {goingOffline ? <Loader2 className="w-14 h-14 animate-spin" /> : <PowerOff className="w-14 h-14" />} Unpublish
                     </button>
                   </div>
                 </div>
@@ -397,15 +400,13 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
 // ---------- Domains ----------
 
 /** The site's own address, and a way to give it another name */
-function AddressCard({ site, onChange }: { site: Site; onChange: () => void }) {
+/** Changes the address of a site. `onSaved` gets what there is to know afterwards, or ''. */
+export function AddressForm({ site, onSaved, onCancel }: { site: Site; onSaved: (after: string) => void; onCancel: () => void }) {
   const address = addressOf(site);
-  const live = !!site.production_url;
-  const [editing, setEditing] = useState(false);
-  const [label, setLabel] = useState('');
+  const [label, setLabel] = useState(() => labelOf(address));
   const [state, setState] = useState<AddressState>({ ok: true, checking: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [after, setAfter] = useState('');
   const fieldId = useId();
 
   async function save(e: React.FormEvent) {
@@ -414,18 +415,56 @@ function AddressCard({ site, onChange }: { site: Site; onChange: () => void }) {
     setError('');
     try {
       const r = await cloudCall<{ address: string; unchanged?: boolean; needsRepublish?: boolean; note?: string }>('set_address', { siteId: site.id, address: label });
-      setEditing(false);
-      setAfter([r.note, r.needsRepublish ? 'Publish again so search engines and link previews use the new address.' : ''].filter(Boolean).join(' '));
       if (!r.unchanged) toast.success('Address changed', { description: r.address });
-      onChange();
+      onSaved([r.note, r.needsRepublish ? 'Publish again so search engines and link previews use the new address.' : ''].filter(Boolean).join(' '));
     } catch (err) {
       const code = (err instanceof CloudError && err.code) || '';
       if (ADDRESS_CODES.has(code) || code === 'publish_failed') setError((err as Error).message);
       else toast.error((err as Error).message);
-    } finally {
       setBusy(false);
     }
   }
+
+  return (
+    <form onSubmit={save}>
+      <label htmlFor={fieldId} className="sr-only">
+        New address
+      </label>
+      <AddressField
+        id={fieldId}
+        value={label}
+        onChange={(l) => {
+          setLabel(l);
+          setError('');
+        }}
+        suffix={suffixOfAddress(address) || 'vercel.app'}
+        siteId={site.id}
+        disabled={busy}
+        current={labelOf(address)}
+        autoFocus
+        error={error}
+        onState={setState}
+      />
+      {site.production_url && address && label !== labelOf(address) && (
+        <p className="text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">{address} stops working as soon as you save. Links you shared with it will no longer open.</p>
+      )}
+      <div className="mt-8 flex gap-8">
+        <button type="submit" className="lm-btn lm-btn-dark !h-32" disabled={busy || !state.ok || !label || label === labelOf(address)}>
+          {busy ? <Loader2 className="w-14 h-14 animate-spin" /> : <Check className="w-14 h-14" />} Save address
+        </button>
+        <button type="button" className="lm-btn lm-btn-ghost !h-32" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function AddressCard({ site, onChange }: { site: Site; onChange: () => void }) {
+  const address = addressOf(site);
+  const live = !!site.production_url;
+  const [editing, setEditing] = useState(false);
+  const [after, setAfter] = useState('');
 
   return (
     <div className="rounded-14 border border-[var(--lm-line)] p-14">
@@ -438,48 +477,24 @@ function AddressCard({ site, onChange }: { site: Site; onChange: () => void }) {
             <button
               className="lm-btn lm-btn-ghost !h-28 !px-8 ml-auto shrink-0"
               disabled={site.status === 'building'}
-              onClick={() => {
-                setLabel(labelOf(address));
-                setError('');
-                setEditing(true);
-              }}
+              onClick={() => setEditing(true)}
             >
               <Pencil className="w-14 h-14" /> {address ? 'Change' : 'Choose'}
             </button>
           </span>
         </div>
       ) : (
-        <form className="mt-6" onSubmit={save}>
-          <label htmlFor={fieldId} className="sr-only">
-            New address
-          </label>
-          <AddressField
-            id={fieldId}
-            value={label}
-            onChange={(l) => {
-              setLabel(l);
-              setError('');
+        <div className="mt-6">
+          <AddressForm
+            site={site}
+            onCancel={() => setEditing(false)}
+            onSaved={(said) => {
+              setEditing(false);
+              setAfter(said);
+              onChange();
             }}
-            suffix={suffixOfAddress(address) || 'vercel.app'}
-            siteId={site.id}
-            disabled={busy}
-            current={labelOf(address)}
-            autoFocus
-            error={error}
-            onState={setState}
           />
-          {live && address && label !== labelOf(address) && (
-            <p className="text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">{address} stops working as soon as you save. Links you shared with it will no longer open.</p>
-          )}
-          <div className="mt-8 flex gap-8">
-            <button type="submit" className="lm-btn lm-btn-dark !h-32" disabled={busy || !state.ok || !label || label === labelOf(address)}>
-              {busy ? <Loader2 className="w-14 h-14 animate-spin" /> : <Check className="w-14 h-14" />} Save address
-            </button>
-            <button type="button" className="lm-btn lm-btn-ghost !h-32" disabled={busy} onClick={() => setEditing(false)}>
-              Cancel
-            </button>
-          </div>
-        </form>
+        </div>
       )}
       {!editing && !live && (
         <p className="mt-2 text-[12px] text-[var(--lm-ink-3)]">{site.status === 'offline' ? 'The site is offline. Its address is kept for it.' : 'Your app opens here once you publish.'}</p>
@@ -496,6 +511,7 @@ function AddressCard({ site, onChange }: { site: Site; onChange: () => void }) {
 export function DomainsSection({ site, onChange }: { site: Site | null; onChange: () => void }) {
   const [domain, setDomain] = useState('');
   const [adding, setAdding] = useState(false);
+  const cloud = useCloudStatus();
   if (!site) {
     return (
       <div className="rounded-14 border border-[var(--lm-line)] bg-[var(--lm-bg)] p-16 text-[13px] text-[var(--lm-ink-2)]">
@@ -526,7 +542,9 @@ export function DomainsSection({ site, onChange }: { site: Site | null; onChange
     <div className="flex flex-col gap-14">
       <AddressCard site={site} onChange={onChange} />
 
-      {live ? (
+      {cloud?.canDomains === false ? (
+        <p className="text-[13px] text-[var(--lm-ink-2)]">Connecting a domain of your own is turned off for your account. Ask the owner of this workspace to turn it on.</p>
+      ) : live ? (
         <div>
           <div className="text-[13px] font-medium">Your own domain</div>
           <form onSubmit={add} className="flex gap-8 mt-6">

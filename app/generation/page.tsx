@@ -4135,6 +4135,7 @@ Focus on the key sections and content, making it clean and modern.`;
           <SharePopover sandboxId={sandboxData?.sandboxId} previewUrl={sandboxData?.url ?? null} />
           <PublishPopover
             sandboxId={openPreviewId}
+            previewUrl={sandboxData?.url}
             disabled={opening || (!sandboxData && !cloudSite)}
             backendId={backendId}
             defaultName={projectTitle}
@@ -4143,6 +4144,8 @@ Focus on the key sections and content, making it clean and modern.`;
               setPublishOpen(true);
             }}
             onOpenSeo={() => openMore('seo')}
+            onOpenAnalytics={() => openMore('analytics')}
+            onAsk={moreApi.ask}
           />
           <AccountMenu />
         </div>

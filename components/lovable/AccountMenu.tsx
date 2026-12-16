@@ -4,15 +4,16 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { FolderOpen, LogOut, Rocket, ShieldCheck, UserCog } from 'lucide-react';
-import { signOut, useLumenProfile } from '@/lib/auth/browser';
+import { opensAdmin, signOut, useLumenProfile, useMyPermissions } from '@/lib/auth/browser';
 import { ROLE_LABEL } from '@/lib/auth/config';
 
 /**
- * Header controls for the signed-in person: an "Admin" button for admin roles, and an avatar
+ * Header controls for the signed-in person: an "Admin" button for people with admin rights, and an avatar
  * menu with Account & security and Sign out. Renders nothing when sign-in is off.
  */
 export default function AccountMenu({ showAdminButton = true }: { showAdminButton?: boolean }) {
   const { user, profile } = useLumenProfile();
+  const permissions = useMyPermissions();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -36,7 +37,7 @@ export default function AccountMenu({ showAdminButton = true }: { showAdminButto
   const email = profile?.email || user.email || 'Your account';
   const name = profile?.full_name || email;
   const initial = name.trim().charAt(0).toUpperCase();
-  const isAdmin = !!profile && profile.role !== 'customer';
+  const isAdmin = opensAdmin(permissions);
   const onAdmin = pathname?.startsWith('/admin');
 
   return (

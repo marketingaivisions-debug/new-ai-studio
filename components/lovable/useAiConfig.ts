@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getStoredAnthropicKey } from '@/lib/ai/client-keys';
 import { DEFAULT_STUDIO_MODEL, OTHER_MODELS, STUDIO_MODELS, modelAccessKey, normalizeModel, studioModel } from '@/config/app.config';
 import { authClient } from '@/lib/auth/browser';
-import { authEnabled } from '@/lib/auth/config';
+import { authEnabled, isClientRole } from '@/lib/auth/config';
 
 const MODEL_KEY = 'lumen.model';
 
@@ -35,7 +35,7 @@ export interface AiAccessInfo {
   ai_paused: boolean;
   ai_paused_reason: string | null;
   require_claude_code: boolean;
-  /** Models turned off for this person's role (see modelAccessKey); always empty for Super Admins */
+  /** Models turned off for this person's role (see modelAccessKey); always empty for the Owner */
   blocked_models?: string[];
   /**
    * The AI account (plan login email) linked to this person: the one they connected themselves. Each AI
@@ -43,13 +43,13 @@ export interface AiAccessInfo {
    */
   assigned_email: string | null;
   claude: { state: string; email: string | null; plan: string | null; checked_at: string } | null;
-  /** The workspace AI key a Super Admin connected, and whether this person may build with it */
+  /** The workspace AI key the Owner connected, and whether this person may build with it */
   workspace_ai?: WorkspaceAiInfo;
 }
 
 export interface WorkspaceAiInfo {
   connected: boolean;
-  /** An admin lets them use it (Super Admins always may) */
+  /** An admin lets them use it (the Owner always may) */
   allowed: boolean;
   /** Monthly build limit; null means no limit */
   limit: number | null;
@@ -87,12 +87,12 @@ export function useAiAccess(fresh = false) {
 }
 
 /**
- * Customers build only with their own AI plan when the admin setting requires it, apart from the
+ * Customers and super admins build only with their own AI plan when the admin setting requires it, apart from the
  * workspace AI key when an admin lets them use it (see workspaceAiReady).
  */
-export const claudeCodeOnly = (a: AiAccessInfo | null) => !!a && a.role === 'customer' && a.require_claude_code;
+export const claudeCodeOnly = (a: AiAccessInfo | null) => !!a && isClientRole(a.role) && a.require_claude_code;
 
-/** A Super Admin connected the workspace AI key, and an admin lets this person build with it. */
+/** The Owner connected the workspace AI key, and an admin lets this person build with it. */
 export const workspaceAiReady = (a: AiAccessInfo | null) => !!a?.workspace_ai?.connected && !!a.workspace_ai.allowed;
 
 /** Builds left this month with the workspace AI key; null when there's no limit. */

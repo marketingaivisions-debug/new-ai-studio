@@ -8,7 +8,8 @@
 // Rules enforced by the database (see the Supabase project's functions):
 //   - new accounts wait for an admin to approve them
 //   - one device at a time per account
-//   - roles: customer, super_admin, support_admin, finance_admin
+//   - roles: owner (above everyone), super_admin (for clients: no admin panel), support_admin,
+//     finance_admin, customer. The owner can also switch single permissions on or off per person
 
 export const LUMEN_AUTH_URL = process.env.NEXT_PUBLIC_LUMEN_AUTH_URL || '';
 export const LUMEN_AUTH_KEY = process.env.NEXT_PUBLIC_LUMEN_AUTH_KEY || '';
@@ -22,15 +23,22 @@ export const authEnabled = !!(LUMEN_AUTH_URL && LUMEN_AUTH_KEY);
 // the one being sent, and the screen asks for the code. Leave it unset while emails only have a link.
 export const emailCodeEnabled = process.env.NEXT_PUBLIC_LUMEN_EMAIL_CODE === '1';
 
-export type LumenRole = 'customer' | 'super_admin' | 'support_admin' | 'finance_admin';
+export type LumenRole = 'owner' | 'customer' | 'super_admin' | 'support_admin' | 'finance_admin';
 export type LumenStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 
 export const ROLE_LABEL: Record<LumenRole, string> = {
+  owner: 'Owner',
   customer: 'Customer',
   super_admin: 'Super Admin',
   support_admin: 'Support Admin',
   finance_admin: 'Finance Admin',
 };
+
+/** Client roles: the "build with your own AI plan" rule is for them. The other roles are staff. */
+export const isClientRole = (role: string | null | undefined) => role === 'customer' || role === 'super_admin';
+
+/** Permissions about a person's own apps. Every other permission opens a part of the admin panel. */
+export const OWN_APP_PERMISSIONS = ['sites.publish', 'sites.domains'];
 
 /** Why someone was sent back to the login page (shown as a message there). */
 export type SignedOutReason = 'other_device' | 'pending' | 'suspended' | 'rejected' | 'expired' | 'signed_out';

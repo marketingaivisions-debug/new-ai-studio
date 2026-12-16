@@ -149,9 +149,9 @@ function SiteCard({
 
   async function takeOffline() {
     const ok = await confirmDialog({
-      title: `Take "${site.name}" offline?`,
+      title: `Unpublish "${site.name}"?`,
       message: `Visitors to ${hostOf(url) || 'the site'} will see that it is paused. Its address, domains and settings are kept. To bring it back, open the project in the builder and press Publish.`,
-      confirmLabel: 'Take offline',
+      confirmLabel: 'Unpublish',
       danger: true,
     });
     if (!ok) return;
@@ -230,7 +230,7 @@ function SiteCard({
         </button>
         {url && site.status !== 'building' && (
           <button className="lm-btn lm-btn-ghost ml-auto" onClick={takeOffline} disabled={goingOffline || deleting}>
-            {goingOffline ? <Loader2 className="w-14 h-14 animate-spin" /> : <PowerOff className="w-14 h-14" />} Take offline
+            {goingOffline ? <Loader2 className="w-14 h-14 animate-spin" /> : <PowerOff className="w-14 h-14" />} Unpublish
           </button>
         )}
       </div>

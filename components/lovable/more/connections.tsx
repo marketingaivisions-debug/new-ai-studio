@@ -114,7 +114,7 @@ export function AppsNotice() {
     <div className="lm-card p-18">
       <h3 className="text-[14px] font-semibold">Signing in to other apps isn’t set up yet</h3>
       <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
-        {profile && profile.role !== 'customer'
+        {profile?.role === 'owner'
           ? 'Add your Composio API key in Supabase: Edge Functions, Secrets, COMPOSIO_API_KEY. You find it in the Composio dashboard under Settings, API keys.'
           : 'It will be available once your administrator has finished setting it up.'}
       </p>
