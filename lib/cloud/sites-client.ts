@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { authClient } from '@/lib/auth/browser';
 import type { SiteSeo } from './seo';
 
@@ -82,7 +82,7 @@ export function notifySiteChanged() {
 }
 
 /** Publishes the app in the current sandbox (files are gathered by this computer's Lumen). */
-export async function publishSandbox(opts: { siteId?: string; name: string; seo: SiteSeo; siteUrl?: string; gaId?: string; backendId?: string | null }) {
+export async function publishSandbox(opts: { /** The preview the app is in */ sandboxId?: string; siteId?: string; name: string; seo: SiteSeo; siteUrl?: string; gaId?: string; backendId?: string | null }) {
   const res = await fetch('/api/cloud/publish', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -151,13 +151,21 @@ export async function saveSeo(siteId: string, seo: SiteSeo) {
 
 /** The site linked to a sandbox, kept fresh. `known` is the saved project's own site, for while its sandbox is not there yet. */
 export function useSandboxSite(sandboxId?: string | null, known?: string | null) {
-  const [siteId, setSiteId] = useState<string | null>(null);
-  const [site, setSite] = useState<Site | null>(null);
+  // Kept with the preview it was found for: after the preview changes, the old project's site must never
+  // pass for the new project's, or publishing would replace the wrong website
+  const [found, setFound] = useState<{ sandboxId?: string | null; siteId: string | null }>({ siteId: null });
+  const siteId = found.sandboxId === sandboxId ? found.siteId : null;
+  const [loaded, setSite] = useState<Site | null>(null);
+  const site = loaded && loaded.id === siteId ? loaded : null;
+  const latest = useRef(0);
   const [loading, setLoading] = useState(false);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    const read = () => setSiteId(siteIdForSandbox(sandboxId) ?? known ?? null);
+    const read = () => {
+      const id = siteIdForSandbox(sandboxId) ?? known ?? null;
+      setFound((f) => (f.sandboxId === sandboxId && f.siteId === id ? f : { sandboxId, siteId: id }));
+    };
     const changed = () => {
       read();
       setVersion((v) => v + 1);
@@ -168,18 +176,21 @@ export function useSandboxSite(sandboxId?: string | null, known?: string | null)
   }, [sandboxId, known]);
 
   const reload = useCallback(async () => {
+    const run = ++latest.current;
     if (!siteId) {
+      setLoading(false);
       setSite(null);
       return null;
     }
     setLoading(true);
     try {
       const s = await loadSite(siteId);
+      if (run !== latest.current) return s; // a newer question is out; its answer counts
       if (!s && siteIdForSandbox(sandboxId)) rememberSiteForSandbox(sandboxId, null); // deleted elsewhere
       setSite(s);
       return s;
     } finally {
-      setLoading(false);
+      if (run === latest.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteId, sandboxId, version]);

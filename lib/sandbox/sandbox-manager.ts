@@ -23,6 +23,8 @@ import type { ConversationState } from '@/types/conversation';
 export const DEFAULT_MAX_ACTIVE = 10;
 export const DEFAULT_IDLE_MINUTES = 30;
 const SWEEP_EVERY_MS = 60_000;
+/** A running sandbox is only opened again when there is still this much time to work in it */
+const REUSE_NEEDS_MS = 10 * 60_000;
 
 function settingFromEnv(name: string, fallback: number): number {
   const n = Number(process.env[name]);
@@ -37,6 +39,8 @@ export interface PersonSandbox {
   provider: SandboxProvider | null;
   sandboxId: string | null;
   sandboxStartedAt: number;
+  /** The saved project that is completely in the current sandbox, if any */
+  projectId: string | null;
   lastUsed: number;
   /** A new sandbox being prepared for this person; their other requests meanwhile wait for the same one */
   creating: Promise<SandboxProvider> | null;
@@ -74,6 +78,7 @@ function newPerson(owner: string): PersonSandbox {
     provider: null,
     sandboxId: null,
     sandboxStartedAt: 0,
+    projectId: null,
     lastUsed: Date.now(),
     creating: null,
     existingFiles: new Set<string>(),
@@ -173,6 +178,28 @@ class SandboxManager {
     return job;
   }
 
+  /**
+   * This person's running sandbox when it already holds this saved project (they refreshed the page, or
+   * left and came back), so the project opens without preparing a new one. Null when it has too little
+   * time left or no longer answers.
+   */
+  async runningWithProject(owner: string, projectId: string): Promise<SandboxProvider | null> {
+    const me = store.people.get(owner);
+    const provider = me?.provider;
+    if (!me || !provider || me.creating || me.projectId !== projectId) return null;
+    const lifetime = provider.maxLifetimeMs();
+    if (lifetime !== null && me.sandboxStartedAt + lifetime - Date.now() < REUSE_NEEDS_MS) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<string[]>((resolve) => {
+      timer = setTimeout(() => resolve([]), 8000);
+    });
+    const files = await Promise.race([provider.listFiles().catch(() => []), late]);
+    clearTimeout(timer);
+    if (!files.length || me.provider !== provider) return null;
+    me.lastUsed = Date.now();
+    return provider;
+  }
+
   /** This person's sandbox: the running one, the one being prepared, or a new one. */
   async ensureSandbox(owner: string): Promise<SandboxProvider> {
     const ready = await this.getReadyProvider(owner);
@@ -204,6 +231,7 @@ class SandboxManager {
     me.provider = provider;
     me.sandboxId = sandboxId;
     me.sandboxStartedAt = Date.now();
+    me.projectId = null;
     me.lastUsed = Date.now();
     me.existingFiles = new Set<string>();
     me.sandboxState = {
@@ -222,6 +250,7 @@ class SandboxManager {
     me.provider = null;
     me.sandboxId = null;
     me.sandboxStartedAt = 0;
+    me.projectId = null;
     me.existingFiles = new Set<string>();
     me.sandboxState = null;
     me.viteErrors = [];

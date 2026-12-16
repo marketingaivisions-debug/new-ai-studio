@@ -25,6 +25,12 @@ export async function POST(request: NextRequest) {
   if (!provider) return NextResponse.json({ error: 'There is no app to save yet.' }, { status: 400 });
 
   const body = await request.json().catch(() => ({}));
+  // Each person has one sandbox. When it was replaced meanwhile (another project in another tab, or it
+  // ended), its files are not this project's, and saving them would overwrite the project with them.
+  const me = sandboxManager.person(user.id);
+  if (typeof body.sandboxId === 'string' && body.sandboxId !== me.sandboxId) {
+    return NextResponse.json({ error: 'The preview now holds something else, so this was not saved. Open the project again.' }, { status: 409 });
+  }
   const projectId = typeof body.projectId === 'string' && UUID.test(body.projectId) ? body.projectId : null;
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
   const prompt = typeof body.prompt === 'string' ? body.prompt.slice(0, 2000) : null;
@@ -54,6 +60,8 @@ export async function POST(request: NextRequest) {
       if (error) throw error;
       id = data.id as string;
     }
+
+    if (me.provider === provider) me.projectId = id;
 
     const url = provider.getSandboxUrl?.();
     if (url) {

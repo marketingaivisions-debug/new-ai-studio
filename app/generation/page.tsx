@@ -21,8 +21,9 @@ import { setAddress, useWorkspaceView } from '@/components/lovable/more/useWorks
 import CodeExplorer from '@/components/lovable/CodeExplorer';
 import { BuildSummary, LiveBuildSteps, partName, PreviewBuildStage } from '@/components/lovable/BuildSteps';
 import { bringPublicValues, hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
-import { linkProjectSite, lookUpProject, nameFromPrompt, notifyProjectsChanged, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
+import { linkProjectSite, lookUpProject, nameFromPrompt, notifyProjectsChanged, peekProject, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
 import ProjectMenu from '@/components/lovable/ProjectMenu';
+import OpeningProject, { type OpenStep } from '@/components/lovable/OpeningProject';
 import { toast } from 'sonner';
 import { createBackend, linkProjectBackend, ownerCall, writeSdkToSandbox, type BackendInfo } from '@/lib/cloud/backend-client';
 import { notifyGitChanged, useUnreadChats, type GitLink, type GitSync } from '@/lib/cloud/more-client';
@@ -69,6 +70,13 @@ interface ChatMessage {
   };
 }
 
+/** The first line of every new chat */
+const welcomeMessage = (): ChatMessage => ({
+  content: 'Describe what you want to build. AI Studio writes the code and shows a live preview on the right. Ask for changes any time.',
+  type: 'system',
+  timestamp: new Date(),
+});
+
 interface ScrapeData {
   success: boolean;
   content?: string;
@@ -101,13 +109,7 @@ function AISandboxPage() {
   const [responseArea, setResponseArea] = useState<string[]>([]);
   const [structureContent, setStructureContent] = useState('No sandbox created yet');
   const [promptInput, setPromptInput] = useState('');
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    {
-      content: 'Describe what you want to build. AI Studio writes the code and shows a live preview on the right. Ask for changes any time.',
-      type: 'system',
-      timestamp: new Date()
-    }
-  ]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => [welcomeMessage()]);
   const [aiChatInput, setAiChatInput] = useState('');
   const [aiEnabled] = useState(true);
   const searchParams = useSearchParams();
@@ -118,15 +120,24 @@ function AISandboxPage() {
   });
   const [projectName, setProjectName] = useState('');
   const [projectSave, setProjectSave] = useState<{ state: 'idle' | 'saving' | 'saved' | 'error'; error?: string }>({ state: 'idle' });
-  const savedProjectRef = useRef<{ id: string | null; prompt: string | null; /** The save that is running, and the one that waits for it */ saving: Promise<boolean> | null; next: Promise<boolean> | null; linkedSite: string | null }>({
+  const savedProjectRef = useRef<{ id: string | null; prompt: string | null; /** The save that is running, and the one that waits for it */ saving: Promise<boolean> | null; next: Promise<boolean> | null; linkedSite: string | null; /** The preview that has the whole project in it */ openIn: string | null }>({
     id: projectId,
     prompt: null,
     saving: null,
     next: null,
     linkedSite: null,
+    openIn: null,
   });
-  // Until a saved project is completely in the preview, saving would replace it with half of itself
-  const [opening, setOpening] = useState(false);
+  // A saved project is on its way into the preview. From the first moment, so the empty start screen never shows
+  const [opening, setOpening] = useState(!!projectId);
+  const [openStep, setOpenStep] = useState<OpenStep | null>(projectId ? 'preparing' : null);
+  const [openError, setOpenError] = useState<{ text: string; gone: boolean } | null>(null);
+  const [projectPicture, setProjectPicture] = useState<string | null>(null);
+  // The preview of the open project has ended on the server
+  const [previewEnded, setPreviewEnded] = useState(false);
+  // A message sent while the project was opening; it goes out when that is done
+  const [sendWhenOpen, setSendWhenOpen] = useState(false);
+  const openRunRef = useRef<Promise<SandboxData | null> | null>(null);
   // What a saved project belongs to is looked up first, so More has its data before the preview runs
   const [lookedUp, setLookedUp] = useState(false);
   const [projectSite, setProjectSite] = useState<string | null>(null);
@@ -158,7 +169,7 @@ function AISandboxPage() {
   const [loadingStage, setLoadingStage] = useState<'gathering' | 'planning' | 'generating' | null>(null);
   const [isStartingNewGeneration, setIsStartingNewGeneration] = useState(false);
   const [sandboxFiles, setSandboxFiles] = useState<Record<string, string>>({});
-  const [hasInitialSubmission, setHasInitialSubmission] = useState<boolean>(false);
+  const [hasInitialSubmission, setHasInitialSubmission] = useState<boolean>(!!projectId);
   const [fileStructure, setFileStructure] = useState<string>('');
   
   const [conversationContext, setConversationContext] = useState<{
@@ -260,6 +271,12 @@ function AISandboxPage() {
   };
 
   const saveOnce = async (st: typeof savedProjectRef.current) => {
+    const sandboxId = sandboxIdRef.current;
+    // Until a saved project is completely in this preview, saving would replace it with something else
+    if (st.id && st.openIn !== sandboxId) {
+      setProjectSave({ state: 'error', error: 'The project is not open in the preview. Open it again first.' });
+      return false;
+    }
     setProjectSave({ state: 'saving' });
     try {
       const info = projectInfoRef.current;
@@ -271,7 +288,8 @@ function AISandboxPage() {
         } catch {}
       }
       if (!name) name = firstAsk ? nameFromPrompt(firstAsk) : 'Untitled project';
-      const result = await saveProject({ projectId: st.id, name, prompt: st.prompt ?? (firstAsk || info.homeUrlInput || null) });
+      const result = await saveProject({ projectId: st.id, name, prompt: st.prompt ?? (firstAsk || info.homeUrlInput || null), sandboxId });
+      st.openIn = sandboxId;
       // Another project was started meanwhile: this save was still the old one's
       if (savedProjectRef.current !== st) return true;
       if (result.id !== st.id) {
@@ -312,42 +330,118 @@ function AISandboxPage() {
     notifyGitChanged();
   };
 
-  // Opens a saved project (?project=…) in the fresh sandbox
-  const openSavedProject = async (id: string, sandbox: { sandboxId: string; url: string }) => {
-    setOpening(true);
-    updateStatus('Opening your project…', false);
-    try {
-      const p = await restoreProject(id);
-      savedProjectRef.current.id = p.id;
-      savedProjectRef.current.prompt = p.prompt;
-      savedProjectRef.current.linkedSite = p.siteId;
-      setProjectId(p.id);
-      setProjectName(p.name);
-      if (p.siteId) {
-        rememberSiteForSandbox(sandbox.sandboxId, p.siteId);
-        void bringPublicValues(p.siteId);
-      }
-      if (p.backendId) await openBackend(p.backendId, sandbox.sandboxId);
-      setConversationContext((prev) => ({
-        ...prev,
-        appliedCode: p.files.length ? [{ files: p.files, timestamp: new Date() }] : prev.appliedCode,
-        currentProject: p.name,
-      }));
-      setProjectSave({ state: 'saved' });
-      addChatMessage(`Opened "${p.name}". Tell me what you want to change next.`, 'system');
-      updateStatus('Sandbox active', true);
-      setTimeout(fetchSandboxFiles, 500);
+  /** Puts a saved project into this preview. Throws when that fails. */
+  const loadSavedProject = async (id: string, sandbox: { sandboxId: string; url: string; reused?: boolean }) => {
+    const st = savedProjectRef.current;
+    const p = await restoreProject(id, { sandboxId: sandbox.sandboxId, replace: !!sandbox.reused });
+    if (savedProjectRef.current !== st) return;
+    st.prompt = p.prompt;
+    st.linkedSite = p.siteId;
+    setProjectName(p.name);
+    if (p.siteId) {
+      rememberSiteForSandbox(sandbox.sandboxId, p.siteId);
+      void bringPublicValues(p.siteId);
+    }
+    if (p.backendId) await openBackend(p.backendId, sandbox.sandboxId);
+    if (savedProjectRef.current !== st) return;
+    st.openIn = sandbox.sandboxId;
+    setConversationContext((prev) => ({
+      ...prev,
+      appliedCode: p.files.length ? [{ files: p.files, timestamp: new Date() }] : prev.appliedCode,
+      currentProject: p.name,
+    }));
+    setProjectSave({ state: 'saved' });
+  };
+
+  /** Shows the app in the preview and waits for it, for a few seconds at most */
+  const showInPreview = (url: string) =>
+    new Promise<void>((resolve) => {
+      // The frame is there one render after the preview's address is known
       setTimeout(() => {
-        if (iframeRef.current) iframeRef.current.src = `${sandbox.url}?t=${Date.now()}`;
-      }, p.packages.length ? 4000 : 1500);
-    } catch (e) {
-      savedProjectRef.current.id = null;
-      setProjectId(null);
-      setAddress({ project: null });
-      addChatMessage(`Could not open the project: ${(e as Error).message}`, 'error');
-      updateStatus('Sandbox active', true);
-    } finally {
-      setOpening(false);
+        const frame = iframeRef.current;
+        if (!frame) return resolve();
+        const done = () => {
+          clearTimeout(timer);
+          frame.removeEventListener('load', done);
+          resolve();
+        };
+        const timer = setTimeout(done, 8000);
+        frame.addEventListener('load', done);
+        frame.src = `${url}?t=${Date.now()}`;
+      }, 150);
+    });
+
+  /**
+   * Opens a saved project: a preview server, the project in it, and the app on the screen. Asked again
+   * while that runs, it answers with the same one. Null when it didn't work; the screen then says why, and
+   * the project stays chosen, so "Try again" can be all it takes.
+   */
+  const openProject = (id: string): Promise<SandboxData | null> => {
+    if (openRunRef.current) return openRunRef.current;
+    const st = savedProjectRef.current;
+    const left = () => savedProjectRef.current !== st;
+    setOpening(true);
+    setOpenStep('preparing');
+    setOpenError(null);
+    setPreviewEnded(false);
+    updateStatus('Opening your project…', false);
+    // Its name, code and picture don't have to wait for the preview
+    void peekProject(id).then(
+      (p) => {
+        if (!p || left()) return;
+        setProjectName((name) => name || p.name);
+        setProjectPicture(p.picture);
+        setSandboxFiles((now) => (Object.keys(now).length ? now : p.files));
+      },
+      () => {}
+    );
+    const run = (async () => {
+      try {
+        const made: SandboxData | null = await createSandbox(true, id);
+        if (left()) return null;
+        if (!made) throw new Error('Another preview is still starting.');
+        setOpenStep('loading');
+        await loadSavedProject(id, made);
+        if (left()) return null;
+        setOpenStep('showing');
+        void fetchSandboxFiles();
+        setPreviewPath('/');
+        setPreviewPathDraft('/');
+        await showInPreview(made.url);
+        if (left()) return null;
+        updateStatus('Sandbox active', true);
+        addChatMessage(`Opened "${projectInfoRef.current.projectName || 'your project'}". Tell me what you want to change next.`, 'system');
+        return made;
+      } catch (e) {
+        if (left()) return null;
+        console.warn('[project] open failed:', e);
+        setOpenError({ text: (e as Error).message, gone: (e as { status?: number }).status === 404 });
+        setSendWhenOpen(false);
+        updateStatus('Project not open', false);
+        return null;
+      } finally {
+        if (!left()) {
+          openRunRef.current = null;
+          setOpenStep(null);
+          setOpening(false);
+        }
+      }
+    })();
+    openRunRef.current = run;
+    return run;
+  };
+
+  /** Whether this page's preview still runs. Previews end after a while, or when another project is opened. */
+  const previewRuns = async () => {
+    const id = sandboxIdRef.current;
+    if (!id) return false;
+    try {
+      const res = await fetch('/api/sandbox-status', { cache: 'no-store' });
+      const data = await res.json();
+      // Only a clear answer counts; a hiccup of the connection doesn't
+      return !res.ok || !data.success || (data.active && data.sandboxData?.sandboxId === id);
+    } catch {
+      return true;
     }
   };
 
@@ -357,7 +451,7 @@ function AISandboxPage() {
     if (!id || !sandboxIdRef.current) return;
     setOpening(true);
     try {
-      await restoreProject(id, true);
+      await restoreProject(id, { replace: true, sandboxId: sandboxIdRef.current });
       if (backendRef.current) {
         backendRef.current.sdkFor = null;
         await ensureLumenBackend(false);
@@ -371,8 +465,8 @@ function AISandboxPage() {
   /** A new preview server, with the saved project in it again */
   const newPreview = async () => {
     const id = savedProjectRef.current.id;
-    const made = await createSandbox(true).catch(() => null);
-    if (made && id) await openSavedProject(id, made);
+    if (id) await openProject(id);
+    else await createSandbox(true).catch(() => null);
   };
 
   // Spoken progress for screen reader users: building started / finished, and the save state
@@ -509,15 +603,35 @@ function AISandboxPage() {
   }, [projectId, backendId]);
 
   const startNewProject = () => {
-    savedProjectRef.current = { id: null, prompt: null, saving: null, next: null, linkedSite: null };
+    savedProjectRef.current = { id: null, prompt: null, saving: null, next: null, linkedSite: null, openIn: null };
     setWorkspaceView('app');
     setProjectId(null);
     setProjectSite(null);
     setProjectName('');
     setProjectSave({ state: 'idle' });
+    openRunRef.current = null;
+    setOpening(false);
+    setOpenStep(null);
+    setOpenError(null);
+    setPreviewEnded(false);
+    setSendWhenOpen(false);
+    setProjectPicture(null);
+    setSandboxFiles({});
+    setConversationContext((prev) => ({ ...prev, appliedCode: [], currentProject: '', lastGeneratedCode: undefined }));
     backendRef.current = null;
     setBackendId(null);
-    createSandbox();
+    // Nothing of the old project may stay: not its preview (it leads to its website), chat or address
+    setSandboxData(null);
+    sandboxIdRef.current = null;
+    setChatMessages([welcomeMessage()]);
+    setHomeUrlInput('');
+    setGenerationProgress((prev) => ({ ...prev, status: '', components: [], currentComponent: 0, streamedCode: '', currentFile: undefined, files: [], lastProcessedPosition: 0, isEdit: false }));
+    fetch('/api/conversation-state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'reset' }),
+    }).catch(() => {});
+    createSandbox(true).catch(() => null);
   };
 
   // Clear old conversation data on component mount and create/restore sandbox
@@ -530,16 +644,18 @@ function AISandboxPage() {
       if (sandboxCreated) return;
       
       // First check URL parameters (from home page navigation)
-      const urlParam = searchParams.get('url');
+      // A link to a saved project opens that project, whatever an earlier visit left behind
+      const reopenId = savedProjectRef.current.id;
+      const urlParam = reopenId ? null : searchParams.get('url');
       const templateParam = searchParams.get('template');
       const detailsParam = searchParams.get('details');
       
       // Then check session storage as fallback
-      const storedUrl = urlParam || sessionStorage.getItem('targetUrl');
+      const storedUrl = reopenId ? null : urlParam || sessionStorage.getItem('targetUrl');
       const storedStyle = templateParam || sessionStorage.getItem('selectedStyle');
       const storedModel = sessionStorage.getItem('selectedModel');
       const storedInstructions = sessionStorage.getItem('additionalInstructions');
-      const initialPrompt = sessionStorage.getItem('initialPrompt');
+      const initialPrompt = reopenId ? null : sessionStorage.getItem('initialPrompt');
 
       // Prompt-first start (home page "Build from a prompt"): queue it for the chat
       if (initialPrompt && !storedUrl) {
@@ -640,27 +756,27 @@ function AISandboxPage() {
       const sandboxIdParam = searchParams.get('sandbox');
       
       // Lumen: a saved project to reopen (from the home page, or after a refresh)
-      const reopenId = savedProjectRef.current.id;
-      if (reopenId && !storedUrl && !initialPrompt) {
+      if (reopenId) {
         setHasInitialSubmission(true);
         setShowHomeScreen(false);
+        await openProject(reopenId);
+        if (isMounted) setInitDone(true);
+        return;
       }
 
       setLoading(true);
       try {
-        let created: SandboxData | null = null;
         if (sandboxIdParam) {
           console.log('[home] Attempting to restore sandbox:', sandboxIdParam);
           // For now, just create a new sandbox - you could enhance this to actually restore
           // the specific sandbox if your backend supports it
           sandboxCreated = true;
-          created = await createSandbox(true);
+          await createSandbox(true);
         } else {
           console.log('[home] No sandbox in URL, creating new sandbox automatically...');
           sandboxCreated = true;
-          created = await createSandbox(true);
+          await createSandbox(true);
         }
-        if (reopenId && created && isMounted) await openSavedProject(reopenId, created);
 
         // If we have a URL from the home page, mark for automatic start
         if (storedUrl && isMounted) {
@@ -814,6 +930,33 @@ function AISandboxPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingInitialPrompt, sandboxData, initDone, aiChatInput]);
+
+  // Send the message that waited for the project to open
+  useEffect(() => {
+    if (!sendWhenOpen || opening) return;
+    setSendWhenOpen(false);
+    if (aiChatInput.trim()) sendChatMessage();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendWhenOpen, opening]);
+
+  // Back on this page after a while: say so when the project's preview has ended, instead of showing a dead page
+  useEffect(() => {
+    if (!projectId || !sandboxData?.sandboxId || opening || generationProgress.isGenerating) return;
+    const check = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const at = sandboxIdRef.current;
+      const runs = await previewRuns();
+      if (!runs && !openRunRef.current && sandboxIdRef.current === at) setPreviewEnded(true);
+    };
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    const timer = setInterval(check, 5 * 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+      clearInterval(timer);
+    };
+  }, [projectId, sandboxData?.sandboxId, opening, generationProgress.isGenerating]);
 
   const updateStatus = (text: string, active: boolean) => {
     setStatus({ text, active });
@@ -969,7 +1112,8 @@ function AISandboxPage() {
 
   const sandboxCreationRef = useRef<boolean>(false);
   
-  const createSandbox = async (fromHomeScreen = false) => {
+  /** A new preview server; with `forProject`, the one still running when it has that project in it */
+  const createSandbox = async (fromHomeScreen = false, forProject: string | null = null) => {
     // Prevent duplicate sandbox creation
     if (sandboxCreationRef.current) {
       console.log('[createSandbox] Sandbox creation already in progress, skipping...');
@@ -988,7 +1132,7 @@ function AISandboxPage() {
       const response = await fetch('/api/create-ai-sandbox-v2', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
+        body: JSON.stringify({ projectId: forProject })
       });
       
       const data = await response.json();
@@ -1022,7 +1166,7 @@ function AISandboxPage() {
         }
         
         // Fetch sandbox files after creation
-        setTimeout(fetchSandboxFiles, 1000);
+        if (!forProject) setTimeout(fetchSandboxFiles, 1000);
         
         // For Vercel sandboxes, Vite is already started during setupViteApp
         // No need to restart it immediately after creation
@@ -1036,7 +1180,7 @@ function AISandboxPage() {
 Tip: I automatically detect and install npm packages from your code imports (like react-router-dom, axios, etc.)`, 'system');
         }
         
-        setTimeout(() => {
+        if (!forProject) setTimeout(() => {
           if (iframeRef.current) {
             iframeRef.current.src = data.url;
           }
@@ -1051,7 +1195,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       console.error('[createSandbox] Error:', error);
       updateStatus('Error', false);
       log(`Failed to create sandbox: ${error.message}`, 'error');
-      addChatMessage(`Failed to create sandbox: ${error.message}`, 'system');
+      // Opening a project says it on the screen, with a way to try again
+      if (!forProject) addChatMessage(`Failed to create sandbox: ${error.message}`, 'system');
       throw error;
     } finally {
       setLoading(false);
@@ -1133,8 +1278,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sandboxData?.sandboxId, supabaseConn?.url, supabaseConn?.anonKey]);
 
-  const applyGeneratedCode = async (code: string, isEdit: boolean = false, overrideSandboxData?: SandboxData) => {
-    await runMigrations(code);
+  const applyGeneratedCode = async (code: string, isEdit: boolean = false, overrideSandboxData?: SandboxData, again = false) => {
+    if (!again) await runMigrations(code);
     setLoading(true);
     log('Applying AI-generated code...');
     
@@ -1164,7 +1309,17 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       });
       
       if (!response.ok) {
-        throw new Error(`Failed to apply code: ${response.statusText}`);
+        const problem = await response.json().catch(() => null);
+        // The preview ended while the AI was writing: bring it back, then put the change in
+        if (problem?.reason === 'preview_ended' && !again) {
+          const id = savedProjectRef.current.id;
+          addChatMessage('The preview had stopped. I am starting it again and then adding this.', 'system');
+          (window as any).pendingPackages = pendingPackages;
+          const made: SandboxData | null = id ? await openProject(id) : await createSandbox(true);
+          if (!made) throw new Error('The preview could not be started again, so this change was not added. Send it once more.');
+          return await applyGeneratedCode(code, isEdit, made, true);
+        }
+        throw new Error(problem?.error || `Failed to apply code: ${response.statusText}`);
       }
       
       // Handle streaming response
@@ -1585,6 +1740,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       }
     } catch (error: any) {
       log(`Failed to apply code: ${error.message}`, 'error');
+      setCodeApplicationState({ stage: null });
+      addChatMessage(error.message, 'error');
     } finally {
       setLoading(false);
       // Clear isEdit flag after applying code
@@ -1596,7 +1753,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
   };
 
   const fetchSandboxFiles = async () => {
-    if (!sandboxData) return;
+    // The latest id: this also runs from callbacks older than the preview
+    if (!sandboxIdRef.current) return;
     
     try {
       const response = await fetch('/api/get-sandbox-files', {
@@ -2193,6 +2351,18 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       return;
     }
     
+    // A change needs the project in the preview: wait until it is open, or open it again when its preview
+    // has ended. The message stays in the box and goes out then (see sendWhenOpen).
+    const openId = savedProjectRef.current.id;
+    if (openRunRef.current || (openId && (openError || !(await previewRuns())))) {
+      if (!openRunRef.current) {
+        addChatMessage(`${openError ? '' : 'The preview had gone to sleep. '}I am opening your project again and start on this right after.`, 'system');
+        void openProject(openId!);
+      }
+      setSendWhenOpen(true);
+      return;
+    }
+
     addChatMessage(message, 'user');
     setAiChatInput('');
     
@@ -3773,7 +3943,7 @@ Focus on the key sections and content, making it clean and modern.`;
     }
     const firstUser = chatMessages.find((m) => m.type === 'user');
     if (firstUser) return firstUser.content.length > 36 ? `${firstUser.content.slice(0, 36)}…` : firstUser.content;
-    return 'Untitled project';
+    return projectId ? 'Your project' : 'Untitled project';
   })();
 
   const isBusy = loading || generationProgress.isGenerating || isPreparingDesign || !!loadingStage;
@@ -3802,7 +3972,8 @@ Focus on the key sections and content, making it clean and modern.`;
     projectName: projectTitle,
     save: async () => {
       // Without a preview there is nothing newer than the saved project
-      if (!sandboxIdRef.current) return savedProjectRef.current.id;
+      const st = savedProjectRef.current;
+      if (!sandboxIdRef.current || (st.id && st.openIn !== sandboxIdRef.current)) return st.id;
       return (await saveProjectNow()) ? savedProjectRef.current.id : null;
     },
     reopen: reloadSavedProject,
@@ -3829,6 +4000,9 @@ Focus on the key sections and content, making it clean and modern.`;
       refresh: fetchSandboxFiles,
     },
   };
+
+  // The preview, once the app is really in it: before that, publishing or downloading would take the empty starter
+  const openPreviewId = opening || openError || previewEnded ? undefined : sandboxData?.sandboxId;
 
   const refreshPreview = () => {
     if (iframeRef.current && sandboxData?.url) {
@@ -3860,7 +4034,7 @@ Focus on the key sections and content, making it clean and modern.`;
               title={projectTitle}
               saveState={projectSave.state}
               saveError={projectSave.state === 'error' ? projectSave.error : undefined}
-              starting={loading && !sandboxData}
+              starting={opening || (loading && !sandboxData)}
               canRename={!!projectId}
               onRename={async (name) => {
                 if (!projectId) return;
@@ -3876,8 +4050,8 @@ Focus on the key sections and content, making it clean and modern.`;
               }}
               onNewProject={startNewProject}
               onDownload={downloadZip}
-              canDownload={!!sandboxData}
-              previewUrl={sandboxData?.url}
+              canDownload={!!openPreviewId}
+              previewUrl={openPreviewId ? sandboxData?.url : undefined}
               onReapply={reapplyLastGeneration}
               canReapply={!!conversationContext.lastGeneratedCode && !!sandboxData}
             />
@@ -3960,8 +4134,8 @@ Focus on the key sections and content, making it clean and modern.`;
           ) : null}
           <SharePopover sandboxId={sandboxData?.sandboxId} previewUrl={sandboxData?.url ?? null} />
           <PublishPopover
-            sandboxId={sandboxData?.sandboxId}
-            disabled={!sandboxData && !cloudSite}
+            sandboxId={openPreviewId}
+            disabled={opening || (!sandboxData && !cloudSite)}
             backendId={backendId}
             onOpenFull={(tab) => {
               setPublishTab(tab);
@@ -4188,12 +4362,30 @@ Focus on the key sections and content, making it clean and modern.`;
 
           {/* Composer */}
           <div className="px-14 pb-14 pt-4">
+            {(opening || openError || previewEnded) && (
+              <div className="mb-8 flex items-center justify-between gap-8 text-[13px] text-[var(--lm-ink-2)]" role="status">
+                <span>
+                  {opening
+                    ? sendWhenOpen
+                      ? 'Opening your project. Your message goes out right after.'
+                      : 'Opening your project. You can already write your change.'
+                    : openError
+                      ? 'Your project is not open.'
+                      : 'The preview has gone to sleep.'}
+                </span>
+                {!opening && !openError?.gone && projectId && (
+                  <button className="lm-btn lm-btn-outline shrink-0" onClick={() => void openProject(projectId)}>
+                    {openError ? 'Try again' : 'Open again'}
+                  </button>
+                )}
+              </div>
+            )}
             <PromptComposer
               value={aiChatInput}
               onChange={setAiChatInput}
               onSubmit={sendChatMessage}
-              busy={generationProgress.isGenerating}
-              placeholder={conversationContext.appliedCode.length > 0 ? 'Ask AI Studio to change something…' : 'Describe the app you want…'}
+              busy={generationProgress.isGenerating || sendWhenOpen}
+              placeholder={conversationContext.appliedCode.length > 0 || projectId ? 'Ask AI Studio to change something…' : 'Describe the app you want…'}
               model={aiModel}
               onModelChange={changeModel}
             />
@@ -4231,8 +4423,8 @@ Focus on the key sections and content, making it clean and modern.`;
                       }}
                     >
                       <label className="flex items-center h-30 rounded-8 bg-[var(--lm-surface)] border border-[var(--lm-line)] px-10 text-[12px] focus-within:border-[var(--lm-ink)]">
-                        <span className="text-[var(--lm-ink-3)] shrink-0">{sandboxData?.url ? 'Page' : loading ? 'Starting…' : 'No preview yet'}</span>
-                        {sandboxData?.url && (
+                        <span className="text-[var(--lm-ink-3)] shrink-0">{opening ? 'Opening your project…' : sandboxData?.url ? 'Page' : loading ? 'Starting…' : 'No preview yet'}</span>
+                        {sandboxData?.url && !opening && (
                           <input
                             className="flex-1 min-w-0 ml-8 bg-transparent outline-none font-mono text-[var(--lm-ink)]"
                             value={previewPathDraft}
@@ -4277,6 +4469,16 @@ Focus on the key sections and content, making it clean and modern.`;
             )}
 
             <div className="flex-1 relative overflow-hidden">
+              {workspaceView === 'app' && activeTab === 'preview' && (opening || openError || previewEnded) && (
+                <OpeningProject
+                  name={projectName}
+                  picture={projectPicture}
+                  step={opening ? openStep ?? 'loading' : null}
+                  error={openError?.text}
+                  gone={openError?.gone}
+                  onOpen={() => projectId && void openProject(projectId)}
+                />
+              )}
               {workspaceView === 'more' ? (
                 <MorePanel page={more.page} api={moreApi} unread={unreadChats} />
               ) : (
@@ -4295,7 +4497,7 @@ Focus on the key sections and content, making it clean and modern.`;
       <PublishDialog
         open={publishOpen}
         onClose={() => setPublishOpen(false)}
-        sandboxId={sandboxData?.sandboxId}
+        sandboxId={openPreviewId}
         defaultName={projectTitle}
         backendId={backendId}
         initialTab={publishTab}

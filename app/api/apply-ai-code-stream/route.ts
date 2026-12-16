@@ -297,16 +297,18 @@ export async function POST(request: NextRequest) {
     }
     console.log('[apply-ai-code-stream] Packages found:', parsed.packages);
 
-    // The caller's own sandbox (or the one being prepared for them). The sandboxId the browser sends only
-    // shows up in the logs: it can never select someone else's sandbox.
+    // The caller's own sandbox (or the one being prepared for them). The sandboxId the browser sends is
+    // only compared with it: it can never select someone else's sandbox.
     let provider: SandboxProvider | null = await sandboxManager.getReadyProvider(who.owner);
-    if (provider && sandboxId && me.sandboxId && sandboxId !== me.sandboxId) {
-      console.log(`[apply-ai-code-stream] Request named sandbox ${sandboxId}; using the caller's current sandbox ${me.sandboxId}`);
+    // Code fits only the sandbox it was written for. In an empty one, or one with another project (opened
+    // in another tab), it would leave a broken mix. The builder opens its project again and then repeats this.
+    if (sandboxId && me.sandboxId !== sandboxId) {
+      return NextResponse.json({ success: false, error: 'The preview of this project has ended.', reason: 'preview_ended' }, { status: 409 });
     }
 
     // They have none (it ended, or the server restarted): start a new one for them
     if (!provider) {
-      console.log(`[apply-ai-code-stream] No sandbox for this person${sandboxId ? ` (${sandboxId} has ended)` : ''}, creating a new one...`);
+      console.log(`[apply-ai-code-stream] No sandbox for this person, creating a new one...`);
       try {
         provider = await sandboxManager.createSandbox(who.owner);
         console.log(`[apply-ai-code-stream] Created new sandbox successfully`);
@@ -336,6 +338,8 @@ export async function POST(request: NextRequest) {
 
     // State of this sandbox only (written-files list and the file cache the AI reads for edits)
     const trackedFiles = me.existingFiles;
+    // From here on the sandbox differs from the saved project, until the next save
+    me.projectId = null;
     const fileCache = me.sandboxState?.fileCache ?? null;
 
     // Create a response stream for real-time updates

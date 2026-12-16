@@ -441,8 +441,8 @@ env['FORCE_COLOR'] = '0'
 
 process = subprocess.Popen(
     ['npm', 'run', 'dev'],
-    stdout=subprocess.PIPE,
-    stderr=subprocess.PIPE,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
     env=env
 )
 
@@ -450,8 +450,8 @@ print(f'✓ Vite dev server started with PID: {process.pid}')
 print('Waiting for server to be ready...')
     `);
     
-    // Wait for Vite to be ready
-    await new Promise(resolve => setTimeout(resolve, appConfig.e2b.viteStartupDelay));
+    // Wait until Vite answers (usually within a few seconds), for at most twice the usual time
+    await this.waitForVite();
     
     // Track initial files
     this.existingFiles.add('src/App.jsx');
@@ -462,6 +462,30 @@ print('Waiting for server to be ready...')
     this.existingFiles.add('vite.config.js');
     this.existingFiles.add('tailwind.config.js');
     this.existingFiles.add('postcss.config.js');
+  }
+
+  private async waitForVite(): Promise<void> {
+    const seconds = Math.ceil((appConfig.e2b.viteStartupDelay * 2) / 1000);
+    try {
+      await this.sandbox.runCode(`
+import time
+import urllib.request
+import urllib.error
+
+end = time.time() + ${seconds}
+while time.time() < end:
+    try:
+        urllib.request.urlopen('http://127.0.0.1:${appConfig.e2b.vitePort}/', timeout=2)
+        break
+    except urllib.error.HTTPError:
+        break
+    except Exception:
+        time.sleep(0.3)
+`);
+    } catch (error) {
+      console.warn('[E2BProvider] Could not ask whether Vite is ready:', error);
+      await new Promise(resolve => setTimeout(resolve, appConfig.e2b.viteStartupDelay));
+    }
   }
 
   async restartViteServer(): Promise<void> {
@@ -487,16 +511,15 @@ env['FORCE_COLOR'] = '0'
 
 process = subprocess.Popen(
     ['npm', 'run', 'dev'],
-    stdout=subprocess.PIPE,
-    stderr=subprocess.PIPE,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
     env=env
 )
 
 print(f'✓ Vite restarted with PID: {process.pid}')
     `);
     
-    // Wait for Vite to be ready
-    await new Promise(resolve => setTimeout(resolve, appConfig.e2b.viteStartupDelay));
+    await this.waitForVite();
   }
 
   /** E2B ends the sandbox when the timeout set at creation runs out. */

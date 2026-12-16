@@ -57,6 +57,10 @@ export async function POST(request: NextRequest) {
   if (!provider) return NextResponse.json({ error: 'There is no app to publish yet. Build something first.' }, { status: 400 });
 
   const body = await request.json().catch(() => ({}));
+  // The preview was replaced meanwhile (another project in another tab): that app must not go onto this site
+  if (typeof body.sandboxId === 'string' && body.sandboxId !== sandboxManager.person(who.owner).sandboxId) {
+    return NextResponse.json({ error: 'The preview of this project has stopped. Open the project again, then publish.' }, { status: 409 });
+  }
   const seo: SiteSeo = body.seo && typeof body.seo === 'object' ? body.seo : {};
   const siteUrl = typeof body.siteUrl === 'string' && /^https:\/\/[^\s"'<>]+$/.test(body.siteUrl) ? body.siteUrl.replace(/\/$/, '') : '';
   const gaId = typeof body.gaId === 'string' ? body.gaId : undefined;

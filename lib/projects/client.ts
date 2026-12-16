@@ -1,6 +1,7 @@
 'use client';
 
 import { authClient } from '@/lib/auth/browser';
+import { isStudioFile } from '@/lib/ai/app-files';
 import { primaryUrl, type SiteDomain } from '@/lib/cloud/sites-client';
 
 export interface ProjectSummary {
@@ -80,6 +81,23 @@ export async function deleteProject(p: Pick<ProjectSummary, 'id' | 'thumbnail_pa
   notifyProjectsChanged();
 }
 
+/** A saved project's code and picture, to show while its preview is still starting. Null when there is none. */
+export async function peekProject(id: string) {
+  const sb = authClient();
+  if (!sb) return null;
+  const { data } = await sb.from('projects').select('name, files, thumbnail_path').eq('id', id).maybeSingle();
+  if (!data) return null;
+  const files = Object.fromEntries(
+    Object.entries((data.files ?? {}) as Record<string, string>).filter(
+      ([p, text]) => typeof text === 'string' && text.length < 100_000 && /\.(jsx?|tsx?|css|json)$/.test(p) && !isStudioFile(p)
+    )
+  );
+  const picture = data.thumbnail_path
+    ? (await sb.storage.from('project-thumbs').createSignedUrl(data.thumbnail_path as string, 3600)).data?.signedUrl ?? null
+    : null;
+  return { name: data.name as string, files, picture };
+}
+
 /** A short project name from the first request ("A landing page for my coffee shop with…"). */
 export function nameFromPrompt(prompt: string) {
   const clean = prompt.replace(/\s+/g, ' ').trim();
@@ -89,7 +107,7 @@ export function nameFromPrompt(prompt: string) {
 }
 
 /** Saves the app in the builder's sandbox. Returns the project id (new on the first save). */
-export async function saveProject(opts: { projectId: string | null; name: string; prompt?: string | null }) {
+export async function saveProject(opts: { projectId: string | null; name: string; prompt?: string | null; /** The preview the app is in */ sandboxId?: string | null }) {
   const res = await fetch('/api/projects/save', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -102,14 +120,14 @@ export async function saveProject(opts: { projectId: string | null; name: string
 }
 
 /** Writes a saved project into the builder's sandbox. `replace` also removes files the project no longer has. */
-export async function restoreProject(projectId: string, replace = false) {
+export async function restoreProject(projectId: string, opts: { replace?: boolean; /** The preview it goes into */ sandboxId?: string | null } = {}) {
   const res = await fetch('/api/projects/restore', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ projectId, replace }),
+    body: JSON.stringify({ projectId, ...opts }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Opening the project failed (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data?.error || `Opening the project failed (${res.status})`), { status: res.status });
   return data as {
     id: string;
     name: string;

@@ -80,7 +80,7 @@ export default function ProjectMenu({
   }, [renaming]);
 
   const status =
-    saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saved' : starting ? 'Starting…' : 'Draft';
+    saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saved' : starting ? 'Opening…' : 'Draft';
 
   const run = (fn: () => void) => () => {
     setOpen(false);

@@ -66,7 +66,7 @@ export default function PublishPopover({
     setBusy(true);
     try {
       const ga = site.site_connectors?.find((c) => c.connector === 'google_analytics')?.public_values?.VITE_GA_MEASUREMENT_ID;
-      await publishSandbox({ siteId: site.id, name: site.name, seo: site.seo || {}, siteUrl: primaryUrl(site) || `https://${site.slug}.vercel.app`, gaId: ga, backendId });
+      await publishSandbox({ sandboxId, siteId: site.id, name: site.name, seo: site.seo || {}, siteUrl: primaryUrl(site) || `https://${site.slug}.vercel.app`, gaId: ga, backendId });
       const deadline = Date.now() + 8 * 60_000;
       while (!stopped.current && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 3000));

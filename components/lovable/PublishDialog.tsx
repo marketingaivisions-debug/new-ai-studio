@@ -202,7 +202,7 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
       setSite(current);
       const ga = current.site_connectors?.find((c) => c.connector === 'google_analytics')?.public_values?.VITE_GA_MEASUREMENT_ID;
       const siteUrl = primaryUrl(current) || `https://${current.slug}.vercel.app`;
-      await publishSandbox({ siteId: current.id, name: name.trim() || current.name, seo: current.seo || {}, siteUrl, gaId: ga, backendId });
+      await publishSandbox({ sandboxId, siteId: current.id, name: name.trim() || current.name, seo: current.seo || {}, siteUrl, gaId: ga, backendId });
       setPhase('building');
       await poll(current.id);
     } catch (e) {
