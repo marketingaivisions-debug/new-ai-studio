@@ -11,8 +11,10 @@ import AccountMenu from '@/components/lovable/AccountMenu';
 import { buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
-import { Box, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plus, RefreshCw, Rocket, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
+import { Box, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plus, RefreshCw, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
 import PublishDialog from '@/components/lovable/PublishDialog';
+import PublishPopover from '@/components/lovable/PublishPopover';
+import SharePopover from '@/components/lovable/SharePopover';
 import MorePanel from '@/components/lovable/more/MorePanel';
 import type { MoreApi } from '@/components/lovable/more/context';
 import { setAddress, useWorkspaceView } from '@/components/lovable/more/useWorkspaceView';
@@ -230,6 +232,8 @@ function AISandboxPage() {
   const [previewPathDraft, setPreviewPathDraft] = useState('/');
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [publishOpen, setPublishOpen] = useState(false);
+  // Which tab the full Publish window opens on (the Publish panel's "Add domain" opens Domains)
+  const [publishTab, setPublishTab] = useState<'publish' | 'domains'>('publish');
   const [pendingInitialPrompt, setPendingInitialPrompt] = useState(false);
   const [initDone, setInitDone] = useState(false);
   const [showStream, setShowStream] = useState(false);
@@ -3954,9 +3958,17 @@ Focus on the key sections and content, making it clean and modern.`;
               <Globe className="w-14 h-14 shrink-0" /> <span className="hidden xl:inline truncate">{hostOf(liveSiteUrl)}</span>
             </a>
           ) : null}
-          <button className="lm-btn lm-btn-accent" onClick={() => setPublishOpen(true)} disabled={!sandboxData && !cloudSite} title="Put your app online" aria-label="Publish: put your app online">
-            <Rocket className="w-14 h-14" /> <span className="hidden lg:inline">Publish</span>
-          </button>
+          <SharePopover sandboxId={sandboxData?.sandboxId} previewUrl={sandboxData?.url ?? null} />
+          <PublishPopover
+            sandboxId={sandboxData?.sandboxId}
+            disabled={!sandboxData && !cloudSite}
+            backendId={backendId}
+            onOpenFull={(tab) => {
+              setPublishTab(tab);
+              setPublishOpen(true);
+            }}
+            onOpenSeo={() => openMore('seo')}
+          />
           <AccountMenu />
         </div>
       </header>
@@ -4286,6 +4298,7 @@ Focus on the key sections and content, making it clean and modern.`;
         sandboxId={sandboxData?.sandboxId}
         defaultName={projectTitle}
         backendId={backendId}
+        initialTab={publishTab}
         onOpenSeo={() => {
           setPublishOpen(false);
           openMore('seo');
