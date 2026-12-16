@@ -370,7 +370,7 @@ const NOT_INSTALLED: Record<SubscriptionEngine, string> = {
 export const NOT_INSTALLED_ON_SERVER =
   'The program for AI plans is not installed on the AI Studio server yet, so AI plans can’t connect. Ask your admin.';
 
-const CONNECT_AGAIN = 'Open the AI tab and connect your AI plan again';
+const CONNECT_AGAIN = 'Open More, then AI, and connect your AI plan again';
 
 function authHint(engine: SubscriptionEngine, message: string, onServer = false) {
   const signInTrouble = /auth|login|log in|sign in|credential|unauthori[sz]ed|401|403|subscription/i.test(message);

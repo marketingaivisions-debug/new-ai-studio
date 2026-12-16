@@ -1,29 +1,29 @@
 'use client';
 
 import { useState, useEffect, useRef, Suspense } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { appConfig, modelAccessKey, modelAccessName, normalizeModel } from '@/config/app.config';
 import SidebarInput from '@/components/app/generation/SidebarInput';
 import Logo, { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
-import CloudPanel from '@/components/lovable/CloudPanel';
-import AiPanel from '@/components/lovable/AiPanel';
 import AccountMenu from '@/components/lovable/AccountMenu';
-import { assignedAccountMessage, buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, needsAssignedAccount, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
+import { buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
-import { Cloud, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plug, Plus, RefreshCw, Rocket, Smartphone, Sparkles, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
+import { Box, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plus, RefreshCw, Rocket, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
 import PublishDialog from '@/components/lovable/PublishDialog';
-import ConnectorsPanel from '@/components/lovable/ConnectorsPanel';
+import MorePanel from '@/components/lovable/more/MorePanel';
+import type { MoreApi } from '@/components/lovable/more/context';
+import { setAddress, useWorkspaceView } from '@/components/lovable/more/useWorkspaceView';
 import CodeExplorer from '@/components/lovable/CodeExplorer';
-import MoreMenu from '@/components/lovable/MoreMenu';
 import { BuildSummary, LiveBuildSteps, partName, PreviewBuildStage } from '@/components/lovable/BuildSteps';
-import { hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
-import { linkProjectSite, nameFromPrompt, notifyProjectsChanged, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
+import { bringPublicValues, hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
+import { linkProjectSite, lookUpProject, nameFromPrompt, notifyProjectsChanged, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
 import ProjectMenu from '@/components/lovable/ProjectMenu';
 import { toast } from 'sonner';
 import { createBackend, linkProjectBackend, ownerCall, writeSdkToSandbox, type BackendInfo } from '@/lib/cloud/backend-client';
+import { notifyGitChanged, useUnreadChats, type GitLink, type GitSync } from '@/lib/cloud/more-client';
 import { authClient } from '@/lib/auth/browser';
 import { announce } from '@/lib/a11y/announce';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -109,7 +109,6 @@ function AISandboxPage() {
   const [aiChatInput, setAiChatInput] = useState('');
   const [aiEnabled] = useState(true);
   const searchParams = useSearchParams();
-  const router = useRouter();
   // Lumen: every build is saved to the person's projects (listed on the home page) and can be reopened
   const [projectId, setProjectId] = useState<string | null>(() => {
     const p = searchParams.get('project');
@@ -117,13 +116,18 @@ function AISandboxPage() {
   });
   const [projectName, setProjectName] = useState('');
   const [projectSave, setProjectSave] = useState<{ state: 'idle' | 'saving' | 'saved' | 'error'; error?: string }>({ state: 'idle' });
-  const savedProjectRef = useRef<{ id: string | null; prompt: string | null; saving: boolean; again: boolean; linkedSite: string | null }>({
+  const savedProjectRef = useRef<{ id: string | null; prompt: string | null; /** The save that is running, and the one that waits for it */ saving: Promise<boolean> | null; next: Promise<boolean> | null; linkedSite: string | null }>({
     id: projectId,
     prompt: null,
-    saving: false,
-    again: false,
+    saving: null,
+    next: null,
     linkedSite: null,
   });
+  // Until a saved project is completely in the preview, saving would replace it with half of itself
+  const [opening, setOpening] = useState(false);
+  // What a saved project belongs to is looked up first, so More has its data before the preview runs
+  const [lookedUp, setLookedUp] = useState(false);
+  const [projectSite, setProjectSite] = useState<string | null>(null);
   const [aiModel, setAiModel] = useState(() => {
     // Older links name a model the old way (e.g. claude-code/opus); normalizeModel upgrades them
     return normalizeModel(searchParams.get('model')) || appConfig.ai.defaultModel;
@@ -207,7 +211,7 @@ function AISandboxPage() {
   const [shouldAutoGenerate, setShouldAutoGenerate] = useState(false);
 
   // Lumen UI: which workspace surface is showing, and prompt-first start from the home page
-  const [workspaceView, setWorkspaceView] = useState<'app' | 'cloud' | 'connectors' | 'ai'>('app');
+  const { view: workspaceView, setView: setWorkspaceView, more, openMore } = useWorkspaceView(searchParams);
   // Phones (under 768px) show the chat or the app full screen, never both squeezed side by side.
   // The layout itself is done in CSS (md-max: classes) so there is no flash; isPhone only drives
   // which tab is marked as current.
@@ -234,13 +238,24 @@ function AISandboxPage() {
   const projectInfoRef = useRef({ chatMessages, homeUrlInput, projectName });
   projectInfoRef.current = { chatMessages, homeUrlInput, projectName };
 
-  const saveProjectNow = async () => {
+  /** Saves the app as it is now. Answers whether that worked, once it is done. */
+  const saveProjectNow = (): Promise<boolean> => {
     const st = savedProjectRef.current;
+    // While a save runs, one more waits for it and takes along what changed meanwhile
     if (st.saving) {
-      st.again = true;
-      return;
+      return (st.next ??= st.saving.then(() => {
+        st.next = null;
+        return saveProjectNow();
+      }));
     }
-    st.saving = true;
+    const run = saveOnce(st).finally(() => {
+      st.saving = null;
+    });
+    st.saving = run;
+    return run;
+  };
+
+  const saveOnce = async (st: typeof savedProjectRef.current) => {
     setProjectSave({ state: 'saving' });
     try {
       const info = projectInfoRef.current;
@@ -253,29 +268,49 @@ function AISandboxPage() {
       }
       if (!name) name = firstAsk ? nameFromPrompt(firstAsk) : 'Untitled project';
       const result = await saveProject({ projectId: st.id, name, prompt: st.prompt ?? (firstAsk || info.homeUrlInput || null) });
+      // Another project was started meanwhile: this save was still the old one's
+      if (savedProjectRef.current !== st) return true;
       if (result.id !== st.id) {
         st.id = result.id;
         setProjectId(result.id);
         setProjectName(name);
-        const params = new URLSearchParams(window.location.search);
-        params.set('project', result.id);
-        router.replace(`/generation?${params.toString()}`, { scroll: false });
+        setAddress({ project: result.id });
       }
       setProjectSave({ state: 'saved' });
+      return true;
     } catch (e) {
       console.warn('[project] save failed:', e);
-      setProjectSave({ state: 'error', error: (e as Error).message });
-    } finally {
-      st.saving = false;
+      if (savedProjectRef.current === st) setProjectSave({ state: 'error', error: (e as Error).message });
+      return false;
     }
-    if (st.again) {
-      st.again = false;
-      saveProjectNow();
+  };
+
+  /** After a change by the AI: the project's repository gets it too, when the person wants that (More, Git) */
+  const sendToGitHub = async (files: string[]) => {
+    const id = savedProjectRef.current.id;
+    if (!id) return;
+    const link = await ownerCall<{ link: GitLink | null }>('git_link', { projectId: id }).then(
+      (r) => r.link,
+      () => null
+    );
+    if (!link?.autoSync) return;
+    const names = files.map((f) => f.split('/').pop());
+    try {
+      const r = await ownerCall<GitSync>('git_sync', {
+        projectId: id,
+        auto: true,
+        message: `AI Studio: update ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`,
+      });
+      if (r.conflicts.length) throw new Error(`${r.conflicts.slice(0, 3).join(', ')}${r.conflicts.length > 3 ? '…' : ''}: changed here and on GitHub. Choose which version stays.`);
+    } catch (e) {
+      toast.error('Not everything was sent to GitHub', { description: (e as Error).message, action: { label: 'Open Git', onClick: () => openMore('github') } });
     }
+    notifyGitChanged();
   };
 
   // Opens a saved project (?project=…) in the fresh sandbox
   const openSavedProject = async (id: string, sandbox: { sandboxId: string; url: string }) => {
+    setOpening(true);
     updateStatus('Opening your project…', false);
     try {
       const p = await restoreProject(id);
@@ -284,7 +319,10 @@ function AISandboxPage() {
       savedProjectRef.current.linkedSite = p.siteId;
       setProjectId(p.id);
       setProjectName(p.name);
-      if (p.siteId) rememberSiteForSandbox(sandbox.sandboxId, p.siteId);
+      if (p.siteId) {
+        rememberSiteForSandbox(sandbox.sandboxId, p.siteId);
+        void bringPublicValues(p.siteId);
+      }
       if (p.backendId) await openBackend(p.backendId, sandbox.sandboxId);
       setConversationContext((prev) => ({
         ...prev,
@@ -301,12 +339,36 @@ function AISandboxPage() {
     } catch (e) {
       savedProjectRef.current.id = null;
       setProjectId(null);
-      const params = new URLSearchParams(window.location.search);
-      params.delete('project');
-      router.replace(`/generation?${params.toString()}`, { scroll: false });
+      setAddress({ project: null });
       addChatMessage(`Could not open the project: ${(e as Error).message}`, 'error');
       updateStatus('Sandbox active', true);
+    } finally {
+      setOpening(false);
     }
+  };
+
+  /** The saved project changed outside the preview (a sync with GitHub): brings the open app up to date */
+  const reloadSavedProject = async () => {
+    const id = savedProjectRef.current.id;
+    if (!id || !sandboxIdRef.current) return;
+    setOpening(true);
+    try {
+      await restoreProject(id, true);
+      if (backendRef.current) {
+        backendRef.current.sdkFor = null;
+        await ensureLumenBackend(false);
+      }
+      await fetchSandboxFiles();
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  /** A new preview server, with the saved project in it again */
+  const newPreview = async () => {
+    const id = savedProjectRef.current.id;
+    const made = await createSandbox(true).catch(() => null);
+    if (made && id) await openSavedProject(id, made);
   };
 
   // Spoken progress for screen reader users: building started / finished, and the save state
@@ -335,50 +397,91 @@ function AISandboxPage() {
     linkProjectSite(projectId, cloudSite.id).catch((e) => console.warn('[project] link site:', e));
   }, [projectId, cloudSite?.id]);
 
-  // Lumen Cloud backend (database, visitor sign-in, files, connected apps). Created the first time
-  // Claude builds, unless the app uses the person's own Supabase project.
+  // Studio Cloud backend (database, visitor sign-in, files, payments, chat, visits, connected apps).
+  // Created the first time the AI builds, unless the app uses the person's own Supabase project.
   const [backendId, setBackendId] = useState<string | null>(null);
   const [backendBusy, setBackendBusy] = useState(false);
   const backendRef = useRef<{ id: string; key: string; sdkFor: string | null; linked: string | null } | null>(null);
-  const backendPending = useRef<Promise<{ enabled: true; actions: any[] } | null> | null>(null);
+  const backendPending = useRef<Promise<BackendInfo | null> | null>(null);
 
   const adoptBackend = (id: string, key: string) => {
     backendRef.current = { id, key, sdkFor: null, linked: backendRef.current?.id === id ? backendRef.current.linked : null };
     setBackendId(id);
   };
 
-  const ensureLumenBackend = async (create = true, forSandbox?: string | null): Promise<{ enabled: true; actions: any[] } | null> => {
-    if (getSupabaseConnection() || !authClient()) return null;
-    if (backendPending.current) return backendPending.current;
+  /** Takes up the backend a saved project already has. Answers whether there is one. */
+  const findBackend = async (): Promise<boolean> => {
+    const st = savedProjectRef.current;
+    const p = st.id ? await lookUpProject(st.id) : null;
+    if (!p || savedProjectRef.current !== st) return false;
+    setProjectName((name) => name || p.name);
+    setProjectSite(p.site_id);
+    if (!p.backend_id) return false;
+    if (backendRef.current) return true;
+    const { backend } = await ownerCall<BackendInfo>('backend', { appId: p.backend_id });
+    if (savedProjectRef.current !== st) return false;
+    if (!backendRef.current) {
+      adoptBackend(backend.id, backend.public_key);
+      backendRef.current!.linked = backend.id;
+    }
+    return true;
+  };
+  useEffect(() => {
+    if (savedProjectRef.current.id && authClient()) {
+      findBackend().then(
+        () => setLookedUp(true),
+        (e) => console.warn('[project] look up:', e)
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Makes sure the app has its backend (new when `create` is set) and carries what it needs to use it */
+  const prepareBackend = async (create: boolean, forSandbox?: string | null): Promise<BackendInfo | null> => {
+    if (!authClient()) return null;
+    if (backendPending.current) {
+      const info = await backendPending.current.catch(() => null);
+      return info || !create ? info : prepareBackend(create, forSandbox);
+    }
     const sandboxId = forSandbox ?? sandboxIdRef.current;
     const run = (async () => {
-      try {
-        if (!backendRef.current) {
-          if (!create) return null;
-          setBackendBusy(true);
-          const name = projectInfoRef.current.projectName || nameFromPrompt(projectInfoRef.current.chatMessages.find((m) => m.type === 'user')?.content || '') || 'App';
-          const b = await createBackend(name);
-          adoptBackend(b.id, b.public_key);
-        }
-        const b = backendRef.current!;
-        // Writes go to the active sandbox; an unknown id means "write anyway"
-        if (!sandboxId || b.sdkFor !== sandboxId) {
-          await writeSdkToSandbox(b.key);
-          b.sdkFor = sandboxId && sandboxId !== 'pending' ? sandboxId : null;
-        }
-        const info = await ownerCall<BackendInfo>('backend', { appId: b.id });
-        return { enabled: true as const, actions: info.actions };
-      } catch (e) {
-        console.warn('[lumen cloud] backend unavailable:', e);
-        if (create) addChatMessage(`Studio Cloud backend unavailable: ${(e as Error).message}. Building without it.`, 'system');
-        return null;
-      } finally {
-        setBackendBusy(false);
-        backendPending.current = null;
+      // The project may have one that could not be reached when it was opened: never make a second one
+      if (!backendRef.current && !(await findBackend())) {
+        if (!create) return null;
+        setBackendBusy(true);
+        const name = projectInfoRef.current.projectName || nameFromPrompt(projectInfoRef.current.chatMessages.find((m) => m.type === 'user')?.content || '') || 'App';
+        const b = await createBackend(name);
+        adoptBackend(b.id, b.public_key);
       }
-    })();
+      const b = backendRef.current!;
+      // An app with its own database only gets the script for visits and chat
+      const scriptOnly = !!getSupabaseConnection();
+      const carried = `${sandboxId}${scriptOnly ? ' script' : ''}`;
+      // Writes go to the active sandbox; an unknown id means "write anyway"
+      if (!sandboxId || b.sdkFor !== carried) {
+        await writeSdkToSandbox(b.key, scriptOnly);
+        b.sdkFor = sandboxId && sandboxId !== 'pending' ? carried : null;
+      }
+      return ownerCall<BackendInfo>('backend', { appId: b.id });
+    })().finally(() => {
+      setBackendBusy(false);
+      backendPending.current = null;
+    });
     backendPending.current = run;
     return run;
+  };
+
+  /** What the AI is told about the app's backend; null when the app keeps its data somewhere else */
+  const ensureLumenBackend = async (create = true, forSandbox?: string | null): Promise<{ enabled: true; actions: any[]; features?: BackendInfo['features'] } | null> => {
+    const own = !!getSupabaseConnection();
+    try {
+      const info = await prepareBackend(create && !own, forSandbox);
+      return info && !own ? { enabled: true, actions: info.actions, features: info.features } : null;
+    } catch (e) {
+      console.warn('[lumen cloud] backend unavailable:', e);
+      if (create && !own) addChatMessage(`Studio Cloud backend unavailable: ${(e as Error).message}. Building without it.`, 'system');
+      return null;
+    }
   };
 
   // Reopened projects bring back their backend
@@ -402,8 +505,10 @@ function AISandboxPage() {
   }, [projectId, backendId]);
 
   const startNewProject = () => {
-    savedProjectRef.current = { id: null, prompt: null, saving: false, again: false, linkedSite: null };
+    savedProjectRef.current = { id: null, prompt: null, saving: null, next: null, linkedSite: null };
+    setWorkspaceView('app');
     setProjectId(null);
+    setProjectSite(null);
     setProjectName('');
     setProjectSave({ state: 'idle' });
     backendRef.current = null;
@@ -895,14 +1000,13 @@ function AISandboxPage() {
         log(`URL: ${data.url}`);
         
         // Update URL with sandbox ID
-        const newParams = new URLSearchParams(searchParams.toString());
-        newParams.set('sandbox', data.sandboxId);
         // Lumen: this runs from the first render, where aiModel is still the default; use the model
         // the link named, else the one the person picked last.
-        newParams.set('model', searchParams.get('model') || rememberedModel() || aiModel);
-        if (savedProjectRef.current.id) newParams.set('project', savedProjectRef.current.id);
-        else newParams.delete('project');
-        router.push(`/generation?${newParams.toString()}`, { scroll: false });
+        setAddress({
+          sandbox: data.sandboxId,
+          model: searchParams.get('model') || rememberedModel() || aiModel,
+          project: savedProjectRef.current.id,
+        });
         
         // Fade out loading background after sandbox loads
         setTimeout(() => {
@@ -973,7 +1077,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     if (!conn.accessToken) {
       const ref = projectRef(conn.url);
       addChatMessage(
-        `AI Studio wrote ${migrations.length} database change${migrations.length > 1 ? 's' : ''}. Add a Supabase access token in the Cloud tab to apply them automatically, or paste this into the SQL editor (https://supabase.com/dashboard/project/${ref}/sql/new):\n\n${migrations
+        `AI Studio wrote ${migrations.length} database change${migrations.length > 1 ? 's' : ''}. Add a Supabase access token under More, Cloud, Advanced settings to apply them automatically, or paste this into the SQL editor (https://supabase.com/dashboard/project/${ref}/sql/new):\n\n${migrations
           .map((m) => `-- ${m.name}\n${m.sql}`)
           .join('\n\n')}`,
         'system'
@@ -1294,13 +1398,16 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         // Lumen: keep the person's saved copy of this project up to date
         if ((results.filesCreated?.length || 0) + (results.filesUpdated?.length || 0) > 0) {
           // Put the backend library back if the AI changed it, then save
-          const sdkTouched = [...(results.filesCreated ?? []), ...(results.filesUpdated ?? [])].some((p: string) => /src\/lib\/lumen\.js$/.test(p));
+          const changed: string[] = [...(results.filesCreated ?? []), ...(results.filesUpdated ?? [])];
+          const sdkTouched = changed.some((p) => /src\/lib\/lumen\.js$/.test(p));
+          let ready: Promise<unknown> = Promise.resolve();
           if (sdkTouched && backendRef.current) {
             backendRef.current.sdkFor = null;
-            ensureLumenBackend(false).finally(() => saveProjectNow());
-          } else {
-            saveProjectNow();
+            ready = ensureLumenBackend(false);
           }
+          ready.then(saveProjectNow).then((saved) => {
+            if (saved) sendToGitHub(changed);
+          });
         }
         console.log('[applyGeneratedCode] Response data:', data);
         console.log('[applyGeneratedCode] Debug info:', data.debug);
@@ -1901,7 +2008,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
               className="w-full h-full border-none bg-white [color-scheme:normal]"
               title="App preview"
               allow="clipboard-write"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+              // Links and payment pages the app opens get a normal tab of their own
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
             />
             
             {/* A new build: the preview shows the page being put together instead of the empty starter app */}
@@ -2026,7 +2134,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     if (!message) return;
 
     // Lumen: an admin paused AI for this account
-    let latestAccess = await loadAiAccess(true);
+    const latestAccess = await loadAiAccess(true);
     if (latestAccess?.ai_paused) {
       addChatMessage(pausedMessage(latestAccess), 'system');
       return;
@@ -2048,24 +2156,13 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       return;
     }
 
-    // Lumen: building with their own plan needs an assigned AI account (when the admin requires it). With
-    // automatic linking on, the AI account signed in on this computer becomes theirs, so check it first.
-    if (aiModel.startsWith('claude-code/') && needsAssignedAccount(latestAccess) && latestAccess?.auto_link_ai) {
-      await fetch('/api/ai-subscriptions', { cache: 'no-store' }).catch(() => null);
-      latestAccess = await loadAiAccess(true);
-    }
-    if (aiModel.startsWith('claude-code/') && needsAssignedAccount(latestAccess)) {
-      addChatMessage(assignedAccountMessage(latestAccess), 'system');
-      return;
-    }
-
     // Lumen: building with the workspace AI key, and the builds an admin gave them this month are used up
     if (aiModel.startsWith('anthropic/') && buildsWithWorkspaceKey(latestAccess) && workspaceBuildsLeft(latestAccess) === 0) {
       addChatMessage(workspaceLimitMessage(latestAccess), 'system');
       return;
     }
 
-    // Lumen: no Claude key anywhere → explain and open the AI tab instead of failing
+    // Lumen: no Claude key anywhere → explain and open the AI page (under More) instead of failing
     if (await missingClaudeKey(aiModel, latestAccess)) {
       // No API key, but Claude Code / Codex is signed in on this computer: use the plan instead
       const subscriptionModel = await connectedSubscriptionModel(aiModel);
@@ -2080,10 +2177,10 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       }
       waitingForKeyRef.current = true;
       addChatMessage(
-        'AI Studio needs a way to pay before it can build. In the AI tab (now open), either connect your own AI plan, choose one of its models and send your message again, or paste your Anthropic API key and press Save — your message will then be sent automatically.',
+        'AI Studio needs a way to pay before it can build. Under More, in AI (now open), either connect your own AI plan, choose one of its models and send your message again, or paste your Anthropic API key and press Save — your message will then be sent automatically.',
         'system'
       );
-      setWorkspaceView('ai');
+      openMore('ai');
       return;
     }
 
@@ -3680,12 +3777,53 @@ Focus on the key sections and content, making it clean and modern.`;
   const changeModel = (newModel: string) => {
     setAiModel(newModel);
     rememberModel(newModel);
-    const params = new URLSearchParams(searchParams);
-    params.set('model', newModel);
-    if (sandboxData?.sandboxId) {
-      params.set('sandbox', sandboxData.sandboxId);
-    }
-    router.push(`/generation?${params.toString()}`);
+    setAddress({ model: newModel, ...(sandboxData?.sandboxId ? { sandbox: sandboxData.sandboxId } : {}) });
+  };
+
+  const unreadChats = useUnreadChats(backendId);
+  /** What the pages of the More area can see and do here */
+  const moreApi: MoreApi = {
+    go: openMore,
+    view: more.view,
+    ai: { model: aiModel, change: changeModel },
+    close: () => setWorkspaceView('app'),
+    ask: (text) => {
+      setAiChatInput(text);
+      setWorkspaceView('app');
+      setMobilePane('chat');
+    },
+    publish: () => setPublishOpen(true),
+    download: downloadZip,
+    projectId,
+    projectName: projectTitle,
+    save: async () => {
+      // Without a preview there is nothing newer than the saved project
+      if (!sandboxIdRef.current) return savedProjectRef.current.id;
+      return (await saveProjectNow()) ? savedProjectRef.current.id : null;
+    },
+    reopen: reloadSavedProject,
+    building: !initDone || opening || loading || generationProgress.isGenerating,
+    finding: !!projectId && !backendId && !lookedUp && (!initDone || opening),
+    siteId: projectSite,
+    backendId,
+    backendBusy,
+    enableBackend: () => {
+      prepareBackend(true).catch((e) => toast.error((e as Error).message));
+    },
+    backendRemoved: () => {
+      backendRef.current = null;
+      setBackendId(null);
+    },
+    ownSupabase: !!supabaseConn,
+    sandbox: {
+      id: sandboxData?.sandboxId,
+      url: sandboxData?.url,
+      status: status.text,
+      fileCount: Object.keys(sandboxFiles).length,
+      loading: loading || opening,
+      create: newPreview,
+      refresh: fetchSandboxFiles,
+    },
   };
 
   const refreshPreview = () => {
@@ -3710,7 +3848,7 @@ Focus on the key sections and content, making it clean and modern.`;
     <div className="lm-app font-sans h-screen flex flex-col">
       {/* Top bar */}
       <header className="relative z-40 min-h-56 shrink-0 flex items-center justify-between gap-12 px-12 border-b border-[var(--lm-line)] bg-[var(--lm-bg)] sm-max:flex-wrap sm-max:gap-x-6 sm-max:gap-y-8 sm-max:px-8 sm-max:py-8">
-        <div className="flex items-center gap-10 min-w-0 shrink-0 lg:w-[340px]">
+        <div className="flex items-center gap-10 min-w-0 shrink-0 lg:w-[290px] xl:w-[340px]">
           <Logo showName={false} />
           <span className="hidden md:block w-px h-20 bg-[var(--lm-line-2)] shrink-0" aria-hidden />
           <div className="min-w-0 hidden md:block">
@@ -3783,21 +3921,23 @@ Focus on the key sections and content, making it clean and modern.`;
           >
             <Code2 className="w-14 h-14" /> <span className="hidden lg:inline">Code</span>
           </button>
-          {/* Everything else sits in one vertical menu */}
-          <MoreMenu
-            active={workspaceView === 'app' ? null : workspaceView}
-            onPick={(key) => {
-              setWorkspaceView(key as 'cloud' | 'connectors' | 'ai');
-            }}
-            items={[
-              { key: 'cloud', label: 'Cloud', hint: 'Database, users, files and publishing', icon: <Cloud className="w-14 h-14" /> },
-              { key: 'connectors', label: 'Connectors', hint: 'Payments, email, AI and other services', icon: <Plug className="w-14 h-14" /> },
-              { key: 'ai', label: 'AI', hint: 'Your AI plan, keys and model', icon: <Sparkles className="w-14 h-14" /> },
-            ]}
-          />
+          <button
+            data-active={workspaceView === 'more'}
+            aria-pressed={workspaceView === 'more'}
+            onClick={() => setWorkspaceView('more')}
+            title="More: visitors, data, payments, connected apps, SEO, Git, chat and AI"
+            aria-label={unreadChats ? `More, ${unreadChats} chats waiting` : 'More'}
+          >
+            <Box className="w-14 h-14" /> <span className="hidden lg:inline">More</span>
+            {unreadChats > 0 && (
+              <span className="min-w-16 h-16 px-4 rounded-full bg-[#7c5cff] text-white text-[10px] leading-[16px] font-semibold text-center" aria-hidden>
+                {unreadChats > 99 ? '99+' : unreadChats}
+              </span>
+            )}
+          </button>
         </div>
 
-        <div className="flex items-center justify-end gap-6 shrink-0 lg:w-[340px]">
+        <div className="flex items-center justify-end gap-6 shrink-0 lg:w-[290px] xl:w-[340px]">
           {/* Phones: the project menu's most-used action stays reachable */}
           <button className="lm-btn lm-btn-ghost lm-icon-btn md:!hidden" onClick={startNewProject} title="New project" aria-label="New project">
             <Plus className="w-16 h-16" />
@@ -4048,7 +4188,7 @@ Focus on the key sections and content, making it clean and modern.`;
           </div>
         </aside>
 
-        {/* Right: preview / code / cloud / ai */}
+        {/* Right: preview / code / more / ai */}
         <main
           className={`flex-1 min-w-0 p-8 bg-[var(--lm-bg)] ${workspaceView === 'app' ? 'pl-0 md-max:pl-8' : 'lg:pl-0'} ${
             workspaceView === 'app' && mobilePane === 'chat' ? 'md-max:!hidden' : ''
@@ -4125,34 +4265,8 @@ Focus on the key sections and content, making it clean and modern.`;
             )}
 
             <div className="flex-1 relative overflow-hidden">
-              {workspaceView === 'cloud' ? (
-                <CloudPanel
-                  sandboxId={sandboxData?.sandboxId}
-                  sandboxUrl={sandboxData?.url}
-                  sandboxStatus={status.text}
-                  fileCount={Object.keys(sandboxFiles).length}
-                  loading={loading}
-                  onNewSandbox={() => createSandbox()}
-                  onRefreshFiles={fetchSandboxFiles}
-                  onDownload={downloadZip}
-                  backendId={backendId}
-                  backendBusy={backendBusy}
-                  onEnableBackend={() => ensureLumenBackend(true)}
-                />
-              ) : workspaceView === 'connectors' ? (
-                <ConnectorsPanel
-                  sandboxId={sandboxData?.sandboxId}
-                  defaultName={projectTitle}
-                  onAskClaude={(text) => {
-                    setAiChatInput(text);
-                    setWorkspaceView('app');
-                  }}
-                  backendId={backendId}
-                  backendBusy={backendBusy}
-                  onEnableBackend={() => ensureLumenBackend(true)}
-                />
-              ) : workspaceView === 'ai' ? (
-                <AiPanel model={aiModel} onModelChange={changeModel} />
+              {workspaceView === 'more' ? (
+                <MorePanel page={more.page} api={moreApi} unread={unreadChats} />
               ) : (
                 renderMainContent() ?? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center gap-8 bg-[var(--lm-bg)]">
@@ -4166,7 +4280,17 @@ Focus on the key sections and content, making it clean and modern.`;
           </div>
         </main>
       </div>
-      <PublishDialog open={publishOpen} onClose={() => setPublishOpen(false)} sandboxId={sandboxData?.sandboxId} defaultName={projectTitle} />
+      <PublishDialog
+        open={publishOpen}
+        onClose={() => setPublishOpen(false)}
+        sandboxId={sandboxData?.sandboxId}
+        defaultName={projectTitle}
+        backendId={backendId}
+        onOpenSeo={() => {
+          setPublishOpen(false);
+          openMore('seo');
+        }}
+      />
     </div>
   );
 }

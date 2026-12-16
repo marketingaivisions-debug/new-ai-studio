@@ -1,64 +1,36 @@
-// Lumen Cloud backend for the apps people build in Lumen.
+// Studio Cloud: the backend of the apps people build in AI Studio.
 //
 // Two kinds of caller:
-//  - A built app (preview or published), identified by its public key in `x-lumen-app`. Its visitors
-//    can sign in to the app (Bearer ls_… session token). It reaches only its own data, sign-in and
-//    files, and only the connected-app actions its owner allowed. Rules are enforced here.
-//  - The Lumen user who owns the app (Bearer <Lumen JWT>, actions "owner.*"): creates backends,
-//    browses data, manages app users, connects accounts through Composio and allows actions.
+//  - A built app (preview or published), identified by its public key in `x-lumen-app` (or `key` in
+//    the message). Its visitors can sign in to the app (Bearer ls_… session token). It reaches only
+//    its own data, sign-in and files, and only the connected-app actions its owner allowed. Rules
+//    are enforced here.
+//  - The AI Studio user who owns the app (Bearer <AI Studio JWT>, actions "owner.*"): everything on
+//    the builder's More pages.
 //
 // Everything is stored in this Supabase project and read with the service role; the tables have
 // no policies for anyone else.
+//
+//   core.ts       shared: database, limits, data rules, calls to other services
+//   analytics.ts  visits, forms, workflows        payments.ts  products, checkout, orders
+//   chat.ts       chat widgets                    data.ts      tables, accounts, files, backups
+//   git.ts        GitHub sync                     mcp.ts       MCP servers
 
-import { createClient } from "jsr:@supabase/supabase-js@2";
-import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
-import { encodeHex } from "jsr:@std/encoding@1/hex";
+import {
+  type App, type AppUser, type Body, COMPOSIO_KEY, CORS, EMAIL, Fail, LIMITS, type Source, TOOL, TOOLKIT,
+  authSettings, clamp, cleanData, composio, connectionOf, countOf, db, decodeBase64, flat, hourAgo, json, kindOf, logRun, need, object, ok, randomHex, rpc, runTool,
+  sha256, sourceOf, str, uuid,
+} from "./core.ts";
+import { afterwards, analyticsActions, formSent, visit, visitTime } from "./analytics.ts";
+import { chatAction, chatConfig, chatOwnerActions } from "./chat.ts";
+import { paymentsAction, paymentsOwnerActions } from "./payments.ts";
+import { checkPassword, dataOwnerActions, hashPassword, storeFile, temporaryLink } from "./data.ts";
+import { gitOwnerActions } from "./git.ts";
+import { isMcpTool, mcpActionInfo, mcpOwnerActions, runMcpTool } from "./mcp.ts";
 
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const db = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-const COMPOSIO_KEY = Deno.env.get("COMPOSIO_API_KEY") ?? "";
-const COMPOSIO = "https://backend.composio.dev/api/v3.1";
+// ---------------------------------------------------------------- owners (AI Studio users)
 
-const LIMITS = {
-  backendsPerUser: 200,
-  recordsPerApp: 50_000,
-  usersPerApp: 10_000,
-  listMax: 100,
-  fileBytes: 5 * 1024 * 1024,
-  appFileBytes: 500 * 1024 * 1024,
-  sessionDays: 30,
-  failedSignIns: 5,
-  lockMinutes: 15,
-};
-
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-lumen-app, content-type, apikey, x-client-info",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Max-Age": "86400",
-};
-
-class Fail extends Error {
-  constructor(public status: number, message: string, public code?: string) {
-    super(message);
-  }
-}
-
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
-
-const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const uuid = (v: unknown, what = "id") => {
-  if (typeof v !== "string" || !UUID.test(v)) throw new Fail(400, `Missing or invalid ${what}.`);
-  return v;
-};
-
-// ---------------------------------------------------------------- owners (Lumen users)
-
-function claims(jwt: string): Record<string, unknown> {
+function claims(jwt: string): Body {
   try {
     const part = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     return JSON.parse(new TextDecoder().decode(decodeBase64(part + "=".repeat((4 - (part.length % 4)) % 4))));
@@ -82,36 +54,32 @@ async function owner(req: Request) {
   return data.user.id as string;
 }
 
-async function ownBackend(userId: string, appId: unknown) {
-  const { data } = await db.from("app_backends").select("*").eq("id", uuid(appId, "app")).eq("owner_id", userId).maybeSingle();
+async function ownBackend(userId: string, appId: unknown): Promise<App> {
+  const data = ok(await db.from("app_backends").select("*").eq("id", uuid(appId, "app")).eq("owner_id", userId).maybeSingle());
   if (!data) throw new Fail(404, "This app's backend was not found.");
-  return data;
+  return data as App;
 }
 
 // ---------------------------------------------------------------- built apps and their visitors
 
-type App = { id: string; owner_id: string; name: string };
-type AppUser = { id: string; email: string; name: string | null; is_admin: boolean };
-
-async function appFor(req: Request): Promise<App> {
-  const key = req.headers.get("x-lumen-app") ?? "";
+async function appFor(req: Request, body: Body): Promise<App> {
+  const key = req.headers.get("x-lumen-app") ?? str(body.key, 40);
   if (!/^lk_[A-Za-z0-9]{32}$/.test(key)) throw new Fail(401, "This app is not connected to Studio Cloud.", "bad_app_key");
-  const { data } = await db.from("app_backends").select("id, owner_id, name").eq("public_key", key).maybeSingle();
+  const data = ok(await db.from("app_backends").select("*").eq("public_key", key).maybeSingle()) as App | null;
   if (!data) throw new Fail(401, "This app's backend no longer exists.", "bad_app_key");
+  if (data.paused_at) throw new Fail(503, "This app is paused by its owner.", "app_paused");
   // An app stops working if its owner is no longer approved
   const { data: profile } = await db.from("profiles").select("status").eq("id", data.owner_id).maybeSingle();
   if (profile?.status !== "approved") throw new Fail(403, "This app is unavailable.", "app_disabled");
-  return data as App;
+  return data;
 }
-
-const sha256 = async (text: string) => encodeHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
 
 async function visitor(req: Request, app: App): Promise<AppUser | null> {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!token.startsWith("ls_")) return null;
   const { data } = await db
     .from("app_sessions")
-    .select("expires_at, app_users(id, email, name, is_admin)")
+    .select("expires_at, app_users(id, email, name, is_admin, is_guest)")
     .eq("token_hash", await sha256(token))
     .eq("app_id", app.id)
     .maybeSingle();
@@ -121,47 +89,40 @@ async function visitor(req: Request, app: App): Promise<AppUser | null> {
   return data.app_users as unknown as AppUser;
 }
 
-// Passwords: PBKDF2-SHA256, 100k rounds, per-user salt
-async function hashPassword(password: string, salt = crypto.getRandomValues(new Uint8Array(16)), rounds = 100_000) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: rounds }, key, 256);
-  return `pbkdf2$${rounds}$${encodeBase64(salt)}$${encodeBase64(new Uint8Array(bits))}`;
-}
-async function checkPassword(password: string, stored: string) {
-  const [, rounds, salt] = stored.split("$");
-  const again = await hashPassword(password, decodeBase64(salt), Number(rounds));
-  if (again.length !== stored.length) return false;
-  let diff = 0;
-  for (let i = 0; i < again.length; i++) diff |= again.charCodeAt(i) ^ stored.charCodeAt(i);
-  return diff === 0;
-}
-
 async function newSession(app: App, userId: string) {
-  const token = `ls_${encodeHex(crypto.getRandomValues(new Uint8Array(32)))}`;
-  await db.from("app_sessions").insert({
+  const token = `ls_${randomHex(32)}`;
+  ok(await db.from("app_sessions").insert({
     token_hash: await sha256(token),
     app_id: app.id,
     user_id: userId,
     expires_at: new Date(Date.now() + LIMITS.sessionDays * 86400_000).toISOString(),
-  });
+  }).select("user_id"));
   return token;
 }
 
-const publicUser = (u: AppUser) => ({ id: u.id, email: u.email, name: u.name, isAdmin: u.is_admin });
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const publicUser = (u: AppUser) => ({ id: u.id, email: u.email, name: u.name, isAdmin: u.is_admin, isGuest: u.is_guest === true });
+const USER = "id, email, name, is_admin, is_guest";
 
-async function signUp(app: App, body: Record<string, unknown>) {
+async function roomForUser(app: App) {
+  const count = await countOf(db.from("app_users").select("id", { count: "exact", head: true }).eq("app_id", app.id));
+  if (count >= LIMITS.usersPerApp) throw new Fail(403, "This app has reached its account limit.", "limit");
+}
+
+async function signUp(app: App, req: Request, body: Body) {
+  const rules = authSettings(app);
+  if (!rules.email) throw new Fail(403, "This app doesn't use email sign-in.", "sign_in_off");
+  if (!rules.signups) throw new Fail(403, "This app isn't accepting new accounts.", "signups_off");
   const email = str(body.email, 254).toLowerCase();
   const password = typeof body.password === "string" ? body.password : "";
   if (!EMAIL.test(email)) throw new Fail(400, "Enter a valid email address.", "invalid_email");
-  if (password.length < 8 || password.length > 200) throw new Fail(400, "Use a password of at least 8 characters.", "weak_password");
-  const { count } = await db.from("app_users").select("id", { count: "exact", head: true }).eq("app_id", app.id);
-  if ((count ?? 0) >= LIMITS.usersPerApp) throw new Fail(403, "This app has reached its account limit.", "limit");
-  const { data, error } = await db
-    .from("app_users")
-    .insert({ app_id: app.id, email, name: str(body.name, 120) || null, password_hash: await hashPassword(password), last_sign_in_at: new Date().toISOString() })
-    .select("id, email, name, is_admin")
-    .single();
+  if (password.length < rules.minPassword || password.length > 200) throw new Fail(400, `Use a password of at least ${rules.minPassword} characters.`, "weak_password");
+  // A guest who signs up keeps what they made
+  const guest = await visitor(req, app).catch(() => null);
+  if (!guest?.is_guest) await roomForUser(app);
+  const row = { email, name: str(body.name, 120) || null, password_hash: await hashPassword(password), is_guest: false, last_sign_in_at: new Date().toISOString() };
+  const { data, error } = guest?.is_guest
+    ? await db.from("app_users").update(row).eq("id", guest.id).eq("is_guest", true).select(USER).single()
+    : await db.from("app_users").insert({ app_id: app.id, ...row }).select(USER).single();
   if (error) {
     if (error.code === "23505") throw new Fail(409, "An account with this email already exists. Sign in instead.", "email_taken");
     throw error;
@@ -169,17 +130,18 @@ async function signUp(app: App, body: Record<string, unknown>) {
   return { user: publicUser(data as AppUser), token: await newSession(app, data.id) };
 }
 
-async function signIn(app: App, body: Record<string, unknown>) {
+async function signIn(app: App, body: Body) {
+  if (!authSettings(app).email) throw new Fail(403, "This app doesn't use email sign-in.", "sign_in_off");
   const email = str(body.email, 254).toLowerCase();
   const password = typeof body.password === "string" ? body.password : "";
   const wrong = new Fail(401, "Wrong email or password.", "invalid_credentials");
   const { data: u } = await db
     .from("app_users")
-    .select("id, email, name, is_admin, password_hash, failed_attempts, locked_until")
+    .select(`${USER}, password_hash, failed_attempts, locked_until`)
     .eq("app_id", app.id)
     .ilike("email", email.replace(/[%_\\]/g, "\\$&"))
     .maybeSingle();
-  if (!u) {
+  if (!u?.password_hash) {
     await hashPassword(password); // same timing whether or not the account exists
     throw wrong;
   }
@@ -201,46 +163,17 @@ async function signIn(app: App, body: Record<string, unknown>) {
   return { user: publicUser(u as AppUser), token: await newSession(app, u.id) };
 }
 
-// ---------------------------------------------------------------- data rules
-//
-//   comments, todos …  anyone reads and adds; the author (signed in) edits and deletes their own
-//   private_…          signed-in visitors only; each sees and changes only their own records
-//   inbox_…            anyone adds (forms, orders, sign-ups); only app admins read them
-//   admin_…            anyone reads; only app admins add, edit and delete (products, posts, menus)
-//   App admins can read and change everything. The owner marks admins in Lumen's Cloud tab.
-
-type Kind = "shared" | "private" | "inbox" | "admin";
-const COLLECTION = /^[a-z][a-z0-9_]{0,47}$/;
-function kindOf(collection: unknown): { name: string; kind: Kind } {
-  if (typeof collection !== "string" || !COLLECTION.test(collection)) {
-    throw new Fail(400, "Collection names use lowercase letters, numbers and _ (like \"tasks\" or \"inbox_messages\").", "bad_collection");
-  }
-  const kind: Kind = collection.startsWith("private_") ? "private" : collection.startsWith("inbox_") ? "inbox" : collection.startsWith("admin_") ? "admin" : "shared";
-  return { name: collection, kind };
+async function guest(app: App, who: AppUser | null) {
+  if (who) return { user: publicUser(who), token: null };
+  if (!authSettings(app).guests) throw new Fail(403, "This app doesn't allow guests. Sign in or create an account.", "guests_off");
+  await roomForUser(app);
+  const data = ok(await db.from("app_users").insert({ app_id: app.id, is_guest: true, last_sign_in_at: new Date().toISOString() }).select(USER).single()) as AppUser;
+  return { user: publicUser(data), token: await newSession(app, data.id) };
 }
 
-const RESERVED = new Set(["id", "created_at", "updated_at", "created_by"]);
-function cleanData(data: unknown) {
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Fail(400, "Records must be objects.", "bad_data");
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(data as Record<string, unknown>)) if (!RESERVED.has(k)) out[k] = v;
-  if (JSON.stringify(out).length > 100_000) throw new Fail(413, "This record is too large (100 KB at most).", "too_large");
-  return out;
-}
+// ---------------------------------------------------------------- data (the rules are in core.ts)
 
-const flat = (r: { id: string; data: Record<string, unknown>; created_at: string; updated_at: string; created_by: string | null }) => ({
-  ...r.data,
-  id: r.id,
-  created_at: r.created_at,
-  updated_at: r.updated_at,
-  created_by: r.created_by,
-});
-
-function need(cond: boolean, message: string, status = 403, code = "forbidden") {
-  if (!cond) throw new Fail(status, message, code);
-}
-
-async function dbAction(app: App, who: AppUser | null, action: string, body: Record<string, unknown>) {
+async function dbAction(app: App, who: AppUser | null, action: string, body: Body, source: Source | null) {
   const { name, kind } = kindOf(body.collection);
   const admin = !!who?.is_admin;
 
@@ -255,7 +188,7 @@ async function dbAction(app: App, who: AppUser | null, action: string, body: Rec
       return { item: flat(data) };
     }
     if (body.where && typeof body.where === "object" && !Array.isArray(body.where)) {
-      const where = Object.fromEntries(Object.entries(body.where as Record<string, unknown>).filter(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v)));
+      const where = Object.fromEntries(Object.entries(body.where as Body).filter(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v)));
       if (Object.keys(where).length) q = q.contains("data", where);
     }
     if (body.mine === true) {
@@ -275,14 +208,16 @@ async function dbAction(app: App, who: AppUser | null, action: string, body: Rec
   if (action === "db.insert") {
     need(kind !== "private" || !!who, "Sign in first.", 401, "sign_in_required");
     need(kind !== "admin" || admin, `Only app admins can add to "${name}".`);
-    const { count } = await db.from("app_records").select("id", { count: "exact", head: true }).eq("app_id", app.id);
-    if ((count ?? 0) >= LIMITS.recordsPerApp) throw new Fail(403, "This app has reached its storage limit.", "limit");
+    const count = await countOf(db.from("app_records").select("id", { count: "exact", head: true }).eq("app_id", app.id));
+    if (count >= LIMITS.recordsPerApp) throw new Fail(403, "This app has reached its storage limit.", "limit");
+    const values = cleanData(body.data);
     const { data, error } = await db
       .from("app_records")
-      .insert({ app_id: app.id, collection: name, data: cleanData(body.data), created_by: who?.id ?? null })
+      .insert({ app_id: app.id, collection: name, data: values, created_by: who?.id ?? null, source })
       .select("id, data, created_at, updated_at, created_by")
       .single();
     if (error) throw error;
+    if (kind === "inbox") afterwards(app, formSent(name, data.id, data.created_at, source, values));
     return { item: kind === "inbox" && !admin ? { id: data.id, created_at: data.created_at } : flat(data) };
   }
 
@@ -293,10 +228,10 @@ async function dbAction(app: App, who: AppUser | null, action: string, body: Rec
     need(!!who, "Sign in first.", 401, "sign_in_required");
     need(admin || (kind !== "inbox" && kind !== "admin" && row.created_by === who!.id), "You can only change your own records.");
     if (action === "db.delete") {
-      await db.from("app_records").delete().eq("id", id);
+      ok(await db.from("app_records").delete().eq("id", id).select("id"));
       return { ok: true };
     }
-    const merged = body.replace === true ? cleanData(body.data) : { ...(row.data as Record<string, unknown>), ...cleanData(body.data) };
+    const merged = body.replace === true ? cleanData(body.data) : { ...(row.data as Body), ...cleanData(body.data) };
     const { data, error } = await db
       .from("app_records")
       .update({ data: merged, updated_at: new Date().toISOString() })
@@ -311,50 +246,22 @@ async function dbAction(app: App, who: AppUser | null, action: string, body: Rec
 
 // ---------------------------------------------------------------- files
 
-const MIME = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "application/pdf", "text/plain", "text/csv", "application/json", "audio/mpeg", "audio/wav", "video/mp4", "video/webm"]);
-
-async function upload(app: App, who: AppUser | null, body: Record<string, unknown>) {
+async function upload(app: App, who: AppUser | null, body: Body) {
   need(!!who, "Sign in to upload files.", 401, "sign_in_required");
-  const type = str(body.type, 100);
-  if (!MIME.has(type)) throw new Fail(415, "This file type can't be uploaded (images, PDF, text, CSV, audio and video only).", "bad_type");
-  if (typeof body.base64 !== "string") throw new Fail(400, "Missing file.");
-  const bytes = decodeBase64(body.base64);
-  if (bytes.length > LIMITS.fileBytes) throw new Fail(413, "Files can be 5 MB at most.", "too_large");
-  const { data: used } = await db.rpc("app_file_bytes", { p_app: app.id });
-  if (Number(used ?? 0) + bytes.length > LIMITS.appFileBytes) throw new Fail(403, "This app has reached its file storage limit.", "limit");
-  const safe = (str(body.name, 120) || "file").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+/, "") || "file";
-  const path = `${app.id}/${crypto.randomUUID()}-${safe}`;
-  const { error } = await db.storage.from("app-files").upload(path, bytes, { contentType: type, upsert: false });
-  if (error) throw new Fail(400, error.message);
-  return { url: db.storage.from("app-files").getPublicUrl(path).data.publicUrl, path };
+  return await storeFile(app, who!.id, body);
 }
 
-// ---------------------------------------------------------------- Composio
-
-async function composio(path: string, init: RequestInit = {}) {
-  if (!COMPOSIO_KEY) throw new Fail(503, "Connected apps aren't set up in AI Studio yet. An administrator needs to add the Composio key.", "composio_not_configured");
-  const res = await fetch(`${COMPOSIO}${path}`, {
-    ...init,
-    headers: { "x-api-key": COMPOSIO_KEY, "Content-Type": "application/json", ...(init.headers ?? {}) },
-  });
-  const text = await res.text();
-  let body: any = null;
-  try {
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = { raw: text.slice(0, 300) };
-  }
-  if (!res.ok) {
-    const msg = body?.error?.message || body?.message || `Composio answered ${res.status}`;
-    if (res.status === 401) throw new Fail(502, "The Composio key was refused. An administrator should check it.", "composio_auth");
-    if (res.status === 429) throw new Fail(429, "Composio is busy. Try again in a minute.", "composio_rate");
-    throw new Fail(res.status >= 500 ? 502 : 400, msg, "composio_error");
-  }
-  return body;
+/** A new link to a private file, for the visitor who uploaded it or an app admin */
+async function fileLink(app: App, who: AppUser | null, body: Body) {
+  need(!!who, "Sign in to open this file.", 401, "sign_in_required");
+  const path = str(body.path, 400);
+  const [appId, , name, ...rest] = path.split("/");
+  if (appId !== app.id || !name || rest.length || path.includes("..")) throw new Fail(404, "This file was not found.", "not_found");
+  need(!!who!.is_admin || name.startsWith(`${who!.id}.`), "You can only open your own files.");
+  return { url: await temporaryLink(path), path, private: true };
 }
 
-const TOOLKIT = /^[a-z0-9_-]{1,64}$/;
-const TOOL = /^[A-Z0-9_]{2,120}$/;
+// ---------------------------------------------------------------- connected apps
 
 async function authConfigFor(toolkit: string) {
   const { data: cached } = await db.from("composio_auth_configs").select("auth_config_id").eq("toolkit", toolkit).maybeSingle();
@@ -374,7 +281,7 @@ async function authConfigFor(toolkit: string) {
   return id;
 }
 
-async function refreshConnection(userId: string, row: { toolkit: string; connected_account_id: string; status: string }) {
+async function refreshConnection(userId: string, row: { toolkit: string; connected_account_id: string; status: string; updated_at: string }) {
   try {
     const acc = await composio(`/connected_accounts/${encodeURIComponent(row.connected_account_id)}`);
     const status = String(acc?.status ?? row.status);
@@ -388,48 +295,53 @@ async function refreshConnection(userId: string, row: { toolkit: string; connect
   }
 }
 
-async function runAction(app: App, who: AppUser | null, body: Record<string, unknown>) {
+async function runAction(app: App, who: AppUser | null, body: Body) {
   const tool = str(body.tool, 120);
   if (!TOOL.test(tool)) throw new Fail(400, "Unknown action.");
   const { data: action } = await db.from("app_actions").select("*").eq("app_id", app.id).eq("tool_slug", tool).maybeSingle();
-  if (!action) throw new Fail(403, `The app's owner hasn't allowed "${tool}". They can allow it in AI Studio's Connectors tab.`, "action_not_allowed");
-  need(action.access === "anyone" || !!who, "Sign in first.", 401, "sign_in_required");
-  need(action.access !== "admins" || !!who?.is_admin, "Only app admins can do this.");
 
-  const since = new Date(Date.now() - 3600_000).toISOString();
-  const { count } = await db.from("app_action_runs").select("id", { count: "exact", head: true }).eq("app_id", app.id).eq("tool_slug", tool).gte("created_at", since);
-  if ((count ?? 0) >= action.hourly_limit) throw new Fail(429, "This action has been used too often. Try again later.", "rate_limited");
+  // Refused attempts are noted too, so the owner can see them; not more than a few hundred an hour
+  const refuse = async (why: Fail) => {
+    const recent = await countOf(db.from("app_action_runs").select("id", { count: "exact", head: true }).eq("app_id", app.id).eq("status", "blocked").gte("created_at", hourAgo()));
+    if (recent < 200) await logRun(app.id, action?.toolkit ?? null, tool, "blocked", null);
+    throw why;
+  };
+  if (!action) return await refuse(new Fail(403, `The app's owner hasn't allowed "${tool}". They can allow it in AI Studio (More, Connectors).`, "action_not_allowed"));
+  if (action.access !== "anyone" && !who) return await refuse(new Fail(401, "Sign in first.", "sign_in_required"));
+  if (action.access === "admins" && !who?.is_admin) return await refuse(new Fail(403, "Only app admins can do this.", "forbidden"));
 
-  const { data: conn } = await db.from("integration_connections").select("connected_account_id, status").eq("owner_id", app.owner_id).eq("toolkit", action.toolkit).maybeSingle();
-  if (!conn || conn.status !== "ACTIVE") throw new Fail(503, `The app's ${action.toolkit} connection isn't active. Its owner needs to reconnect it in AI Studio.`, "not_connected");
+  const used = await countOf(db.from("app_action_runs").select("id", { count: "exact", head: true }).eq("app_id", app.id).eq("tool_slug", tool).neq("status", "blocked").gte("created_at", hourAgo()));
+  if (used >= action.hourly_limit) return await refuse(new Fail(429, "This action has been used too often. Try again later.", "rate_limited"));
 
-  const args = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? (body.args as Record<string, unknown>) : {};
+  const args = object(body.args);
   if (JSON.stringify(args).length > 50_000) throw new Fail(413, "Too much input.", "too_large");
   // Values the owner fixed always win over what the app sends
-  const merged = { ...args, ...(action.fixed_args as Record<string, unknown>) };
-  let ok = false;
+  const merged = { ...args, ...object(action.fixed_args) };
+
+  const account = isMcpTool(tool) ? "mcp" : await connectionOf(app.owner_id, action.toolkit);
+  if (!account) return await refuse(new Fail(503, `The app's ${action.toolkit} connection isn't active. Its owner needs to reconnect it in AI Studio.`, "not_connected"));
+
+  const started = Date.now();
+  let status: "succeeded" | "not_completed" | "failed" = "failed";
   try {
-    const out = await composio(`/tools/execute/${tool}`, {
-      method: "POST",
-      body: JSON.stringify({ user_id: app.owner_id, connected_account_id: conn.connected_account_id, arguments: merged }),
-    });
-    ok = !!out?.successful;
-    return { successful: ok, data: out?.data ?? null, error: out?.error ?? null };
+    const out = isMcpTool(tool) ? await runMcpTool(app.id, tool, merged) : await runTool(app.owner_id, account, tool, merged);
+    status = out.successful ? "succeeded" : "not_completed";
+    return out;
   } finally {
-    await db.from("app_action_runs").insert({ app_id: app.id, tool_slug: tool, ok });
+    await logRun(app.id, action.toolkit, tool, status, started);
   }
 }
 
 // ---------------------------------------------------------------- owner actions
 
-async function ownerAction(userId: string, action: string, body: Record<string, unknown>) {
+async function ownerAction(userId: string, action: string, body: Body) {
   switch (action) {
     case "owner.status":
       return { composio: !!COMPOSIO_KEY };
 
     case "owner.create_backend": {
-      const { count } = await db.from("app_backends").select("id", { count: "exact", head: true }).eq("owner_id", userId);
-      if ((count ?? 0) >= LIMITS.backendsPerUser) throw new Fail(400, "You've reached the backend limit. Delete old projects to make room.");
+      const count = await countOf(db.from("app_backends").select("id", { count: "exact", head: true }).eq("owner_id", userId));
+      if (count >= LIMITS.backendsPerUser) throw new Fail(400, "You've reached the backend limit. Delete old projects to make room.");
       const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
       const key = "lk_" + Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => alphabet[b % alphabet.length]).join("");
       const { data, error } = await db
@@ -441,92 +353,13 @@ async function ownerAction(userId: string, action: string, body: Record<string, 
       return { backend: data };
     }
 
-    case "owner.backend": {
-      const b = await ownBackend(userId, body.appId);
-      const [{ data: collections }, { count: users }, { data: actions }, { data: bytes }] = await Promise.all([
-        db.rpc("app_collections", { p_app: b.id }),
-        db.from("app_users").select("id", { count: "exact", head: true }).eq("app_id", b.id),
-        db.from("app_actions").select("tool_slug, toolkit, access, fixed_args, hourly_limit, description, input_schema").eq("app_id", b.id).order("created_at"),
-        db.rpc("app_file_bytes", { p_app: b.id }),
-      ]);
-      return {
-        backend: { id: b.id, public_key: b.public_key, name: b.name, created_at: b.created_at },
-        collections: collections ?? [],
-        users: users ?? 0,
-        fileBytes: Number(bytes ?? 0),
-        actions: actions ?? [],
-      };
-    }
-
-    case "owner.records": {
-      const b = await ownBackend(userId, body.appId);
-      const { name } = kindOf(body.collection);
-      const limit = Math.min(Math.max(Number(body.limit) || 50, 1), 200);
-      const offset = Math.max(Number(body.offset) || 0, 0);
-      const { data } = await db
-        .from("app_records")
-        .select("id, data, created_at, updated_at, created_by")
-        .eq("app_id", b.id)
-        .eq("collection", name)
-        .order("created_at", { ascending: false })
-        .range(offset, offset + limit - 1);
-      return { items: (data ?? []).map(flat) };
-    }
-
-    case "owner.delete_record": {
-      const b = await ownBackend(userId, body.appId);
-      await db.from("app_records").delete().eq("app_id", b.id).eq("id", uuid(body.id));
-      return { ok: true };
-    }
-
-    case "owner.users": {
-      const b = await ownBackend(userId, body.appId);
-      const { data } = await db.from("app_users").select("id, email, name, is_admin, created_at, last_sign_in_at").eq("app_id", b.id).order("created_at", { ascending: false }).limit(500);
-      return { users: data ?? [] };
-    }
-
-    case "owner.set_admin": {
-      const b = await ownBackend(userId, body.appId);
-      await db.from("app_users").update({ is_admin: body.admin === true }).eq("app_id", b.id).eq("id", uuid(body.userId, "user"));
-      return { ok: true };
-    }
-
-    case "owner.delete_user": {
-      const b = await ownBackend(userId, body.appId);
-      await db.from("app_users").delete().eq("app_id", b.id).eq("id", uuid(body.userId, "user"));
-      return { ok: true };
-    }
-
-    case "owner.files": {
-      const b = await ownBackend(userId, body.appId);
-      const { data } = await db.storage.from("app-files").list(b.id, { limit: 200, sortBy: { column: "created_at", order: "desc" } });
-      return {
-        files: (data ?? []).map((f) => ({
-          name: f.name,
-          path: `${b.id}/${f.name}`,
-          size: (f.metadata as any)?.size ?? 0,
-          type: (f.metadata as any)?.mimetype ?? "",
-          created_at: f.created_at,
-          url: db.storage.from("app-files").getPublicUrl(`${b.id}/${f.name}`).data.publicUrl,
-        })),
-      };
-    }
-
-    case "owner.delete_file": {
-      const b = await ownBackend(userId, body.appId);
-      const path = str(body.path, 300);
-      if (!path.startsWith(`${b.id}/`) || path.includes("..")) throw new Fail(400, "Invalid file.");
-      await db.storage.from("app-files").remove([path]);
-      return { ok: true };
-    }
-
-    // ---- Composio
+    // ---- connected apps
     case "owner.toolkits": {
       const q = str(body.search, 60);
       // The next page of Composio's catalog (2,000+ apps), so the whole list can be browsed, not just the top 48
       const cursor = str(body.cursor, 500);
       const list = await composio(
-        `/toolkits?limit=48&sort_by=usage${q ? `&search=${encodeURIComponent(q)}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`
+        `/toolkits?limit=48&sort_by=${body.sort === "name" ? "alphabetically" : "usage"}${q ? `&search=${encodeURIComponent(q)}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
       );
       return {
         next_cursor: typeof list?.next_cursor === "string" && list.next_cursor ? list.next_cursor : null,
@@ -600,30 +433,81 @@ async function ownerAction(userId: string, action: string, body: Record<string, 
           .map((t: any) => ({ slug: t.slug, name: t.name, description: t.human_description || t.description || "", inputs: t.input_parameters ?? null })),
       };
     }
+  }
+
+  if (action.startsWith("owner.git_")) {
+    const out = await gitOwnerActions(userId, action, body);
+    if (out !== undefined) return out;
+  }
+
+  // ---- everything below is about one app
+  const app = await ownBackend(userId, body.appId);
+  switch (action) {
+    case "owner.backend": {
+      const [collections, users, actions, bytes, buckets] = await Promise.all([
+        rpc("app_collections", { p_app: app.id }),
+        countOf(db.from("app_users").select("id", { count: "exact", head: true }).eq("app_id", app.id)),
+        db.from("app_actions").select("tool_slug, toolkit, access, fixed_args, hourly_limit, description, input_schema").eq("app_id", app.id).order("created_at"),
+        rpc("app_file_bytes", { p_app: app.id }),
+        db.from("app_buckets").select("name, is_public").eq("app_id", app.id).order("created_at"),
+      ]);
+      const pay = object(app.settings?.payments);
+      const rules = authSettings(app);
+      return {
+        backend: { id: app.id, public_key: app.public_key, name: app.name, created_at: app.created_at },
+        collections: collections ?? [],
+        users,
+        fileBytes: Number(bytes ?? 0),
+        actions: ok(actions) ?? [],
+        paused: !!app.paused_at,
+        // What the AI needs to know about the app's other features
+        features: {
+          payments: pay.enabled === true && !!pay.provider,
+          guests: rules.guests,
+          signups: rules.signups,
+          email: rules.email,
+          minPassword: rules.minPassword,
+          buckets: (ok(buckets) as { name: string; is_public: boolean }[]).map((b) => ({ name: b.name, public: b.is_public })),
+        },
+      };
+    }
+
+    case "owner.activity": {
+      const hours = clamp(body.hours, 24, 1, 180 * 24);
+      const size = clamp(body.size, 25, 1, 100);
+      const page = clamp(body.page, 1, 1, 100_000);
+      const toolkit = str(body.toolkit, 64);
+      const status = ["succeeded", "not_completed", "failed", "blocked"].includes(String(body.status)) ? String(body.status) : "";
+      return await rpc("app_activity", {
+        p_app: app.id, p_since: new Date(Date.now() - hours * 3600_000).toISOString(), p_toolkit: toolkit, p_status: status, p_search: str(body.search, 100), p_limit: size, p_offset: (page - 1) * size,
+      });
+    }
 
     case "owner.set_action": {
-      const b = await ownBackend(userId, body.appId);
       const tool = str(body.tool, 120);
       if (!TOOL.test(tool)) throw new Fail(400, "Unknown action.");
       const access = ["anyone", "signed_in", "admins"].includes(String(body.access)) ? String(body.access) : "signed_in";
-      const fixed = body.fixedArgs && typeof body.fixedArgs === "object" && !Array.isArray(body.fixedArgs) ? body.fixedArgs : {};
+      const fixed = object(body.fixedArgs);
       if (JSON.stringify(fixed).length > 8000) throw new Fail(400, "Fixed values are too long.");
-      const limit = Math.min(Math.max(Math.round(Number(body.hourlyLimit) || 30), 1), 1000);
-      const info = await composio(`/tools/${tool}`);
-      const toolkit = String(info?.toolkit?.slug ?? "").toLowerCase();
-      if (!TOOLKIT.test(toolkit)) throw new Fail(400, "Composio did not recognise this action.");
-      const { data: conn } = await db.from("integration_connections").select("status").eq("owner_id", userId).eq("toolkit", toolkit).maybeSingle();
-      if (conn?.status !== "ACTIVE") throw new Fail(400, `Connect ${toolkit} first.`, "not_connected");
+      let info: { toolkit: string; description: string; input_schema: unknown };
+      if (isMcpTool(tool)) info = await mcpActionInfo(app.id, tool);
+      else {
+        const t = await composio(`/tools/${tool}`);
+        const toolkit = String(t?.toolkit?.slug ?? "").toLowerCase();
+        if (!TOOLKIT.test(toolkit)) throw new Fail(400, "Composio did not recognise this action.");
+        if (!(await connectionOf(userId, toolkit))) throw new Fail(400, `Connect ${toolkit} first.`, "not_connected");
+        info = { toolkit, description: String(t?.human_description || t?.description || ""), input_schema: t?.input_parameters ?? null };
+      }
       const { error } = await db.from("app_actions").upsert(
         {
-          app_id: b.id,
+          app_id: app.id,
           tool_slug: tool,
-          toolkit,
+          toolkit: info.toolkit,
           access,
           fixed_args: fixed,
-          hourly_limit: limit,
-          description: String(info?.human_description || info?.description || "").slice(0, 1000),
-          input_schema: info?.input_parameters ?? null,
+          hourly_limit: clamp(body.hourlyLimit, 30, 1, 1000),
+          description: info.description.slice(0, 1000),
+          input_schema: info.input_schema,
         },
         { onConflict: "app_id,tool_slug" },
       );
@@ -631,11 +515,14 @@ async function ownerAction(userId: string, action: string, body: Record<string, 
       return { ok: true };
     }
 
-    case "owner.remove_action": {
-      const b = await ownBackend(userId, body.appId);
-      await db.from("app_actions").delete().eq("app_id", b.id).eq("tool_slug", str(body.tool, 120));
+    case "owner.remove_action":
+      ok(await db.from("app_actions").delete().eq("app_id", app.id).eq("tool_slug", str(body.tool, 120)).select("tool_slug"));
       return { ok: true };
-    }
+  }
+
+  for (const part of [analyticsActions, chatOwnerActions, paymentsOwnerActions, dataOwnerActions, mcpOwnerActions]) {
+    const out = await part(app, action, body);
+    if (out !== undefined) return out;
   }
   throw new Fail(400, "Unknown action.");
 }
@@ -648,18 +535,35 @@ Deno.serve(async (req) => {
   try {
     const raw = await req.text();
     if (raw.length > 7_500_000) throw new Fail(413, "Request too large.", "too_large");
-    const body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+    const body = object(raw ? JSON.parse(raw) : {});
     const action = typeof body.action === "string" ? body.action : "";
 
     if (action.startsWith("owner.")) return json(await ownerAction(await owner(req), action, body));
 
-    const app = await appFor(req);
-    if (action === "auth.signUp") return json(await signUp(app, body));
+    const app = await appFor(req, body);
+    const source = sourceOf(req);
+    if (action === "visit") {
+      const counted = await visit(app, req, body, source);
+      // The first page of a visit also learns which chats to show, which saves a second request
+      return json({ counted, ...(body.first === true ? { widgets: await chatConfig(app, counted) } : {}) });
+    }
+    if (action === "visit.time") return json((await visitTime(app, body), { ok: true }));
+    if (action === "auth.signUp") return json(await signUp(app, req, body));
     if (action === "auth.signIn") return json(await signIn(app, body));
+    if (action.startsWith("chat.")) {
+      const out = await chatAction(app, req, action, body, source);
+      if (out !== undefined) return json(out);
+    }
     const who = await visitor(req, app);
+    if (action.startsWith("payments.")) {
+      const out = await paymentsAction(app, who, req, action, body, source);
+      if (out !== undefined) return json(out);
+    }
     switch (action) {
       case "auth.me":
         return json({ user: who ? publicUser(who) : null });
+      case "auth.guest":
+        return json(await guest(app, who));
       case "auth.signOut": {
         const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
         if (token.startsWith("ls_")) await db.from("app_sessions").delete().eq("token_hash", await sha256(token));
@@ -670,9 +574,11 @@ Deno.serve(async (req) => {
       case "db.insert":
       case "db.update":
       case "db.delete":
-        return json(await dbAction(app, who, action, body));
+        return json(await dbAction(app, who, action, body, source));
       case "files.upload":
         return json(await upload(app, who, body));
+      case "files.link":
+        return json(await fileLink(app, who, body));
       case "integrations.run":
         return json(await runAction(app, who, body));
     }

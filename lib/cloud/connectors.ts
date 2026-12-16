@@ -297,7 +297,7 @@ export const CONNECTORS: ConnectorDef[] = [
   },
 ];
 
-/** How each category is labelled and ordered in the Connectors tab */
+/** How each category is labelled and ordered under More, Connectors */
 export const CATEGORY_LABELS: Record<ConnectorDef['category'], string> = {
   Payments: 'Payments',
   Email: 'Email',
@@ -331,7 +331,6 @@ export interface SiteConnectorRow {
 
 /** Instructions for the AI about the connectors a site has. Values are never included, only names. */
 export function connectorsSystemPrompt(rows: { connector: string; keys: string[] }[]): string {
-  if (!rows.length) return '';
   const lines = rows.map((r) => {
     const def = connectorById(r.connector);
     const keys = r.keys.join(', ');
@@ -342,13 +341,14 @@ export function connectorsSystemPrompt(rows: { connector: string; keys: string[]
   });
   return `
 
-CONNECTED SERVICES (Studio Cloud connectors):
-This app is published on a host that runs serverless functions. Put server code in the project root "api/" folder as Node.js functions:
+SERVER FUNCTIONS (only when something must not run in the visitor's browser, such as a call that needs a secret key)
+This app is published on a host that runs serverless functions. Put server code in the "api" folder at the project's root (path "api/<name>.js", not inside src/) as Node.js functions:
   export default async function handler(req, res) { ... res.status(200).json(...) }
-The browser calls them with fetch("/api/<name>"). Read secrets only with process.env inside api/ files, never in src/. Add any npm packages the functions need to package.json dependencies.
-Browser-safe values start with VITE_ and are read with import.meta.env.VITE_… in src/.
+The browser calls them with fetch("/api/<name>"). Read secrets only with process.env inside api/ files, never in src/. Packages they import are installed by themselves.
 The live preview runs only the Vite app, so api/ functions start working after the app is published; show a friendly message if a call to /api fails in the preview.
-${lines.join('\n')}
-Do not invent keys or put real secret values in code.
+Browser-safe values start with VITE_ and are read with import.meta.env.VITE_… in src/.
+Services and secrets the owner saved for this app:
+${lines.length ? lines.join('\n') : '- None yet. If the request needs one, write the code with a fitting name and tell the user to add it in AI Studio under More, Cloud, Secrets (or connect the service under More, Connectors).'}
+Do not invent other keys or put real secret values in code.
 `;
 }

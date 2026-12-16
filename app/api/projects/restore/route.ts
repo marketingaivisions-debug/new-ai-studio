@@ -10,10 +10,14 @@ export const maxDuration = 300;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PACKAGE_NAME = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+/** What the preview itself needs to run, whatever the project says */
+const KEEP = /^(index\.html|package(-lock)?\.json|(vite|postcss|tailwind)\.config\.\w+)$/;
 
 /**
  * Opens a saved project: writes its files into the fresh sandbox and installs the extra
  * packages its package.json lists. Only the owner can open a project (row-level security).
+ * With `replace` the project is open already and its saved files changed (a sync with GitHub):
+ * files the saved project no longer has leave the sandbox too.
  */
 export async function POST(request: NextRequest) {
   const sb = authForRequest(request);
@@ -58,6 +62,10 @@ export async function POST(request: NextRequest) {
       }
     }
     if (!written.length && skipped.length) throw new Error('None of the saved files could be written to the sandbox.');
+    if (body.replace === true && written.length) {
+      const there = (await provider.listFiles()).map((p) => p.replace(/\\/g, '/').replace(/^\.\//, ''));
+      for (const p of there) if (isSafeProjectPath(p) && !KEEP.test(p) && files[p] === undefined) await provider.deleteFile(p);
+    }
 
     let packages: string[] = [];
     if (packageJson) {

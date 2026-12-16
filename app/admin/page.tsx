@@ -17,7 +17,6 @@ import {
   Globe,
   KeyRound,
   LayoutDashboard,
-  Link2,
   Loader2,
   LogOut,
   MailCheck,
@@ -40,7 +39,7 @@ import {
 import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
 import { usePlanMode } from "@/components/lovable/usePlanMode";
-import { Dialog, ErrorNote, InfoNote, PasswordChecklist, TextInput } from "@/components/auth/AuthUI";
+import { Dialog, ErrorNote, PasswordChecklist, TextInput } from "@/components/auth/AuthUI";
 import { appConfig, modelAccessName, OTHER_MODELS, STUDIO_MODELS } from "@/config/app.config";
 import { brand } from "@/config/brand";
 import { useDialogFocus } from "@/lib/a11y/useDialogFocus";
@@ -62,7 +61,6 @@ type Stats = Record<
   | "claude_connected"
   | "ai_paused"
   | "ai_assigned"
-  | "ai_mismatch"
   | "ai_shared"
   | "builds_7d"
   | "sites_live"
@@ -90,7 +88,7 @@ type AdminUser = {
   claude_checked_at: string | null;
   claude_builds: number;
   claude_last_build_at: string | null;
-  /** The AI account (plan login email) an admin assigned; builds with their own plan must use it */
+  /** The AI account (plan login email) linked to them: the one they connected themselves, one person per account */
   assigned_ai_email: string | null;
   /** How many other people have the same AI account connected */
   ai_shared: number;
@@ -106,8 +104,6 @@ type AdminUser = {
   total_count: number;
 };
 type ClaudeState = "connected" | "signed_out" | "not_installed" | "api_key";
-/** Connected with an account other than the one assigned */
-const wrongAccount = (u: AdminUser) => !!u.assigned_ai_email && !!u.claude_email && u.claude_email.toLowerCase() !== u.assigned_ai_email.toLowerCase();
 const CLAUDE_LABEL: Record<ClaudeState | "never", string> = {
   connected: "Connected",
   signed_out: "Signed out",
@@ -155,6 +151,8 @@ const AUDIT_LABEL: Record<string, string> = {
   "user.ai_paused": "Paused AI",
   "user.ai_resumed": "Resumed AI",
   "user.ai_account_assigned": "Assigned AI account",
+  "user.ai_account_linked": "Connected their own AI account",
+  "user.ai_account_released": "Freed AI account",
   "user.ai_plan_signed_out": "Signed out AI plan on the server",
   "settings.ai_account_removed": "Removed a saved AI account",
   "user.workspace_ai": "Changed workspace AI key access",
@@ -162,6 +160,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.require_claude_code": "Changed the own AI plan rule",
   "settings.require_assigned_ai": "Changed the assigned AI account rule",
   "settings.auto_link_ai": "Changed automatic AI account linking",
+  "settings.ai_accounts_self_service": "Let everyone connect their own AI plan",
   "settings.model_access": "Changed which models each role can use",
 };
 
@@ -178,9 +177,6 @@ const MODEL_ROLES: ModelRole[] = ["customer", "support_admin", "finance_admin"];
 type BlockedModels = Record<ModelRole, string[]>;
 type AppSettings = {
   require_claude_code: boolean;
-  require_assigned_ai: boolean;
-  /** The first AI account a customer connects on their computer is assigned to them (report_claude_connection) */
-  auto_link_ai: boolean;
   blocked_models: BlockedModels;
 };
 
@@ -196,13 +192,11 @@ let settingsRequest: Promise<AppSettings> | null = null;
 function loadAppSettings(force = false): Promise<AppSettings> {
   if (!settingsRequest || force) {
     const request = Promise.resolve(
-      authClient()!.from("app_settings").select("require_claude_code, require_assigned_ai, auto_link_ai, blocked_models").single(),
+      authClient()!.from("app_settings").select("require_claude_code, blocked_models").single(),
     ).then(({ data, error }) => {
       if (error || !data) throw new Error(rpcError(error));
       return {
         require_claude_code: !!data.require_claude_code,
-        require_assigned_ai: !!data.require_assigned_ai,
-        auto_link_ai: !!data.auto_link_ai,
         blocked_models: toBlocked(data.blocked_models),
       };
     });
@@ -218,21 +212,6 @@ function loadAppSettings(force = false): Promise<AppSettings> {
 const rememberSettings = (s: AppSettings) => {
   settingsRequest = Promise.resolve(s);
 };
-
-function useAppSettings() {
-  const [settings, setSettings] = useState<AppSettings | null>(null);
-  useEffect(() => {
-    let alive = true;
-    loadAppSettings().then(
-      (s) => alive && setSettings(s),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return settings;
-}
 
 // ---------------------------------------------------------------- workspace AI key (app/api/admin/workspace-ai-key)
 
@@ -439,14 +418,6 @@ function Overview({ stats, can, onChanged, go }: { stats: Stats | null; can: (p:
     { label: "Admins", value: stats?.admins, icon: <ShieldCheck className="w-16 h-16" />, hint: "Super, Support, Finance" },
     { label: "AI plan connected", value: stats?.claude_connected, icon: <Sparkles className="w-16 h-16" />, hint: "Using their own AI plan", onClick: () => go("users", { claude: "connected" }) },
     {
-      label: "Wrong AI account",
-      value: stats?.ai_mismatch,
-      icon: <AlertTriangle className="w-16 h-16" />,
-      hint: "Not the account assigned to them",
-      onClick: () => go("users", { claude: "mismatch" }),
-      accent: !!stats?.ai_mismatch,
-    },
-    {
       label: "Shared AI accounts",
       value: stats?.ai_shared,
       icon: <Users className="w-16 h-16" />,
@@ -531,8 +502,8 @@ function Overview({ stats, can, onChanged, go }: { stats: Stats | null; can: (p:
                 {activity.map((a) => (
                   <li key={a.id} className="px-16 py-10 text-[13px]">
                     <span className="font-medium">{a.actor_email || "System"}</span>{" "}
-                    <span className="text-[var(--lm-ink-2)]">{(AUDIT_LABEL[a.action] || a.action).toLowerCase()}</span>{" "}
-                    <span className="font-medium">{a.target_email || "—"}</span>
+                    <span className="text-[var(--lm-ink-2)]">{(AUDIT_LABEL[a.action] || a.action).replace(/^./, (c) => c.toLowerCase())}</span>{" "}
+                    {a.target_email && <span className="font-medium">{a.target_email}</span>}
                     <div className="text-[12px] text-[var(--lm-ink-3)]">{timeAgo(a.created_at)}</div>
                   </li>
                 ))}
@@ -670,7 +641,6 @@ function UsersTab({
         ["Joined", (u) => u.created_at],
         ["Last sign-in", (u) => u.last_login_at],
         ["Added by", (u) => u.created_by_email],
-        ["Assigned AI account", (u) => u.assigned_ai_email],
         ["Connected AI account", (u) => u.claude_email],
         ["AI plan", (u) => planLabel(u.claude_plan)],
         ["AI paused", (u) => (u.ai_paused ? "Yes" : "No")],
@@ -747,7 +717,7 @@ function UsersTab({
     <div className="max-w-[1120px] mx-auto">
       <PageTitle
         title="User management"
-        sub="Add people, approve sign-ups, help them sign in, manage roles and AI accounts."
+        sub="Add people, approve sign-ups, help them sign in, manage roles and AI access."
         action={
           <div className="flex gap-8">
             <button className="lm-btn lm-btn-outline" onClick={exportCsv} disabled={exporting} title="Download the accounts that match your filters">
@@ -793,9 +763,7 @@ function UsersTab({
           <option value="">Any AI plan</option>
           <option value="connected">AI plan connected</option>
           <option value="not_connected">Not connected</option>
-          <option value="mismatch">Wrong AI account</option>
           <option value="shared">Shared AI account</option>
-          <option value="unassigned">No AI account assigned</option>
           <option value="paused">AI paused</option>
           <option value="workspace">Can use the workspace AI key</option>
         </select>
@@ -903,7 +871,6 @@ function UsersTab({
       <AddUserDialog
         open={adding}
         canAssignRoles={can("users.roles") && myRole === "super_admin"}
-        canAssignAi={can("ai.manage")}
         onClose={() => setAdding(false)}
         onCreated={(email) => {
           setSearch(email);
@@ -920,14 +887,10 @@ function UsersTab({
 function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminUser; me?: string; myRole?: LumenRole; can: (p: string) => boolean; onClose: () => void; onChanged: () => void }) {
   const [history, setHistory] = useState<LoginRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | "reject" | "suspend" | "delete" | "pause" | "password" | "assign">(null);
+  const [dialog, setDialog] = useState<null | "reject" | "suspend" | "delete" | "pause" | "password">(null);
   const isMe = user.id === me;
   const adminTarget = user.role !== "customer";
   const canTouch = !isMe && (!adminTarget || myRole === "super_admin");
-  const mismatch = wrongAccount(user);
-  // An AI account is assigned, but they haven't signed in to it yet
-  const waitingForSignIn = !!user.assigned_ai_email && !mismatch && !(user.claude_state === "connected" && !!user.claude_email);
-  const appSettings = useAppSettings();
   // AI plans connect inside AI Studio, each in a private folder on its server: admins can sign one out there
   const plansOnServer = usePlanMode()?.mode === "server";
   const planSignedIn = user.claude_state === "connected" || user.claude_state === "api_key";
@@ -942,8 +905,6 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
     setConfirmPlanOut(false);
     return { error: res?.ok && json.success ? null : { message: json.error || "Couldn't sign out their AI plan. Try again." } };
   };
-  // The workspace requires an assigned AI account and this customer has none, so they can't build with their plan
-  const blockedForNoAccount = !!appSettings?.require_assigned_ai && user.role === "customer" && !user.assigned_ai_email;
 
   const confirmEmail = async () => {
     setBusy("confirm");
@@ -1120,40 +1081,15 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                 <span className="inline-flex items-center h-22 px-8 rounded-full text-[12px] font-medium bg-[var(--lm-ok-bg)] text-[var(--lm-ok-ink)]">AI allowed</span>
               )}
             </div>
-            <div className="mt-12">
-              <div className="text-[12px] text-[var(--lm-ink-3)]">Assigned AI account</div>
-              <div className="mt-2">
-                <AssignedAccount user={user} editable={can("ai.manage") && (canTouch || isMe)} onAssign={() => setDialog("assign")} />
-              </div>
-            </div>
-            {waitingForSignIn && user.assigned_ai_email && <WaitingForSignIn email={user.assigned_ai_email} onServer={plansOnServer} />}
-            {blockedForNoAccount && (
-              <p role="status" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
-                <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
-                <span>
-                  {appSettings?.auto_link_ai
-                    ? `Your workspace requires an assigned AI account. Theirs is linked automatically when they connect their AI plan ${
-                        plansOnServer ? "in the AI tab" : "on their computer"
-                      }, or you can assign one now.`
-                    : "Your workspace requires an assigned AI account, so they can't build with their own AI plan until you assign one."}
-                </span>
-              </p>
-            )}
-            {mismatch && (
-              <p role="alert" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
-                <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
-                <span>
-                  They connected {user.claude_email}, not the account assigned to them. Builds with their own AI plan are refused until they sign in
-                  with {user.assigned_ai_email}.
-                </span>
-              </p>
-            )}
             {user.ai_shared > 0 && (
               <p role="alert" className="mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
                 <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
                 <span>
                   {user.ai_shared === 1 ? "1 other person has" : `${user.ai_shared} other people have`} connected the same AI account (
-                  {user.claude_email}). Each AI plan should belong to one person: assign everyone their own account.
+                  {user.claude_email}). Each AI account belongs to one person at a time:{" "}
+                  {!!user.assigned_ai_email && user.assigned_ai_email.toLowerCase() === user.claude_email?.toLowerCase()
+                    ? "this one is linked to them, so the others need to connect their own."
+                    : "the first of them to use it keeps it, so the others need to connect their own."}
                 </span>
               </p>
             )}
@@ -1197,7 +1133,10 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                   </>
                 ) : (
                   <div className="flex items-center justify-between gap-8">
-                    <span>Their AI plan is connected on this server. You can sign it out; only they can connect it again.</span>
+                    <span>
+                      Their AI plan is connected on this server. You can sign it out, which also frees their AI account; only they can connect
+                      it again.
+                    </span>
                     <button className="lm-btn lm-btn-outline !h-30 !px-10 shrink-0" disabled={!!busy} onClick={() => setConfirmPlanOut(true)}>
                       <LogOut className="w-14 h-14" /> Sign out AI plan
                     </button>
@@ -1282,7 +1221,6 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
         }}
       />
       <TempPasswordDialog open={dialog === "password"} user={user} onClose={() => setDialog(null)} onDone={onChanged} />
-      <AssignAccountDialog open={dialog === "assign"} user={user} onClose={() => setDialog(null)} onChanged={onChanged} />
       <DeleteDialog
         open={dialog === "delete"}
         email={user.email}
@@ -1376,9 +1314,13 @@ function AuditTab() {
 function auditDetails(a: AuditRow) {
   const d = a.details || {};
   const parts: string[] = [];
-  if (a.action === "user.ai_account_assigned") {
+  if (a.action === "user.ai_account_assigned" || a.action === "user.ai_account_linked") {
     parts.push(`${d.from ? String(d.from) : "None"} → ${d.to ? String(d.to) : "None"}`);
     if (d.auto) parts.push("Linked automatically when they connected it");
+  } else if (a.action === "user.ai_account_released") {
+    if (d.from) parts.push(`${String(d.from)} is free to connect again`);
+  } else if (a.action === "settings.ai_accounts_self_service") {
+    parts.push("Admins no longer assign AI accounts. Each AI account belongs to the one person who connected it.");
   } else if (a.action === "user.ai_plan_signed_out") {
     if (d.account) parts.push(`AI account: ${String(d.account)}`);
   } else if (a.action === "settings.auto_link_ai") {
@@ -1425,25 +1367,11 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
   const plansOnServer = planMode?.mode === "server";
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [saving, setSaving] = useState<"claude" | "assigned" | "autolink" | null>(null);
-  // Approved customers, and how many of them have no AI account assigned (they can't build with their plan while the rule is on)
-  const [customers, setCustomers] = useState<{ approved: number; unassigned: number } | null>(null);
+  const [saving, setSaving] = useState<"claude" | null>(null);
 
   useEffect(() => {
     loadAppSettings(true).then(setSettings, (e: Error) => setLoadError(e.message));
-    const count = (claude: string | null) =>
-      Promise.resolve(
-        authClient()!.rpc("admin_list_users", { p_search: null, p_status: "approved", p_role: "customer", p_limit: 1, p_offset: 0, p_claude: claude }),
-      ).then(({ data, error }) => {
-        if (error) throw new Error(rpcError(error));
-        return Number(((data as AdminUser[]) || [])[0]?.total_count ?? 0);
-      });
-    Promise.all([count(null), count("unassigned")]).then(
-      ([approved, unassigned]) => setCustomers({ approved, unassigned }),
-      () => {},
-    );
   }, []);
-  const unassigned = customers?.unassigned ?? 0;
 
   const update = (next: AppSettings) => {
     setSettings(next);
@@ -1459,36 +1387,6 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
     update({ ...settings, require_claude_code: value });
     toast.success(value ? "Customers now build with their own AI plan." : "Customers can use any AI option again.");
   };
-
-  const saveAssigned = async (value: boolean) => {
-    if (!settings) return;
-    setSaving("assigned");
-    const { error } = await authClient()!.rpc("admin_set_require_assigned_ai", { p_value: value });
-    setSaving(null);
-    if (error) return void toast.error(rpcError(error));
-    update({ ...settings, require_assigned_ai: value });
-    toast.success(
-      value
-        ? "Customers now need an AI account assigned by you before they can build with their plan."
-        : "Customers can build with their plan without an assigned AI account.",
-    );
-  };
-
-  const saveAutoLink = async (value: boolean) => {
-    if (!settings) return;
-    setSaving("autolink");
-    const { error } = await authClient()!.rpc("admin_set_auto_link_ai", { p_value: value });
-    setSaving(null);
-    if (error) return void toast.error(rpcError(error));
-    update({ ...settings, auto_link_ai: value });
-    toast.success(
-      value
-        ? "The first AI account each customer connects on their computer is now assigned to them."
-        : "AI accounts are no longer linked automatically. Assign them in User management.",
-    );
-  };
-
-  const showUnassigned = () => go("users", { status: "approved", role: "customer", claude: "unassigned" });
 
   return (
     <div className="max-w-[760px] mx-auto">
@@ -1509,7 +1407,7 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
             </h2>
             <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
               When on, customers can only build with their own AI plan,{" "}
-              {plansOnServer ? "connected in the AI tab with their own account" : "signed in on their own computer"}. API keys and other AI
+              {plansOnServer ? "connected under More, in AI, with their own account" : "signed in on their own computer"}. API keys and other AI
               options are hidden from them and refused by the server. Admin roles keep every option.
             </p>
           </div>
@@ -1523,15 +1421,16 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
         <p className="mt-14 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
           {plansOnServer ? (
             <>
-              Each person connects their own AI plan in the AI tab: they sign in on the official sign-in page, and the sign-in stays in a
+              Each person connects their own AI plan under More, in AI: they sign in on the official sign-in page, and the sign-in stays in a
               private folder on this server that only their builds use. AI Studio never sees their password and never reads the sign-in.
-              To stop one person from building, open them in User management and choose Pause AI, or Sign out AI plan.
+              Each AI account belongs to the one person who connected it, so an account already connected to someone else is refused. To
+              stop one person from building, open them in User management and choose Pause AI, or Sign out AI plan.
             </>
           ) : (
             <>
               A customer&apos;s AI plan only works when they run AI Studio on their own computer. AI Studio records which AI account and plan
-              they connected, and never stores their login. To stop one person from building, open them in User management and choose Pause
-              AI.
+              they connected, and never stores their login. Each AI account belongs to the one person who connected it, so an account already
+              connected to someone else is refused. To stop one person from building, open them in User management and choose Pause AI.
             </>
           )}
         </p>
@@ -1544,69 +1443,6 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
             </span>
           </p>
         )}
-      </section>
-
-      <section className="lm-card p-20 mt-16" aria-labelledby="set-assigned">
-        <div className="flex items-start justify-between gap-16">
-          <div>
-            <h2 id="set-assigned" className="text-[15px] font-semibold">
-              Customers need an assigned AI account
-            </h2>
-            <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
-              When on, a customer can only build with their own AI plan once they have an assigned AI account: one you assign in User
-              management, or the one linked automatically (below). Until then, the server refuses their builds and AI Studio tells them what
-              to do. Admin roles are not affected.
-            </p>
-          </div>
-          <ToggleSwitch
-            checked={settings ? settings.require_assigned_ai : null}
-            label="Require an assigned AI account for customers"
-            busy={saving === "assigned"}
-            onChange={saveAssigned}
-          />
-        </div>
-        {customers &&
-          (customers.approved === 0 ? (
-            <p className="mt-14 text-[13px] text-[var(--lm-ink-3)]">No approved customers yet.</p>
-          ) : unassigned > 0 ? (
-            <div
-              className={`mt-14 flex flex-wrap items-center gap-x-10 gap-y-8 rounded-10 px-12 py-10 text-[13px] ${
-                settings?.require_assigned_ai ? "bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]" : "bg-[var(--lm-chip)] text-[var(--lm-ink-2)]"
-              }`}
-            >
-              {settings?.require_assigned_ai && <AlertTriangle className="w-16 h-16 shrink-0" aria-hidden />}
-              <span className="flex-1 min-w-[200px]">
-                {unassigned === 1 ? "1 approved customer has" : `${unassigned} approved customers have`} no AI account assigned
-                {settings?.require_assigned_ai ? ", so they can't build with their own plan." : "."}
-              </span>
-              <button type="button" className="lm-btn lm-btn-outline !h-30" onClick={showUnassigned}>
-                Show them
-              </button>
-            </div>
-          ) : (
-            <p className="mt-14 flex items-center gap-6 text-[13px] text-[var(--lm-ok-ink)]">
-              <Check className="w-14 h-14 shrink-0" aria-hidden /> Every approved customer has an AI account assigned.
-            </p>
-          ))}
-
-        <div className="mt-16 pt-16 border-t border-[var(--lm-line)] flex items-start justify-between gap-16">
-          <div>
-            <h3 id="set-auto-link" className="text-[14px] font-semibold">
-              Link AI accounts automatically
-            </h3>
-            <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
-              When on, the first AI account a customer connects {plansOnServer ? "in the AI tab" : "on their own computer"} is assigned to
-              them, unless it already belongs to someone else. After that they can only build while signed in to it. You can still change it from their account in User
-              management.
-            </p>
-          </div>
-          <ToggleSwitch
-            checked={settings ? settings.auto_link_ai : null}
-            label="Link AI accounts automatically"
-            busy={saving === "autolink"}
-            onChange={saveAutoLink}
-          />
-        </div>
       </section>
 
       {settings ? (
@@ -2140,16 +1976,13 @@ function ModelAccessCard({ saved, ownPlanOnly, onSaved }: { saved: BlockedModels
 
 function ClaudeCell({ user }: { user: AdminUser }) {
   const state = user.claude_state || "never";
-  // Assigned an AI account but never connected one: they still have to sign in to it on their computer
-  const waiting = state === "never" && !!user.assigned_ai_email;
-  const tone =
-    state === "connected" ? "bg-[var(--lm-ok)]" : waiting || state === "api_key" || state === "signed_out" ? "bg-[var(--lm-warn)]" : "bg-[var(--lm-ink-3)]";
-  const warning = wrongAccount(user) ? "Wrong account" : user.ai_shared > 0 ? "Shared" : null;
+  const tone = state === "connected" ? "bg-[var(--lm-ok)]" : state === "api_key" || state === "signed_out" ? "bg-[var(--lm-warn)]" : "bg-[var(--lm-ink-3)]";
+  const warning = user.ai_shared > 0 ? "Shared" : null;
   return (
     <span className="inline-flex items-center gap-6" title={user.claude_email || undefined}>
       <span className={`lm-dot ${tone}`} />
       <span className={state === "connected" ? "" : "text-[var(--lm-ink-3)]"}>
-        {waiting ? "Waiting for sign-in" : CLAUDE_LABEL[state]}
+        {CLAUDE_LABEL[state]}
         {state === "connected" && user.claude_plan ? ` · ${planLabel(user.claude_plan)}` : ""}
       </span>
       {warning && (
@@ -2222,13 +2055,11 @@ const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
 function AddUserDialog({
   open,
   canAssignRoles,
-  canAssignAi,
   onClose,
   onCreated,
 }: {
   open: boolean;
   canAssignRoles: boolean;
-  canAssignAi: boolean;
   onClose: () => void;
   onCreated: (email: string) => void;
 }) {
@@ -2237,13 +2068,10 @@ function AddUserDialog({
   const [role, setRole] = useState<LumenRole>("customer");
   const [password, setPassword] = useState("");
   const [mustChange, setMustChange] = useState(true);
-  const [aiEmail, setAiEmail] = useState("");
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ email: string; password: string; mustChange: boolean } | null>(null);
-  const appSettings = useAppSettings();
-  const aiAccountNeeded = !!appSettings?.require_assigned_ai && role === "customer";
 
   useEffect(() => {
     if (open) {
@@ -2252,7 +2080,6 @@ function AddUserDialog({
       setRole("customer");
       setPassword(generatePassword());
       setMustChange(true);
-      setAiEmail("");
       setTouched(false);
       setError("");
       setDone(null);
@@ -2263,7 +2090,6 @@ function AddUserDialog({
     name: !name.trim() ? "Enter their name." : "",
     email: !isEmail(email) ? "Enter a valid email address." : "",
     password: !passwordIsStrong(password) ? "The password doesn't meet all the rules yet." : "",
-    ai: aiEmail.trim() && !isEmail(aiEmail) ? "Enter a valid email, or leave it empty." : "",
   };
   const show = (k: keyof typeof problems) => (touched ? problems[k] : "");
 
@@ -2280,7 +2106,6 @@ function AddUserDialog({
         role,
         password,
         must_change_password: mustChange,
-        ai_email: aiEmail.trim() || null,
       });
       setDone({ email: email.trim().toLowerCase(), password, mustChange });
       onCreated(email.trim().toLowerCase());
@@ -2352,21 +2177,7 @@ function AddUserDialog({
               <input type="checkbox" className="mt-3" checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} />
               <span>Ask them to choose their own password the first time they sign in (recommended)</span>
             </label>
-            {canAssignAi && (
-              <label className="flex flex-col gap-6">
-                <span className="text-[13px] font-medium">
-                  AI account{" "}
-                  <span className="font-normal text-[var(--lm-ink-3)]">{aiAccountNeeded ? "(needed before they can build)" : "(optional)"}</span>
-                </span>
-                <TextInput type="email" value={aiEmail} onChange={(e) => setAiEmail(e.target.value)} invalid={!!show("ai")} autoComplete="off" placeholder="The email of their AI plan or seat" />
-                <span className="text-[12px] text-[var(--lm-ink-3)]">
-                  {show("ai") ||
-                    (aiAccountNeeded
-                      ? "Your workspace requires an assigned AI account: without one, they can't build with their own plan. They can only build while signed in to this account, and each AI account can belong to one person."
-                      : "When set, they can only build with their own plan while signed in to this account. Each AI account can belong to one person.")}
-                </span>
-              </label>
-            )}
+            <p className="text-[12px] text-[var(--lm-ink-3)]">They connect their own AI plan themselves, under More in AI, after they sign in.</p>
           </div>
           {error && (
             <div className="mt-12">
@@ -2656,438 +2467,6 @@ function WorkspaceAccess({
         )}
       </div>
     </>
-  );
-}
-
-/** The AI account an admin assigns: the email of the plan or seat this person must build with. */
-/**
- * What to send someone so they can connect the AI account assigned to them: they sign in themselves, on their
- * own computer, or in the AI tab when AI plans connect on this server.
- */
-const aiSignInSteps = (email: string, onServer: boolean) =>
-  (onServer
-    ? [
-        "How to connect your AI plan to AI Studio:",
-        "1. Sign in to AI Studio and open the AI tab.",
-        "2. Press Connect your AI plan, then Open the sign-in page.",
-        `3. Sign in there with ${email} and approve. If a login code is needed, it is sent to that email.`,
-        "4. Copy the code the page shows, paste it in the AI tab and press Connect. You'll show as Connected.",
-      ]
-    : [
-        "How to connect your AI plan to AI Studio:",
-        "1. Run AI Studio on your own computer and open the AI tab. An AI plan can't connect on the online site.",
-        "2. If the AI program isn't installed, install it with the command shown there.",
-        `3. In a terminal on that computer, run: claude auth login`,
-        `   Sign in with ${email}. The login code is sent to that email.`,
-        "4. In the AI tab, press Check again. You'll show as Connected.",
-      ]
-  ).join("\n");
-
-/**
- * An AI account is assigned but they haven't signed in to it yet. "Connected" comes from their own sign-in:
- * AI Studio can't sign in for them.
- */
-function WaitingForSignIn({ email, onServer }: { email: string; onServer: boolean }) {
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(aiSignInSteps(email, onServer));
-      toast.success("Sign-in steps copied. Send them to this person.");
-    } catch {
-      toast.error("Couldn't copy the steps.");
-    }
-  };
-  return (
-    <div role="status" className="mt-10 rounded-10 bg-[var(--lm-chip)] px-12 py-10 text-[12px] leading-[18px] text-[var(--lm-ink-2)]">
-      <div className="flex gap-6">
-        <Clock className="w-14 h-14 shrink-0 mt-2" aria-hidden />
-        {onServer ? (
-          <span>
-            Waiting for them to connect. They show as Connected once they press Connect your AI plan in the AI tab and sign in to{" "}
-            <b className="font-medium break-all">{email}</b> on the official sign-in page. AI Studio can&apos;t sign in for them.
-          </span>
-        ) : (
-          <span>
-            Waiting for them to sign in. They show as Connected once they sign in to <b className="font-medium break-all">{email}</b> in the AI
-            tab of AI Studio running on their own computer. That&apos;s when the login code is emailed to that address. AI Studio can&apos;t sign
-            in for them, and an AI plan can&apos;t connect on the online site.
-          </span>
-        )}
-      </div>
-      <button type="button" className="lm-btn lm-btn-outline !h-28 !px-10 mt-8" onClick={copy}>
-        <Copy className="w-12 h-12" aria-hidden /> Copy sign-in steps for them
-      </button>
-    </div>
-  );
-}
-
-/** The AI account assigned to someone, and the button that opens the window to choose it. */
-function AssignedAccount({ user, editable, onAssign }: { user: AdminUser; editable: boolean; onAssign: () => void }) {
-  return (
-    <div className="flex items-center justify-between gap-8">
-      <span className={user.assigned_ai_email ? "break-all" : "text-[var(--lm-ink-3)]"}>{user.assigned_ai_email || "None assigned"}</span>
-      {editable && (
-        <button
-          type="button"
-          className="lm-btn lm-btn-outline !h-30 !px-10 shrink-0"
-          onClick={onAssign}
-          aria-label={user.assigned_ai_email ? `Change the AI account assigned to ${user.email}` : `Assign an AI account to ${user.email}`}
-        >
-          <Link2 className="w-14 h-14" aria-hidden /> {user.assigned_ai_email ? "Change" : "Assign"}
-        </button>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- AI accounts (admin_ai_accounts)
-
-/** An account in the workspace's list of AI accounts. Every account ever assigned stays in it, so a free seat can go to someone else. */
-type AiAccountRow = {
-  email: string;
-  added_at: string;
-  assigned_user: string | null;
-  assigned_email: string | null;
-  assigned_name: string | null;
-  /** People who have it signed in on their computer */
-  connected_by: { id: string; email: string; name: string | null }[];
-};
-
-/** The workspace's AI accounts, read while `active` (while a window that needs them is open). */
-function useAiAccountList(active: boolean) {
-  const [accounts, setAccounts] = useState<AiAccountRow[] | null>(null);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    const { data, error } = await authClient()!.rpc("admin_ai_accounts");
-    if (error) return void setError(rpcError(error));
-    setError("");
-    setAccounts(((data as AiAccountRow[] | null) || []).map((a) => ({ ...a, connected_by: Array.isArray(a.connected_by) ? a.connected_by : [] })));
-  }, []);
-  useEffect(() => {
-    if (active) load();
-  }, [active, load]);
-  return { accounts, error, reload: load };
-}
-
-const OTHER_ACCOUNT = "__other__";
-const personName = (p: { email: string; name: string | null }) => p.name || p.email;
-const listNames = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`);
-
-/**
- * Choose the AI account someone builds with: the one they connected, one from the workspace's list, or
- * another email. They still sign in to it themselves, on their own computer or in the AI tab when AI plans
- * connect on this server (AI Studio never signs in for anyone); this records which account is theirs. Each
- * account can belong to one person.
- */
-function AssignAccountDialog({ open, user, onClose, onChanged }: { open: boolean; user: AdminUser; onClose: () => void; onChanged: () => void }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <Dialog open={open} onClose={busy ? undefined : onClose} labelledBy="assign-ai-title">
-      <AssignAccountForm user={user} onBusy={setBusy} onClose={onClose} onChanged={onChanged} />
-    </Dialog>
-  );
-}
-
-function AssignAccountForm({ user, onBusy, onClose, onChanged }: { user: AdminUser; onBusy: (busy: boolean) => void; onClose: () => void; onChanged: () => void }) {
-  const { accounts, error: listError, reload } = useAiAccountList(true);
-  const appSettings = useAppSettings();
-  const plansOnServer = usePlanMode()?.mode === "server";
-  const current = user.assigned_ai_email?.trim().toLowerCase() || null;
-  // The account they connected, as AI Studio last saw it
-  const connected = user.claude_state === "connected" && user.claude_email ? user.claude_email.trim().toLowerCase() : null;
-  const [choice, setChoice] = useState(() => current || connected || OTHER_ACCOUNT);
-  const [other, setOther] = useState("");
-  const [busy, setBusyState] = useState<"assign" | "remove" | null>(null);
-  const [dropping, setDropping] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const setBusy = (b: "assign" | "remove" | null) => {
-    setBusyState(b);
-    onBusy(!!b);
-  };
-
-  // An account that belongs to someone else can't be chosen: start from a new email instead
-  useEffect(() => {
-    if (!accounts || choice === OTHER_ACCOUNT) return;
-    const a = accounts.find((x) => x.email === choice);
-    if (a?.assigned_user && a.assigned_user !== user.id) setChoice(OTHER_ACCOUNT);
-  }, [accounts, choice, user.id]);
-
-  const takenBy = (email: string) => {
-    const a = accounts?.find((x) => x.email === email);
-    return a?.assigned_user && a.assigned_user !== user.id ? a : null;
-  };
-  // Their current account first, then free ones, then the ones other people have
-  const listed = useMemo(() => {
-    if (!accounts) return null;
-    const rows = accounts.filter((a) => a.email !== connected);
-    if (current && current !== connected && !rows.some((a) => a.email === current)) {
-      rows.push({ email: current, added_at: "", assigned_user: user.id, assigned_email: user.email, assigned_name: user.full_name, connected_by: [] });
-    }
-    const rank = (a: AiAccountRow) => (a.email === current ? 0 : !a.assigned_user ? 1 : 2);
-    return rows.sort((x, y) => rank(x) - rank(y) || x.email.localeCompare(y.email));
-  }, [accounts, connected, current, user.id, user.email, user.full_name]);
-
-  const chosen = choice === OTHER_ACCOUNT ? other.trim().toLowerCase() : choice;
-  const connectedTaken = connected ? takenBy(connected) : null;
-
-  const assign = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    if (!chosen) return void setError(choice === OTHER_ACCOUNT ? "Enter the email of their AI account." : "Choose an AI account.");
-    if (!isEmail(chosen)) return void setError("Enter a valid email address.");
-    if (chosen === current) return onClose();
-    setBusy("assign");
-    const { error } = await authClient()!.rpc("admin_set_ai_account", { p_user: user.id, p_email: chosen });
-    setBusy(null);
-    if (error) return void setError(rpcError(error));
-    toast.success(
-      chosen === connected
-        ? `${chosen} assigned to ${user.email}.`
-        : `${chosen} assigned to ${user.email}. They show as Connected once they ${
-            plansOnServer ? "connect it in the AI tab" : "sign in to it on their own computer"
-          }.`,
-    );
-    onChanged();
-    onClose();
-  };
-
-  const unassign = async () => {
-    setError("");
-    setBusy("remove");
-    const { error } = await authClient()!.rpc("admin_set_ai_account", { p_user: user.id, p_email: null });
-    setBusy(null);
-    if (error) return void setError(rpcError(error));
-    const blocked = !!appSettings?.require_assigned_ai && user.role === "customer";
-    toast.success(
-      blocked
-        ? `AI account removed from ${user.email}. They can't build with their own plan until you assign another one.`
-        : `AI account removed from ${user.email}.`,
-    );
-    onChanged();
-    onClose();
-  };
-
-  const drop = async (email: string) => {
-    setError("");
-    setDropping(email);
-    const { error } = await authClient()!.rpc("admin_remove_ai_account", { p_email: email });
-    setDropping(null);
-    if (error) return void setError(rpcError(error));
-    if (choice === email) setChoice(OTHER_ACCOUNT);
-    toast.success(`${email} removed from the saved AI accounts.`);
-    reload();
-  };
-
-  const sectionTitle = "text-[12px] font-medium text-[var(--lm-ink-3)]";
-  const sharedWith = user.ai_shared;
-
-  return (
-    <form onSubmit={assign} noValidate>
-      {/* Focus starts on the title: the choices below load after the window opens */}
-      <h2 id="assign-ai-title" tabIndex={-1} data-autofocus className="text-[18px] font-semibold tracking-[-0.01em] outline-none">
-        Assign an AI account
-      </h2>
-      <p className="mt-6 text-[14px] leading-[21px] text-[var(--lm-ink-2)]">
-        Choose the AI account <b className="font-medium text-[var(--lm-ink)] break-all">{user.full_name || user.email}</b> builds with. They sign in to
-        it themselves, in the AI tab{plansOnServer ? "" : " on their own computer"}: AI Studio never signs in for them, and each account can
-        belong to one person.
-      </p>
-
-      <fieldset className="mt-16 flex flex-col gap-14">
-        <legend className="sr-only">AI account for {user.email}</legend>
-
-        {connected && (
-          <div>
-            <div className={sectionTitle}>Signed in on their computer</div>
-            <div className="mt-6">
-              <AccountOption
-                value={connected}
-                checked={choice === connected}
-                disabled={!!connectedTaken}
-                onSelect={() => setChoice(connected)}
-                title={connected}
-                meta={[
-                  current === connected ? "Assigned to them now" : null,
-                  planLabel(user.claude_plan) ? `${planLabel(user.claude_plan)} plan` : null,
-                  user.claude_checked_at ? `checked ${timeAgo(user.claude_checked_at)}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                warn={
-                  connectedTaken
-                    ? `Assigned to ${personName({ email: connectedTaken.assigned_email || "", name: connectedTaken.assigned_name })}`
-                    : sharedWith > 0
-                      ? `${sharedWith === 1 ? "1 other person has" : `${sharedWith} other people have`} it signed in too. Each AI plan should belong to one person.`
-                      : null
-                }
-              />
-            </div>
-          </div>
-        )}
-
-        <div>
-          <div className={sectionTitle}>Saved AI accounts</div>
-          <div className="mt-6">
-            {listError ? (
-              <ErrorNote>Couldn&apos;t load the saved AI accounts: {listError}</ErrorNote>
-            ) : !listed ? (
-              <p className="flex items-center gap-8 text-[13px] text-[var(--lm-ink-3)]">
-                <Loader2 className="w-14 h-14 animate-spin" aria-hidden /> Loading…
-              </p>
-            ) : listed.length === 0 ? (
-              <p className="text-[13px] leading-[19px] text-[var(--lm-ink-3)]">
-                None saved yet. Every AI account you assign is saved here, so you can give it to someone else later.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-6 max-h-[236px] overflow-y-auto lm-scroll">
-                {listed.map((a) => {
-                  const mine = a.email === current;
-                  const taken = a.assigned_user && !mine;
-                  const others = a.connected_by.filter((p) => p.id !== user.id && p.id !== a.assigned_user).map(personName);
-                  return (
-                    <AccountOption
-                      key={a.email}
-                      value={a.email}
-                      checked={choice === a.email}
-                      disabled={!!taken}
-                      onSelect={() => setChoice(a.email)}
-                      title={a.email}
-                      meta={mine ? "Assigned to them now" : taken ? `Assigned to ${personName({ email: a.assigned_email || "", name: a.assigned_name })}` : "Free"}
-                      warn={others.length ? `Signed in on ${listNames(others)}'s computer` : null}
-                      action={
-                        !a.assigned_user ? (
-                          <button
-                            type="button"
-                            className="lm-btn lm-btn-ghost lm-icon-btn !w-28 !h-28 shrink-0"
-                            onClick={() => drop(a.email)}
-                            disabled={!!dropping || !!busy}
-                            aria-label={`Remove ${a.email} from the saved AI accounts`}
-                            title="Remove from the saved AI accounts"
-                          >
-                            {dropping === a.email ? <Loader2 className="w-14 h-14 animate-spin" /> : <Trash2 className="w-14 h-14" />}
-                          </button>
-                        ) : null
-                      }
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div>
-          <div className={sectionTitle}>Or enter one</div>
-          <div
-            className={`mt-6 rounded-10 border px-12 py-10 transition-colors ${
-              choice === OTHER_ACCOUNT ? "border-[var(--lm-ink)] bg-[var(--lm-tab-on)]" : "border-[var(--lm-line)]"
-            }`}
-          >
-            <label className="flex items-center gap-10 cursor-pointer text-[13px] font-medium">
-              <input type="radio" name="ai-account-choice" checked={choice === OTHER_ACCOUNT} onChange={() => setChoice(OTHER_ACCOUNT)} />
-              Another account
-            </label>
-            <input
-              className="lm-input !h-34 !text-[13px] mt-8"
-              type="email"
-              value={other}
-              onChange={(e) => {
-                setOther(e.target.value);
-                setChoice(OTHER_ACCOUNT);
-              }}
-              placeholder="The email of their AI plan or team seat"
-              aria-label="Email of another AI account"
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
-        </div>
-      </fieldset>
-
-      <div className="mt-14">
-        <InfoNote>
-          {plansOnServer ? (
-            <>
-              Each AI account belongs to one person, who connects it themselves in the AI tab; only their own builds use it. To let people
-              build with your access instead, turn on <b className="font-medium">Can build with the workspace AI key</b> for them in their
-              account details.
-            </>
-          ) : (
-            <>
-              Each AI account belongs to one person and only works on the computer where they signed in to it, not on the online site. To
-              let people build online with your access, turn on <b className="font-medium">Can build with the workspace AI key</b> for them in
-              their account details.
-            </>
-          )}
-        </InfoNote>
-      </div>
-
-      {error && (
-        <div className="mt-12">
-          <ErrorNote>{error}</ErrorNote>
-        </div>
-      )}
-
-      <div className="mt-18 flex flex-wrap items-center justify-end gap-8">
-        {current && (
-          <button type="button" className="lm-btn lm-btn-ghost !text-[var(--lm-danger-ink)] mr-auto" onClick={unassign} disabled={!!busy}>
-            {busy === "remove" && <Loader2 className="w-14 h-14 animate-spin" />} Remove assignment
-          </button>
-        )}
-        <button type="button" className="lm-btn lm-btn-ghost" onClick={onClose} disabled={!!busy}>
-          Cancel
-        </button>
-        <button type="submit" className="lm-btn lm-btn-dark" disabled={!!busy || (choice !== OTHER_ACCOUNT && choice === current)}>
-          {busy === "assign" ? <Loader2 className="w-14 h-14 animate-spin" /> : <Link2 className="w-14 h-14" aria-hidden />} Assign
-        </button>
-      </div>
-    </form>
-  );
-}
-
-/** One choice in the "Assign an AI account" window. */
-function AccountOption({
-  value,
-  checked,
-  disabled,
-  onSelect,
-  title,
-  meta,
-  warn,
-  action,
-}: {
-  value: string;
-  checked: boolean;
-  disabled?: boolean;
-  onSelect: () => void;
-  title: string;
-  meta?: string | null;
-  warn?: string | null;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div
-      className={`flex items-start gap-8 rounded-10 border px-12 py-10 transition-colors ${
-        checked ? "border-[var(--lm-ink)] bg-[var(--lm-tab-on)]" : "border-[var(--lm-line)]"
-      } ${disabled ? "bg-[var(--lm-chip)]" : ""}`}
-    >
-      <label className={`flex-1 min-w-0 flex items-start gap-10 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}>
-        <input
-          type="radio"
-          name="ai-account-choice"
-          className="mt-3 shrink-0"
-          value={value}
-          checked={checked}
-          disabled={disabled}
-          onChange={onSelect}
-        />
-        <span className="min-w-0">
-          <span className={`block text-[13px] font-medium break-all ${disabled ? "text-[var(--lm-ink-3)]" : ""}`}>{title}</span>
-          {meta && <span className="block mt-2 text-[12px] text-[var(--lm-ink-3)]">{meta}</span>}
-          {warn && <span className="block mt-2 text-[12px] leading-[17px] text-[var(--lm-warn-ink)]">{warn}</span>}
-        </span>
-      </label>
-      {action}
-    </div>
   );
 }
 

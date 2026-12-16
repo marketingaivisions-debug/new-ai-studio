@@ -514,6 +514,29 @@ async function removeConnector(userId: string, body: any) {
   return { removed: id };
 }
 
+/** Removes one key the owner added themselves; their other keys stay */
+async function removeSecret(userId: string, body: any) {
+  const site = await ownSite(userId, body.siteId);
+  const key = String(body.key ?? "");
+  const { data: row } = await db.from("site_connectors").select("*").eq("site_id", site.id).eq("connector", "custom").maybeSingle();
+  const { [key]: open, ...publicValues } = (row?.public_values ?? {}) as Record<string, string>;
+  const { [key]: hint, ...hints } = (row?.secret_hints ?? {}) as Record<string, string>;
+  if (!KEY_NAME.test(key) || (open === undefined && hint === undefined)) throw new Fail(404, "This secret no longer exists.");
+  const list = await host(`/v10/projects/${site.hosting_project_id}/env`);
+  for (const e of list?.envs ?? []) {
+    if (e.key !== key) continue;
+    await host(`/v9/projects/${site.hosting_project_id}/env/${e.id}`, { method: "DELETE" }).catch((err) => {
+      if (!(err instanceof Fail && err.status === 404)) throw err;
+    });
+  }
+  const left = Object.keys(publicValues).length + Object.keys(hints).length;
+  const { error } = left
+    ? await db.from("site_connectors").update({ public_values: publicValues, secret_hints: hints, updated_at: new Date().toISOString() }).eq("id", row.id)
+    : await db.from("site_connectors").delete().eq("id", row.id);
+  if (error) throw new Fail(500, "Could not save the change.");
+  return { removed: key, needsRepublish: site.status === "live" };
+}
+
 async function deleteSite(userId: string, body: any) {
   const site = await ownSite(userId, body.siteId);
   if (site.hosting_project_id) {
@@ -553,6 +576,8 @@ Deno.serve(async (req) => {
         return json(await setConnector(userId, body));
       case "remove_connector":
         return json(await removeConnector(userId, body));
+      case "remove_secret":
+        return json(await removeSecret(userId, body));
       case "delete_site":
         return json(await deleteSite(userId, body));
       default:

@@ -25,7 +25,7 @@ const fail = (status: number, error: string, extra: Record<string, unknown> = {}
 
 const SIGNED_OUT: EngineStatus = { installed: true, path: null, signedIn: false, detail: 'Not connected yet.' };
 
-type Verdict = { assigned: string | null; verdict: 'ok' | 'mismatch' | 'taken' };
+type Verdict = { verdict: 'ok' | 'taken' };
 
 /** Where AI plans connect here (for wording in the AI tab and Admin), and whether sign-ins outlast a restart. */
 export async function GET() {
@@ -83,23 +83,21 @@ export async function POST(request: NextRequest) {
     const status = await engineStatus('claude-code', home);
     if (status.signedIn !== true) return fail(400, 'The sign-in did not finish. Start again.');
 
-    // Recorded first: with automatic linking on, a first connection assigns the account to them
+    // Recorded first: connecting links the AI account to them, unless another AI Studio account has it
     await reportPlanConnection(request, status).catch(() => false);
     const email = status.account?.email ?? null;
     const { data, error } = await sb.rpc('verify_ai_account', { p_email: email });
     const verdict = error ? null : (data as Verdict | null);
 
-    if (verdict && verdict.verdict !== 'ok') {
-      // One AI account per person: a plan that isn't theirs to use is signed out right away
+    if (verdict?.verdict === 'taken') {
+      // One AI account per person: a plan that is already someone else's is signed out right away
       await signOutPlan(home).catch(() => {});
       forgetPlanStatus(home);
       await reportPlanConnection(request, SIGNED_OUT).catch(() => false);
       return fail(
         403,
-        verdict.verdict === 'mismatch'
-          ? `The AI account assigned to you is ${verdict.assigned}, but you signed in as ${email}. It was disconnected. Connect again and sign in with ${verdict.assigned}.`
-          : `${email} is assigned to someone else, and each AI account can belong to one person. It was disconnected. Connect again with your own account.`,
-        { reason: verdict.verdict === 'mismatch' ? 'ai_account_mismatch' : 'ai_account_taken' }
+        `${email} is already connected to another AI Studio account, and each AI account can belong to one person. It was disconnected here. Connect your own account. If it is yours, disconnect it on the other AI Studio account first.`,
+        { reason: 'ai_account_taken' }
       );
     }
 

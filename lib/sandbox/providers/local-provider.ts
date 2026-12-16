@@ -372,6 +372,12 @@ body {
     return fs.readFile(this.resolve(filePath), 'utf8');
   }
 
+  async deleteFile(filePath: string): Promise<void> {
+    const full = this.resolve(filePath);
+    if (path.dirname(full) === this.dir && PROTECTED_FILES.has(path.basename(full))) return;
+    await fs.rm(full, { force: true });
+  }
+
   async listFiles(directory = '.'): Promise<string[]> {
     const base = this.resolve(directory);
     const out: string[] = [];

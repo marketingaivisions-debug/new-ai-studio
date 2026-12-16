@@ -142,7 +142,10 @@ export class E2BProvider extends SandboxProvider {
     }
 
     const fullPath = path.startsWith('/') ? path : `/home/user/app/${path}`;
-    
+
+    // Printing a file adds a line to its end, so a saved app would change each time it is read
+    if (typeof (this.sandbox as any).files?.read === 'function') return (this.sandbox as any).files.read(fullPath);
+
     const result = await this.sandbox.runCode(`
       with open("${fullPath}", 'r') as f:
           content = f.read()
@@ -150,6 +153,16 @@ export class E2BProvider extends SandboxProvider {
     `);
     
     return result.logs.stdout.join('\n');
+  }
+
+  async deleteFile(path: string): Promise<void> {
+    if (!this.sandbox) {
+      throw new Error('No active sandbox');
+    }
+    const fullPath = path.startsWith('/') ? path : `/home/user/app/${path}`;
+    const files = (this.sandbox as any).files;
+    if (await files.exists(fullPath)) await files.remove(fullPath);
+    this.existingFiles.delete(path);
   }
 
   async listFiles(directory: string = '/home/user/app'): Promise<string[]> {

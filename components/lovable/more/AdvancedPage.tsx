@@ -1,0 +1,236 @@
+'use client';
+
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { Box, Database, Download, ExternalLink, Globe, Plus, RefreshCw, Server, Zap } from 'lucide-react';
+import { formatBytes, notifyBackendChanged, ownerCall, useBackendInfo } from '@/lib/cloud/backend-client';
+import { dateTime, num, useOwner, type Usage } from '@/lib/cloud/more-client';
+import { confirmDialog } from '@/lib/ui/confirm';
+import SupabaseCloud from '../SupabaseCloud';
+import { useAiConfig } from '../useAiConfig';
+import { useMore } from './context';
+import { Card, ErrorNote, Field, Loading, Modal, Page, Pill, Spinner } from './ui';
+
+/** More › Cloud › Advanced settings: sizes, pausing and removing, the preview server, your own Supabase */
+export default function AdvancedPage() {
+  const { go, backendId, ownSupabase, sandbox } = useMore();
+  return (
+    <Page title="Advanced settings" sub="Sizes, the preview server and your own Supabase project." back={{ label: 'Cloud overview', onClick: () => go('overview') }}>
+      {backendId && !ownSupabase && <Backend />}
+      <Preview />
+      <Services />
+      <div>
+        <h3 className="mb-10 text-[14px] font-semibold">Use your own Supabase project instead</h3>
+        <SupabaseCloud sandboxUrl={sandbox.url} />
+      </div>
+    </Page>
+  );
+}
+
+// ---------------------------------------------------------------- the app's backend
+
+function Size({ title, used, most, text }: { title: string; used: number; most: number; text: string }) {
+  const part = most ? Math.min(1, used / most) : 0;
+  return (
+    <div className="py-12">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-12">
+        <span className="text-[14px] font-medium">{title}</span>
+        <span className="text-[12px] text-[var(--lm-ink-2)] tabular-nums">{text}</span>
+      </div>
+      <div className="mt-8 h-4 rounded-full bg-[var(--lm-chip)] overflow-hidden" role="meter" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)}>
+        <div className={`h-full rounded-full ${part > 0.9 ? 'bg-[var(--lm-danger)]' : part > 0.75 ? 'bg-[var(--lm-warn)]' : 'bg-[#8b5cf6]'}`} style={{ width: `${part > 0 ? Math.max(1, part * 100) : 0}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function Backend() {
+  const { backendId, backendRemoved } = useMore();
+  const { data: u, error, reload, setData } = useOwner<Usage>('usage', { appId: backendId });
+  const { info } = useBackendInfo(backendId);
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const name = info?.backend.name ?? '';
+
+  const pause = async () => {
+    const paused = !u!.paused;
+    if (paused && !(await confirmDialog({ title: 'Pause Studio Cloud?', message: 'Your app can’t load or save anything until you turn it on again, also on your live site. Nothing is deleted.', confirmLabel: 'Pause', danger: true }))) return;
+    setBusy(true);
+    try {
+      const r = await ownerCall<{ paused: boolean }>('pause', { appId: backendId, paused });
+      setData((d) => ({ ...d, paused: r.paused }));
+      toast.success(r.paused ? 'Studio Cloud is paused' : 'Studio Cloud is on again');
+      notifyBackendChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!u) return <Card>{error ? <ErrorNote text={error} onRetry={reload} /> : <Loading label="Loading sizes" />}</Card>;
+  return (
+    <>
+      <Card className="!py-6 divide-y divide-[var(--lm-line)]">
+        <Size title="Database size" used={u.records} most={u.recordLimit} text={`${num(u.records)} of ${num(u.recordLimit)} rows, ${formatBytes(u.recordBytes)}`} />
+        <Size title="File storage" used={u.fileBytes} most={u.fileLimit} text={`${formatBytes(u.fileBytes)} of ${formatBytes(u.fileLimit)}, ${num(u.files)} ${u.files === 1 ? 'file' : 'files'}`} />
+        <Size title="Accounts" used={u.users} most={u.userLimit} text={`${num(u.users)} of ${num(u.userLimit)}`} />
+        <div className="py-12">
+          <div className="text-[14px] font-medium">Database location</div>
+          <div className="mt-2 text-[12px] text-[var(--lm-ink-2)]">
+            {u.region} · PostgreSQL {u.version} · Made on {dateTime(u.created_at)}
+          </div>
+        </div>
+      </Card>
+
+      <Card className="!py-6 divide-y divide-[var(--lm-line)]">
+        <div className="py-12 flex flex-wrap items-center justify-between gap-12">
+          <div className="min-w-0 flex-1 basis-[240px]">
+            <div className="flex items-center gap-8 text-[14px] font-medium">
+              {u.paused ? 'Cloud is paused' : 'Pause Cloud'} {u.paused && <Pill tone="warn">Paused</Pill>}
+            </div>
+            <div className="mt-2 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">{u.paused ? 'Your app can’t load or save anything right now. All data is still here.' : 'Stops your app from loading and saving data until you turn it on again. Nothing is deleted.'}</div>
+          </div>
+          <button type="button" className={`lm-btn ${u.paused ? 'lm-btn-dark' : 'lm-btn-danger'}`} onClick={pause} disabled={busy}>
+            {busy && <Spinner />} {u.paused ? 'Turn on again' : 'Pause'}
+          </button>
+        </div>
+        <div className="py-12 flex flex-wrap items-center justify-between gap-12">
+          <div className="min-w-0 flex-1 basis-[240px]">
+            <div className="text-[14px] font-medium">Remove Cloud</div>
+            <div className="mt-2 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">Deletes this app’s data, accounts, files, backups, chats and payment settings for good.</div>
+          </div>
+          <button type="button" className="lm-btn lm-btn-danger" onClick={() => setRemoving(true)} disabled={!name}>
+            Remove
+          </button>
+        </div>
+      </Card>
+      {removing && (
+        <RemoveCloud
+          name={name}
+          onClose={() => setRemoving(false)}
+          onDone={() => {
+            setRemoving(false);
+            toast.success('Studio Cloud was removed from this app');
+            backendRemoved();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function RemoveCloud({ name, onClose, onDone }: { name: string; onClose: () => void; onDone: () => void }) {
+  const { backendId } = useMore();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <Modal open onClose={onClose} title="Remove Studio Cloud?" sub="All data, accounts, files, backups, chats and orders of this app are deleted, and its live site stops saving and loading. This can’t be undone.">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError('');
+          try {
+            await ownerCall('remove_backend', { appId: backendId, confirm: text });
+            onDone();
+          } catch (err) {
+            setError((err as Error).message);
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label={`Type “${name}” to confirm`} error={error || undefined}>
+          <input className="lm-input" autoComplete="off" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+        </Field>
+        <div className="mt-18 flex justify-end gap-8">
+          <button type="button" className="lm-btn lm-btn-outline" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="lm-btn lm-btn-danger" disabled={busy || text.trim() !== name.trim()}>
+            {busy && <Spinner />} Remove for good
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------- the preview and what it runs on
+
+function Row({ icon, title, sub, right }: { icon: React.ReactNode; title: string; sub?: React.ReactNode; right?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-12 py-12">
+      <div className="flex items-center gap-12 min-w-0">
+        <div className="w-32 h-32 rounded-10 bg-[var(--lm-chip)] flex items-center justify-center shrink-0" aria-hidden>
+          {icon}
+        </div>
+        <div className="min-w-0">
+          <div className="text-[14px] font-medium">{title}</div>
+          {sub && <div className="text-[12px] text-[var(--lm-ink-3)] truncate">{sub}</div>}
+        </div>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+function Preview() {
+  const { sandbox, download } = useMore();
+  const { config } = useAiConfig();
+  const kind = config?.cloud.sandboxProvider;
+  const provider = kind === 'e2b' ? 'E2B' : kind === 'local' ? 'This computer' : kind ? 'Vercel Sandbox' : '';
+  return (
+    <Card
+      title="Preview server"
+      sub={`Runs your app while you build it.${provider ? ` ${provider}${kind !== 'local' ? `, sleeps after ${config!.cloud.sandboxTimeoutMinutes} minutes without use` : ''}.` : ''}`}
+      right={<Pill tone={sandbox.id ? 'ok' : 'off'}>{sandbox.id ? 'Running' : sandbox.loading ? 'Starting…' : 'Stopped'}</Pill>}
+    >
+      <div className="mt-6 divide-y divide-[var(--lm-line)]">
+        <Row icon={<Box className="w-15 h-15" />} title="Sandbox ID" sub={<span className="font-mono">{sandbox.id || '—'}</span>} />
+        <Row
+          icon={<Globe className="w-15 h-15" />}
+          title="Preview address"
+          sub={sandbox.url || 'Available once the preview is running'}
+          right={
+            sandbox.url ? (
+              <a href={sandbox.url} target="_blank" rel="noopener noreferrer" className="lm-btn lm-btn-outline">
+                Open <ExternalLink className="w-12 h-12" />
+              </a>
+            ) : null
+          }
+        />
+        <Row icon={<Zap className="w-15 h-15" />} title="Status" sub={sandbox.status} />
+      </div>
+      <div className="mt-10 flex flex-wrap gap-8">
+        <button type="button" className="lm-btn lm-btn-outline" onClick={sandbox.create} disabled={sandbox.loading}>
+          <Plus className="w-14 h-14" /> New sandbox
+        </button>
+        <button type="button" className="lm-btn lm-btn-outline" onClick={sandbox.refresh} disabled={!sandbox.id}>
+          <RefreshCw className="w-14 h-14" /> Sync files ({sandbox.fileCount})
+        </button>
+        <button type="button" className="lm-btn lm-btn-outline" onClick={download} disabled={!sandbox.id}>
+          <Download className="w-14 h-14" /> Export code (.zip)
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+function Services() {
+  const { backendId, ownSupabase } = useMore();
+  const { config } = useAiConfig();
+  const kind = config?.cloud.sandboxProvider;
+  const on = !!config?.cloud.sandboxConfigured;
+  const scraping = !!config?.cloud.webScraping;
+  return (
+    <Card title="Services" sub="What this AI Studio can use.">
+      <div className="mt-6 -mb-8 divide-y divide-[var(--lm-line)]">
+        <Row icon={<Server className="w-15 h-15" />} title="Preview servers" sub={kind === 'local' ? 'Run on this computer, no account needed' : kind === 'e2b' ? 'E2B' : 'Vercel Sandbox'} right={<Pill tone={on ? 'ok' : 'off'}>{on ? 'Ready' : 'Not set up'}</Pill>} />
+        <Row icon={<Globe className="w-15 h-15" />} title="Copying a website’s design" sub="Firecrawl" right={<Pill tone={scraping ? 'ok' : 'off'}>{scraping ? 'Ready' : 'Not set up'}</Pill>} />
+        <Row icon={<Database className="w-15 h-15" />} title="Database, sign-in and files" sub={ownSupabase ? 'Your own Supabase project' : 'Studio Cloud'} right={<Pill tone={ownSupabase || backendId ? 'ok' : 'off'}>{ownSupabase || backendId ? 'On' : 'Off'}</Pill>} />
+      </div>
+    </Card>
+  );
+}

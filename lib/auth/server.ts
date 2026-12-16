@@ -27,13 +27,12 @@ export interface AiAccess {
   ai_paused: boolean;
   ai_paused_reason: string | null;
   require_claude_code: boolean;
-  /** Customers build with their own plan only once an admin has assigned them an AI account */
-  require_assigned_ai?: boolean;
-  /** The first AI account a customer connects on their computer is assigned to them (report_claude_connection) */
-  auto_link_ai?: boolean;
   /** Models turned off for this person's role (modelAccessKey ids); always empty for Super Admins */
   blocked_models?: string[];
-  /** The AI account an admin assigned to this person, if any (checked in lib/auth/ai-account.ts) */
+  /**
+   * The AI account linked to this person: the one they connected themselves (report_claude_connection).
+   * Each AI account belongs to one person at a time (checked in lib/auth/ai-account.ts).
+   */
   assigned_email: string | null;
   claude: { state: string; email: string | null; plan: string | null; checked_at: string } | null;
   /** The workspace AI key (lib/ai/workspace-key.ts): whether one is connected and this person may build with it */
@@ -55,24 +54,16 @@ const usesWorkspaceKey = (access: AiAccess, model: string) =>
   model.startsWith('anthropic/') && !!access.workspace_ai?.connected && !!access.workspace_ai.allowed;
 
 export const CLAUDE_CODE_REQUIRED =
-  'AI Studio builds with your own AI plan. Open the AI tab, connect your AI plan, then try again.';
-
-/** Same text as ASSIGNED_ACCOUNT_MESSAGE in components/lovable/useAiConfig.ts (that file is client-only) */
-export const AI_ACCOUNT_REQUIRED =
-  "Your admin hasn't assigned an AI account to you yet, so AI Studio can't build with your plan. Ask your admin to assign one, then try again.";
-
-/** With automatic linking on, connecting their plan assigns it. Same text as CONNECT_ACCOUNT_MESSAGE in useAiConfig.ts */
-export const AI_ACCOUNT_CONNECT_FIRST =
-  'Connect your AI plan first: open the AI tab and connect it with your own account. The first AI account you connect becomes yours, then try again.';
+  'AI Studio builds with your own AI plan. Open More, then AI, connect your AI plan, then try again.';
 
 /**
  * Whether this person may run AI with `model`. Enforced on the server for every AI request:
  * - an admin can pause someone's AI use;
  * - when "require own AI plan" is on, customers can only use their own plan, or the workspace AI key
  *   when an admin lets them (lib/ai/workspace-key.ts picks the key and counts the build);
- * - admins can turn models off per role (Super Admins always keep every model);
- * - when "require an assigned AI account" is on, customers need one before building with their plan.
- * Staff roles keep every option the role rules allow.
+ * - admins can turn models off per role (Super Admins always keep every model).
+ * Staff roles keep every option the role rules allow. Each person connects their own AI plan themselves;
+ * checkAiAccount (lib/auth/ai-account.ts) makes sure it isn't someone else's.
  */
 export async function checkAiAccess(
   request: NextRequest,
@@ -112,9 +103,6 @@ export async function checkAiAccess(
         reason: 'model_not_allowed',
       };
     }
-  }
-  if (access.role === 'customer' && access.require_assigned_ai && model.startsWith('claude-code/') && !access.assigned_email) {
-    return { ok: false, status: 403, error: access.auto_link_ai ? AI_ACCOUNT_CONNECT_FIRST : AI_ACCOUNT_REQUIRED, reason: 'ai_account_unassigned' };
   }
   return { ok: true, access };
 }

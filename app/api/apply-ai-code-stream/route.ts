@@ -4,6 +4,8 @@ import { SandboxLimitError, sandboxManager } from '@/lib/sandbox/sandbox-manager
 import type { SandboxProvider } from '@/lib/sandbox/types';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
+import { appPath, isStudioFile } from '@/lib/ai/app-files';
+import { keepSiteScript } from '@/lib/cloud/site-script';
 
 interface ParsedResponse {
   explanation: string;
@@ -483,7 +485,7 @@ export async function POST(request: NextRequest) {
         let filteredFiles = filesArray.filter(file => {
           if (!file || typeof file !== 'object') return false;
           const fileName = (file.path || '').split('/').pop() || '';
-          return !configFiles.includes(fileName);
+          return !configFiles.includes(fileName) && !isStudioFile(appPath(file.path || '', file.content));
         });
 
         // If Morph is enabled and we have edits, apply them before file writes
@@ -530,15 +532,7 @@ export async function POST(request: NextRequest) {
         if (morphUpdatedPaths.size > 0) {
           filteredFiles = filteredFiles.filter(file => {
             if (!file?.path) return true;
-            let normalizedPath = file.path.startsWith('/') ? file.path.slice(1) : file.path;
-            const fileName = normalizedPath.split('/').pop() || '';
-            if (!normalizedPath.startsWith('src/') &&
-                !normalizedPath.startsWith('public/') &&
-                normalizedPath !== 'index.html' &&
-                !configFiles.includes(fileName)) {
-              normalizedPath = 'src/' + normalizedPath;
-            }
-            return !morphUpdatedPaths.has(normalizedPath);
+            return !morphUpdatedPaths.has(appPath(file.path, file.content));
           });
         }
         
@@ -554,16 +548,7 @@ export async function POST(request: NextRequest) {
             });
 
             // Normalize the file path
-            let normalizedPath = file.path;
-            if (normalizedPath.startsWith('/')) {
-              normalizedPath = normalizedPath.substring(1);
-            }
-            if (!normalizedPath.startsWith('src/') &&
-              !normalizedPath.startsWith('public/') &&
-              normalizedPath !== 'index.html' &&
-              !configFiles.includes(normalizedPath.split('/').pop() || '')) {
-              normalizedPath = 'src/' + normalizedPath;
-            }
+            const normalizedPath = appPath(file.path, file.content);
 
             const isUpdate = trackedFiles.has(normalizedPath);
 
@@ -581,6 +566,9 @@ export async function POST(request: NextRequest) {
               fileContent = fileContent.replace(/shadow-4xl/g, 'shadow-2xl');
               fileContent = fileContent.replace(/shadow-5xl/g, 'shadow-2xl');
             }
+
+            // The start page keeps the script that counts visits and shows the chat
+            if (normalizedPath === 'index.html') fileContent = await keepSiteScript(fileContent, providerInstance);
 
             // Create directory if needed
             const dirPath = normalizedPath.includes('/') ? normalizedPath.substring(0, normalizedPath.lastIndexOf('/')) : '';

@@ -235,6 +235,15 @@ export class VercelProvider extends SandboxProvider {
     return stdout;
   }
 
+  async deleteFile(path: string): Promise<void> {
+    if (!this.sandbox) {
+      throw new Error('No active sandbox');
+    }
+    const fullPath = path.startsWith('/') ? path : `/vercel/sandbox/${path}`;
+    await this.sandbox.runCommand({ cmd: 'rm', args: ['-f', '--', fullPath] });
+    this.existingFiles.delete(path);
+  }
+
   async listFiles(directory: string = '/vercel/sandbox'): Promise<string[]> {
     if (!this.sandbox) {
       throw new Error('No active sandbox');

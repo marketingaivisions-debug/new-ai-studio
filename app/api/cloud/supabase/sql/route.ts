@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Runs SQL on the user's own Supabase project (their access token, their project).
- * Used for Claude's <migration> blocks and the SQL box in the Cloud tab.
+ * Used for the AI's <migration> blocks and the SQL box under More, Cloud, Advanced settings.
  */
 export async function POST(request: NextRequest) {
   const ctx = getSupabaseContext(request);

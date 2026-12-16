@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, Loader2, LogOut, RefreshCw, Terminal, UserCheck, UserX } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, Loader2, LogOut, RefreshCw, Terminal } from 'lucide-react';
 import { appConfig } from '@/config/app.config';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
 import ModelGrid from './ModelGrid';
-import { ASSIGNED_ACCOUNT_MESSAGE, modelAllowed, needsAssignedAccount, useAiAccess } from './useAiConfig';
+import { modelAllowed, useAiAccess } from './useAiConfig';
 
 interface EngineStatus {
   installed: boolean;
@@ -21,10 +21,12 @@ type Status =
   /** mode "server": each person connects their own plan inside AI Studio, in a private folder on its server */
   | { allowed: true; mode?: 'server' | 'computer'; claudeCode: EngineStatus; codex: EngineStatus; linked?: boolean };
 
-/** What the database says about the connected AI account (see verify_ai_account). */
+/**
+ * What the database says about the connected AI account (see verify_ai_account): each person connects their
+ * own, and it is "taken" when another AI Studio account already has it (one person per AI account).
+ */
 interface AccountCheck {
-  assigned: string | null;
-  verdict: 'ok' | 'mismatch' | 'taken';
+  verdict: 'ok' | 'taken';
 }
 
 const ENGINES = [
@@ -107,8 +109,6 @@ function ServerPlan({
   s,
   check,
   signedInEmail,
-  needsAccount,
-  noAccountMessage,
   model,
   onModelChange,
   onChanged,
@@ -116,8 +116,6 @@ function ServerPlan({
   s: EngineStatus;
   check: AccountCheck | null;
   signedInEmail: string | null;
-  needsAccount: boolean;
-  noAccountMessage: string;
   model: string;
   onModelChange: (m: string) => void;
   onChanged: () => void;
@@ -127,9 +125,9 @@ function ServerPlan({
   const [busy, setBusy] = useState<PlanAction | null>(null);
   const [confirmOut, setConfirmOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // What they just did; shown only while it still matches the sign-in, which can change somewhere else
+  const [notice, setNotice] = useState<{ connected: boolean; text: string } | null>(null);
   const connected = s.installed && s.signedIn === true;
-  const assigned = check?.assigned ?? null;
 
   const start = async () => {
     setBusy('start');
@@ -162,7 +160,7 @@ function ServerPlan({
       if (ok) {
         setFlow(null);
         setCode('');
-        setNotice(json.account?.email ? `Connected as ${json.account.email}.` : 'Your AI plan is connected.');
+        setNotice({ connected: true, text: json.account?.email ? `Connected as ${json.account.email}.` : 'Your AI plan is connected.' });
       } else {
         setError(json.error || 'The sign-in did not finish. Start again.');
         if (!json.open) {
@@ -198,7 +196,7 @@ function ServerPlan({
     setNotice(null);
     try {
       const { ok, json } = await planRequest('disconnect');
-      if (ok) setNotice('Your AI plan is disconnected.');
+      if (ok) setNotice({ connected: false, text: 'Your AI plan is disconnected.' });
       else setError(json.error || 'Could not disconnect your AI plan. Try again.');
       onChanged();
     } catch {
@@ -249,16 +247,7 @@ function ServerPlan({
         <div className="mt-10 text-[13px] text-[var(--lm-ink-2)]">
           <ol className="list-decimal pl-18 flex flex-col gap-2">
             <li>Press Connect your AI plan, then open the sign-in page.</li>
-            <li>
-              Sign in there with your own account
-              {assigned ? (
-                <>
-                  {' '}
-                  (<b className="font-medium text-[var(--lm-ink)] break-all">{assigned}</b>)
-                </>
-              ) : null}{' '}
-              and approve.
-            </li>
+            <li>Sign in there with your own account and approve.</li>
             <li>Copy the code that page shows and paste it here.</li>
           </ol>
           <button className="lm-btn lm-btn-dark !h-36 !px-14 mt-12" disabled={!!busy} onClick={start}>
@@ -280,8 +269,7 @@ function ServerPlan({
               <ExternalLink className="w-14 h-14" aria-hidden /> Open the sign-in page
             </a>
             <p className="mt-6 text-[12px] text-[var(--lm-ink-3)]">
-              Sign in with your own account{assigned ? ` (${assigned})` : ''} and approve. The page then shows a code. This sign-in stays
-              open for 15 minutes.
+              Sign in with your own account and approve. The page then shows a code. This sign-in stays open for 15 minutes.
             </p>
           </div>
           <form className="flex flex-wrap gap-8" onSubmit={submit}>
@@ -341,49 +329,20 @@ function ServerPlan({
           </div>
         </div>
       )}
-      {notice && !error && (
+      {notice?.connected === connected && !error && (
         <div role="status" className="mt-10 flex items-center gap-6 text-[13px] text-[var(--lm-ok)]">
-          <CheckCircle2 className="w-14 h-14 shrink-0" aria-hidden /> {notice}
+          <CheckCircle2 className="w-14 h-14 shrink-0" aria-hidden /> {notice.text}
         </div>
       )}
 
-      {needsAccount && (
-        <div role="status" className="mt-10 rounded-10 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-12 py-10 text-[13px] text-[var(--lm-ink-2)]">
-          <div className="flex items-start gap-8">
-            <UserX className="w-16 h-16 text-[var(--lm-warn-ink)] shrink-0 mt-2" aria-hidden />
-            <span>{noAccountMessage}</span>
-          </div>
-        </div>
-      )}
-      {check?.assigned && check.verdict === 'ok' && (
-        <div className="mt-8 flex items-center gap-6 text-[12px] text-[var(--lm-ink-2)]">
-          <UserCheck className="w-14 h-14 text-[var(--lm-ok)] shrink-0" aria-hidden />
-          <span>
-            <b className="font-medium text-[var(--lm-ink)]">{check.assigned}</b> is the AI account assigned to you.
-          </span>
-        </div>
-      )}
-      {connected && check && check.verdict !== 'ok' && (
+      {connected && check?.verdict === 'taken' && (
         <div role="alert" className="mt-10 rounded-10 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-12 py-10 text-[13px] text-[var(--lm-ink-2)]">
           <div className="flex items-start gap-8">
             <AlertTriangle className="w-16 h-16 text-[var(--lm-warn-ink)] shrink-0 mt-2" aria-hidden />
             <div className="min-w-0">
-              {check.verdict === 'mismatch' ? (
-                <>
-                  The AI account assigned to you is <b className="text-[var(--lm-ink)]">{check.assigned}</b>
-                  {signedInEmail ? (
-                    <>
-                      , but your connected AI plan is <b className="text-[var(--lm-ink)]">{signedInEmail}</b>
-                    </>
-                  ) : null}
-                  . AI Studio won&apos;t build until you connect {check.assigned}: press Sign in again and use that account.
-                </>
-              ) : (
-                <>
-                  <b className="text-[var(--lm-ink)]">{signedInEmail}</b> is assigned to someone else in your workspace, and each AI account can
-                  belong to one person. Disconnect it and connect your own account.
-                </>
-              )}
+              <b className="text-[var(--lm-ink)]">{signedInEmail}</b> is already connected to another AI Studio account, and each AI account
+              can belong to one person. Disconnect it and connect your own account. If it is yours, disconnect it on the other AI Studio
+              account first.
             </div>
           </div>
         </div>
@@ -408,20 +367,15 @@ export default function SubscriptionSettings({
 }) {
   const { status, loading, refresh } = useSubscriptionStatus();
   const { access, reload: reloadAccess } = useAiAccess();
-  // Checking the plan links its AI account, and with automatic linking on that can assign it: read the result
+  // Checking the plan links the AI account they connected to them: read the result
   useEffect(() => {
     if (status?.allowed && status.linked) reloadAccess();
   }, [status, reloadAccess]);
   const onServer = !!status?.allowed && status.mode === 'server';
-  const noAccountMessage = access?.auto_link_ai
-    ? onServer
-      ? 'Connect your own AI account here. The first AI account you connect becomes yours.'
-      : 'Sign in with your own AI account on this computer, then press Check again. The first AI account you connect becomes yours.'
-    : ASSIGNED_ACCOUNT_MESSAGE;
   const isWindows = typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent);
   const engines = onlyClaude ? ENGINES.filter((e) => e.key === 'claudeCode') : ENGINES;
 
-  // Is the account signed in on this computer the one an admin assigned (and nobody else's)?
+  // Is the connected AI account theirs to use, or already connected to another AI Studio account?
   const [check, setCheck] = useState<AccountCheck | null>(null);
   const signedInEmail = status?.allowed && status.claudeCode.signedIn ? status.claudeCode.account?.email ?? null : null;
   useEffect(() => {
@@ -476,8 +430,6 @@ export default function SubscriptionSettings({
             s={status.claudeCode}
             check={check}
             signedInEmail={signedInEmail}
-            needsAccount={needsAssignedAccount(access)}
-            noAccountMessage={noAccountMessage}
             model={model}
             onModelChange={onModelChange}
             onChanged={() => {
@@ -488,8 +440,8 @@ export default function SubscriptionSettings({
           <p className="text-[12px] text-[var(--lm-ink-3)]">
             You sign in on the official sign-in page, so AI Studio never sees your password. Your sign-in stays inside the official AI
             program, in a private folder on the AI Studio server that only your builds use; AI Studio never reads it. It records which AI
-            account and plan you connected, so your admin can see you&apos;re set up. Disconnect any time. Usage counts toward your
-            plan&apos;s limits.
+            account and plan you connected, so your admin can see you&apos;re set up. Each AI account can be connected to one AI Studio
+            account at a time. Disconnect any time. Usage counts toward your plan&apos;s limits.
           </p>
         </div>
       )}
@@ -541,44 +493,13 @@ export default function SubscriptionSettings({
                   <div className="mt-6 text-[12px] text-[var(--lm-ok)]">Linked to your AI Studio account</div>
                 )}
 
-                {e.key === 'claudeCode' && needsAssignedAccount(access) && (
-                  <div role="status" className="mt-10 rounded-10 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-12 py-10 text-[13px] text-[var(--lm-ink-2)]">
-                    <div className="flex items-start gap-8">
-                      <UserX className="w-16 h-16 text-[var(--lm-warn-ink)] shrink-0 mt-2" aria-hidden />
-                      <span>{noAccountMessage}</span>
-                    </div>
-                  </div>
-                )}
-                {e.key === 'claudeCode' && check?.assigned && check.verdict === 'ok' && (
-                  <div className="mt-8 flex items-center gap-6 text-[12px] text-[var(--lm-ink-2)]">
-                    <UserCheck className="w-14 h-14 text-[var(--lm-ok)] shrink-0" aria-hidden />
-                    <span>
-                      <b className="font-medium text-[var(--lm-ink)]">{check.assigned}</b> is the AI account assigned to you.
-                    </span>
-                  </div>
-                )}
-                {e.key === 'claudeCode' && s.installed && check && check.verdict !== 'ok' && (
+                {e.key === 'claudeCode' && s.installed && check?.verdict === 'taken' && (
                   <div role="alert" className="mt-10 rounded-10 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-12 py-10 text-[13px] text-[var(--lm-ink-2)]">
                     <div className="flex items-start gap-8">
                       <AlertTriangle className="w-16 h-16 text-[var(--lm-warn-ink)] shrink-0 mt-2" aria-hidden />
                       <div className="min-w-0">
-                        {check.verdict === 'mismatch' ? (
-                          <>
-                            The AI account assigned to you is <b className="text-[var(--lm-ink)]">{check.assigned}</b>
-                            {signedInEmail ? (
-                              <>
-                                , but this computer is signed in as <b className="text-[var(--lm-ink)]">{signedInEmail}</b>
-                              </>
-                            ) : null}
-                            . AI Studio won&apos;t build until you sign in with {check.assigned}. Run this, sign in with that account, then press
-                            Check again:
-                          </>
-                        ) : (
-                          <>
-                            <b className="text-[var(--lm-ink)]">{signedInEmail}</b> is assigned to someone else in your workspace, and each AI
-                            account can belong to one person. Sign in with your own account, then press Check again:
-                          </>
-                        )}
+                        <b className="text-[var(--lm-ink)]">{signedInEmail}</b> is already connected to another AI Studio account, and each AI
+                        account can belong to one person. Sign in with your own account, then press Check again:
                         <Cmd>{s.path && /\.exe$/i.test(s.path) ? `& '${s.path}' auth login` : e.login}</Cmd>
                       </div>
                     </div>

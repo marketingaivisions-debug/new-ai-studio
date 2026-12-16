@@ -3,7 +3,7 @@ import { countAuthUsers, getAuthSettings, getSupabaseContext, listTables, Supaba
 
 export const dynamic = 'force-dynamic';
 
-/** Checks the Supabase connection and returns database + auth status for the Cloud tab. */
+/** Checks the Supabase connection and returns database + auth status for More, Cloud, Advanced settings. */
 export async function POST(request: NextRequest) {
   const ctx = getSupabaseContext(request);
   if (!ctx) {

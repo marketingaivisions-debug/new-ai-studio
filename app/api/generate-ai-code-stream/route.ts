@@ -15,7 +15,7 @@ import { apiChatModel } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { getSupabaseContext, listTables, supabaseSystemPrompt, type TableInfo } from '@/lib/cloud/supabase';
 import { connectorsSystemPrompt } from '@/lib/cloud/connectors';
-import { lumenCloudSystemPrompt } from '@/lib/cloud/lumen-sdk';
+import { cleanFeatures, lumenCloudSystemPrompt } from '@/lib/cloud/lumen-sdk';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 import { parseSubscriptionModel, streamWithSubscription, subscriptionsAllowed } from '@/lib/ai/subscription-engines';
@@ -105,10 +105,20 @@ function analyzeUserPreferences(messages: ConversationMessage[]): {
   };
 }
 
+/** A request about what the start page holds */
+const START_PAGE_REQUEST =
+  /index\.html|\bfav[- ]?icon|\b(tab|browser|site|app) icon|\bmeta\b|page details|\b(page|site|browser|tab|seo) title|title tag|\bseo\b|search engine|\bgoogle\b.*\b(title|description|search|result)|open graph|\bog:|(social|sharing|share|link) (card|preview|picture|image)|<(title|head|meta|link)\b/i;
+
+const START_PAGE_PROMPT = `
+
+PAGE TITLE, DESCRIPTION, SHARING PICTURE AND FAVICON
+They live in <head> of index.html at the project's root (path "index.html"). For a new app, write it once with a fitting <title> (under 60 characters) and <meta name="description"> (under 160). Later write it only when the request is about these things. Write the whole file and keep <div id="root"></div> and every <script> it has (a new one needs <script type="module" src="/src/main.jsx"></script>). Pictures and icons go to public/, e.g. public/favicon.svg, used as /favicon.svg. An SVG favicon may be drawn when the user asks for one.
+`;
+
 export async function POST(request: NextRequest) {
   try {
     const { prompt, model = 'openai/gpt-oss-20b', context, isEdit = false, connectors = [], lumenCloud = null } = await request.json();
-    // Lumen Cloud backend: whether the app has one, and which connected-app actions its owner allowed
+    // Studio Cloud: whether the app has a backend, what its owner turned on, and which connected-app actions they allowed
     const lumenBackend =
       lumenCloud && typeof lumenCloud === 'object' && lumenCloud.enabled === true
         ? {
@@ -123,6 +133,7 @@ export async function POST(request: NextRequest) {
                 description: typeof a.description === 'string' ? a.description.slice(0, 300) : null,
                 input_schema: a.input_schema && typeof a.input_schema === 'object' ? a.input_schema : null,
               })),
+            features: cleanFeatures(lumenCloud.features),
           }
         : null;
     // Lumen Cloud connectors: only service names and key names arrive here, never values
@@ -138,7 +149,7 @@ export async function POST(request: NextRequest) {
     if (!access.ok) {
       return NextResponse.json({ success: false, error: access.error, reason: access.reason }, { status: access.status });
     }
-    // With their own AI plan, people must use the AI account an admin assigned to them (one account per person)
+    // With their own AI plan: the AI account they connected must not be someone else's (one account per person)
     if (model.startsWith('claude-code/') && access.access) {
       const account = await checkAiAccount(request);
       if (!account.ok) {
@@ -1048,12 +1059,13 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
           }
           systemPrompt += supabaseSystemPrompt(supabaseCtx, supabaseTables);
         } else if (lumenBackend) {
-          // Lumen Cloud backend (data, sign-in, files and connected apps, run by Lumen)
-          systemPrompt += lumenCloudSystemPrompt(lumenBackend.actions);
+          // Studio Cloud backend (data, sign-in, files, payments and connected apps)
+          systemPrompt += lumenCloudSystemPrompt(lumenBackend.actions, lumenBackend.features);
         }
 
-        // Lumen Cloud: services connected to this app's published site
+        // Server functions, and the services and secrets saved for this app's published site
         systemPrompt += connectorsSystemPrompt(connectorList);
+        systemPrompt += START_PAGE_PROMPT;
 
         // Build full prompt with context
         let fullPrompt = prompt;
@@ -1253,6 +1265,12 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
             contextParts.push('\nThe above files already exist. When the user asks to modify something (like "change the header color to black"), find the relevant file above and generate ONLY that file with the requested changes.');
           }
           
+          // The title, the description, the sharing picture and the favicon live in the start page, which isn't in the file cache
+          if (isEdit && cacheIsThisProject && START_PAGE_REQUEST.test(prompt)) {
+            const startPage = await sandboxManager.getProvider(who.owner)?.readFile('index.html').catch(() => '');
+            if (startPage) contextParts.push(`\nTHE APP'S START PAGE (you may edit this file too for this request; write it in full):\n<file path="index.html">\n${startPage}\n</file>`);
+          }
+
           // Add explicit edit mode indicator
           if (isEdit) {
             contextParts.push('\nEDIT MODE ACTIVE');

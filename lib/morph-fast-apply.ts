@@ -1,5 +1,6 @@
 // Using direct fetch to Morph's OpenAI-compatible API to avoid SDK type issues
 import type { SandboxFileCache } from '@/types/sandbox';
+import { appPath } from '@/lib/ai/app-files';
 
 /** The file cache and written-files list of the sandbox being edited (the signed-in person's own). */
 export interface MorphSandboxState {
@@ -22,26 +23,7 @@ export interface MorphApplyResult {
 
 // Normalize project-relative paths to sandbox layout
 export function normalizeProjectPath(inputPath: string): { normalizedPath: string; fullPath: string } {
-  let normalizedPath = inputPath.trim();
-  if (normalizedPath.startsWith('/')) normalizedPath = normalizedPath.slice(1);
-
-  const configFiles = new Set([
-    'tailwind.config.js',
-    'vite.config.js',
-    'package.json',
-    'package-lock.json',
-    'tsconfig.json',
-    'postcss.config.js'
-  ]);
-
-  const fileName = normalizedPath.split('/').pop() || '';
-  if (!normalizedPath.startsWith('src/') &&
-      !normalizedPath.startsWith('public/') &&
-      normalizedPath !== 'index.html' &&
-      !configFiles.has(fileName)) {
-    normalizedPath = 'src/' + normalizedPath;
-  }
-
+  const normalizedPath = appPath(inputPath);
   const fullPath = `/home/user/app/${normalizedPath}`;
   return { normalizedPath, fullPath };
 }
@@ -198,7 +180,11 @@ export async function applyMorphEditToFile(params: {
       return { success: false, error: 'MORPH_API_KEY not set' };
     }
 
-    const { normalizedPath, fullPath } = normalizeProjectPath(params.targetPath);
+    // A server function lives in "api" at the project's root: take the path as written when that file is there
+    const exact = params.targetPath.trim().replace(/^\/+/, '');
+    const { normalizedPath, fullPath } = params.state?.fileCache?.files?.[exact]
+      ? { normalizedPath: exact, fullPath: `/home/user/app/${exact}` }
+      : normalizeProjectPath(params.targetPath);
 
     // Read original code (existence validation happens here)
     const initialCode = await readFileFromSandbox(params.sandbox, normalizedPath, fullPath, params.state);

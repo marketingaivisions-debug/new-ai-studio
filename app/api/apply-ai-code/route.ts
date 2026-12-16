@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseMorphEdits, applyMorphEditToFile } from '@/lib/morph-fast-apply';
 import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
+import { appPath, isStudioFile } from '@/lib/ai/app-files';
+import { keepSiteScript } from '@/lib/cloud/site-script';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
@@ -378,43 +380,20 @@ export async function POST(request: NextRequest) {
         console.warn(`[apply-ai-code] Skipping config file: ${file.path} - already exists in template`);
         return false;
       }
-      return true;
+      return !isStudioFile(appPath(file.path, file.content));
     });
 
     // Avoid overwriting files already updated by Morph
     if (morphUpdatedPaths.size > 0) {
       filteredFiles = filteredFiles.filter(file => {
-        let normalizedPath = file.path.startsWith('/') ? file.path.slice(1) : file.path;
-        const fileName = normalizedPath.split('/').pop() || '';
-        if (!normalizedPath.startsWith('src/') &&
-            !normalizedPath.startsWith('public/') &&
-            normalizedPath !== 'index.html' &&
-            !configFiles.includes(fileName)) {
-          normalizedPath = 'src/' + normalizedPath;
-        }
-        return !morphUpdatedPaths.has(normalizedPath);
+        return !morphUpdatedPaths.has(appPath(file.path, file.content));
       });
     }
     
     // Create or update files AFTER package installation
     for (const file of filteredFiles) {
       try {
-        // Normalize the file path
-        let normalizedPath = file.path;
-        // Remove leading slash if present
-        if (normalizedPath.startsWith('/')) {
-          normalizedPath = normalizedPath.substring(1);
-        }
-        // Ensure src/ prefix for component files
-        if (!normalizedPath.startsWith('src/') && 
-            !normalizedPath.startsWith('public/') && 
-            normalizedPath !== 'index.html' && 
-            normalizedPath !== 'package.json' &&
-            normalizedPath !== 'vite.config.js' &&
-            normalizedPath !== 'tailwind.config.js' &&
-            normalizedPath !== 'postcss.config.js') {
-          normalizedPath = 'src/' + normalizedPath;
-        }
+        const normalizedPath = appPath(file.path, file.content);
         
         const fullPath = `/home/user/app/${normalizedPath}`;
         const isUpdate = trackedFiles.has(normalizedPath);
@@ -434,13 +413,16 @@ export async function POST(request: NextRequest) {
           fileContent = fileContent.replace(/shadow-5xl/g, 'shadow-2xl');
         }
         
+        // The start page keeps the script that counts visits and shows the chat
+        if (normalizedPath === 'index.html' && sandbox.readFile) fileContent = await keepSiteScript(fileContent, sandbox);
+
         console.log(`[apply-ai-code] Writing file using E2B files API: ${fullPath}`);
         
         try {
           // Check if we're using provider pattern (v2) or direct sandbox (v1)
           if (sandbox.writeFile) {
             // V2: Provider pattern (Vercel/E2B provider)
-            await sandbox.writeFile(file.path, fileContent);
+            await sandbox.writeFile(normalizedPath, fileContent);
           } else if (sandbox.files?.write) {
             // V1: Direct E2B sandbox
             await sandbox.files.write(fullPath, fileContent);

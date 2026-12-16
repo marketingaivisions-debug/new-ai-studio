@@ -1,10 +1,12 @@
 import { promises as fs } from 'fs';
+import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { BASE_PACKAGE_JSON } from '@/lib/sandbox/providers/local-provider';
 import { authForRequest } from '@/lib/auth/server';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL } from '@/lib/auth/config';
-import { applySeo, findRoutes, robotsTxt, sitemapXml, SPA_VERCEL_JSON, type SiteSeo } from '@/lib/cloud/seo';
+import { applySeo, findRoutes, isHidden, robotsTxt, sitemapXml, vercelJson, type SiteSeo } from '@/lib/cloud/seo';
+import { SITE_SCRIPT_PATH, siteScript, VISIT_RELAY_PATH, visitRelay, withSiteScript } from '@/lib/cloud/site-script';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
 export const dynamic = 'force-dynamic';
@@ -14,12 +16,32 @@ const SKIP = /(^|\/)(node_modules|\.git|\.next|dist|build|\.vite|\.vercel)(\/|$)
 const PRIVATE = /(^|\/)\.env(\..*)?$|\.(log|pem|key)$/i;
 const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp3|mp4|webm|wav|ogg|pdf|zip|gz)$/i;
 const MAX_BYTES = 20 * 1024 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** What the site needs to count visits and show its chat. Without it the site is published all the same. */
+async function backendKeys(token: string, appId: unknown): Promise<{ key: string; relay: string } | null> {
+  if (typeof appId !== 'string' || !UUID.test(appId)) return null;
+  try {
+    const res = await fetch(`${LUMEN_AUTH_URL}/functions/v1/lumen-app`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, apikey: LUMEN_AUTH_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'owner.visit_relay', appId }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out?.error || `Answered with ${res.status}`);
+    return out;
+  } catch (e) {
+    console.warn('[cloud/publish] visits and chat:', (e as Error).message);
+    return null;
+  }
+}
 
 /**
  * Publishes the app in the active sandbox to Lumen Cloud.
  * Gathers the files here (the sandbox runs on this computer), prepares them for hosting
- * (dependencies, SEO tags, robots.txt, sitemap.xml, page routing) and hands them to the
- * lumen-cloud function, which holds the hosting credentials.
+ * (dependencies, SEO tags, robots.txt, sitemap.xml, page routing, visits and chat, pages search
+ * engines can read) and hands them to the lumen-cloud function, which holds the hosting credentials.
  */
 export async function POST(request: NextRequest) {
   const sb = authForRequest(request);
@@ -74,18 +96,41 @@ export async function POST(request: NextRequest) {
       if (!deps[name] && !dev[name]) deps[name] = version;
     }
     pkg.dependencies = deps;
-    pkg.scripts = { ...(pkg.scripts || {}), build: pkg.scripts?.build || 'vite build' };
-    if (!pkg.engines?.node) pkg.engines = { ...(pkg.engines || {}), node: '>=18' };
-    out.set('package.json', Buffer.from(JSON.stringify(pkg, null, 2)));
+    let build: string = pkg.scripts?.build || 'vite build';
 
     // SEO, robots.txt and sitemap.xml
-    out.set('index.html', Buffer.from(applySeo(out.get('index.html')!.toString('utf8'), seo, siteUrl, gaId)));
-    if (!out.has('public/robots.txt')) out.set('public/robots.txt', Buffer.from(robotsTxt(siteUrl, seo.noindex)));
-    if (siteUrl && !seo.noindex && !out.has('public/sitemap.xml')) {
-      out.set('public/sitemap.xml', Buffer.from(sitemapXml(siteUrl, findRoutes(texts))));
+    let html = out.get('index.html')!.toString('utf8');
+    const hidden = isHidden(seo, html);
+    html = applySeo(html, seo, siteUrl, { name: typeof body.name === 'string' ? body.name : '', gaId });
+    if (!out.has('public/robots.txt')) out.set('public/robots.txt', Buffer.from(robotsTxt(siteUrl, hidden)));
+    const ownSitemap = !hidden && !out.has('public/sitemap.xml');
+    const named = findRoutes(texts);
+    if (siteUrl && ownSitemap) out.set('public/sitemap.xml', Buffer.from(sitemapXml(siteUrl, named)));
+
+    // Visits and the chat: the script in the pages, and the small server that knows a visitor's city
+    const keys = await backendKeys(token, body.backendId);
+    if (keys) {
+      const api = `${LUMEN_AUTH_URL}/functions/v1/lumen-app`;
+      out.set(SITE_SCRIPT_PATH, Buffer.from(await siteScript(api, keys.key)));
+      out.set(VISIT_RELAY_PATH, Buffer.from(visitRelay(api, keys.relay)));
+      html = withSiteScript(html);
     }
-    // Every page of the app opens directly (single-page app routing); /api stays for server functions
-    if (!out.has('vercel.json')) out.set('vercel.json', Buffer.from(SPA_VERCEL_JSON));
+    out.set('index.html', Buffer.from(html));
+
+    // Every page of the app opens directly (single-page app routing); /api stays for server functions.
+    // Unless the site is hidden, the host also writes each page's text into a file of its own.
+    if (!out.has('vercel.json')) {
+      out.set('vercel.json', Buffer.from(vercelJson(!hidden)));
+      if (!hidden) {
+        const step = await fs.readFile(path.join(process.cwd(), 'lib', 'cloud', 'prerender.mjs'), 'utf8');
+        const filled = { "'%SITE%'": JSON.stringify(siteUrl), "'%SITEMAP%'": ownSitemap ? "'yes'" : "'no'", "'%NAMED%'": JSON.stringify(named) };
+        out.set('studio/prerender.mjs', Buffer.from(Object.entries(filled).reduce((text, [mark, value]) => text.replace(mark, () => value), step)));
+        build += ' && node studio/prerender.mjs';
+      }
+    }
+    pkg.scripts = { ...(pkg.scripts || {}), build };
+    if (!pkg.engines?.node) pkg.engines = { ...(pkg.engines || {}), node: '>=18' };
+    out.set('package.json', Buffer.from(JSON.stringify(pkg, null, 2)));
 
     const files = [...out.entries()].map(([file, data]) => ({ file, data: data.toString('base64') }));
     const res = await fetch(`${LUMEN_AUTH_URL}/functions/v1/lumen-cloud`, {

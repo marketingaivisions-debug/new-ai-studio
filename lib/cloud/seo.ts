@@ -33,24 +33,68 @@ const safeUrl = (u: string | undefined) => {
 
 const GA_ID = /^G-[A-Z0-9]{4,20}$/;
 
-/** Adds title, description, social cards, canonical URL, favicon, robots and analytics to index.html. */
-export function applySeo(html: string, seo: SiteSeo, siteUrl: string, gaId?: string) {
-  const title = clip(seo.title, 70);
-  const description = clip(seo.description, 300);
-  const image = safeUrl(seo.image);
-  const favicon = safeUrl(seo.favicon);
+const NAMES: Record<string, string> = { amp: '&', quot: '"', lt: '<', gt: '>', apos: "'", nbsp: ' ' };
+const plain = (s: string) =>
+  s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, dec, hex, name) =>
+    name ? NAMES[name.toLowerCase()] ?? all : String.fromCodePoint(Math.min(0x10ffff, parseInt(dec ?? hex, dec ? 10 : 16)))
+  );
+
+/** Titles the app templates start with: they say nothing about the app */
+const TEMPLATE_TITLE = /^(sandbox app|vite( \+ react)?( \+ ts)?( app)?|react app|my app|app|document|untitled)$/i;
+
+/** What the app's own start page says about itself. Used wherever a setting is empty. */
+export function readSeo(html: string): SiteSeo {
+  const tags = html.match(/<(?:meta|link)\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi) ?? [];
+  const attr = (tag: string, name: string) => {
+    const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'));
+    return plain(m?.[1] ?? m?.[2] ?? '').replace(/\s+/g, ' ').trim();
+  };
+  const meta = (...names: string[]) => {
+    for (const name of names) {
+      const tag = tags.find((t) => attr(t, 'name') === name || attr(t, 'property') === name);
+      if (tag && attr(tag, 'content')) return attr(tag, 'content');
+    }
+    return '';
+  };
+  const title = plain(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim();
+  const icon = tags.find((t) => /^<link/i.test(t) && /\bicon\b/i.test(attr(t, 'rel')) && attr(t, 'href'));
+  return {
+    title: TEMPLATE_TITLE.test(title) ? '' : title,
+    description: meta('description', 'og:description'),
+    image: meta('og:image', 'twitter:image'),
+    favicon: icon && attr(icon, 'href') !== '/vite.svg' ? attr(icon, 'href') : '',
+    language: html.match(/<html[^>]*\slang=["']([^"']+)["']/i)?.[1] ?? '',
+    noindex: /\bnoindex\b/i.test(meta('robots')),
+  };
+}
+
+/** Whether the site stays out of search engines: the setting, or else what the page itself says */
+export const isHidden = (seo: SiteSeo, html: string) => seo.noindex ?? !!readSeo(html).noindex;
+
+/**
+ * Adds title, description, social cards, favicon, robots and analytics to index.html. Every page's own
+ * address (canonical link) is added when the host has built the site, see prerender.mjs.
+ */
+export function applySeo(html: string, seo: SiteSeo, siteUrl: string, { name, gaId }: { name?: string; gaId?: string } = {}) {
+  const own = readSeo(html);
+  const title = clip(seo.title, 70) || own.title || clip(name, 70);
+  const description = clip(seo.description, 300) || own.description;
+  const image = safeUrl(seo.image) || safeUrl(own.image);
+  const favicon = safeUrl(seo.favicon) || safeUrl(own.favicon);
   const lang = /^[a-z]{2}(-[A-Za-z]{2})?$/.test(seo.language || '') ? seo.language! : '';
   const absolute = (u: string) => (u.startsWith('/') && siteUrl ? siteUrl.replace(/\/$/, '') + u : u);
 
   let out = html;
-  // Remove tags we manage so they're not doubled
-  out = out.replace(/<meta\s+[^>]*(name|property)=["'](description|robots|og:[^"']+|twitter:[^"']+)["'][^>]*>\s*/gi, '');
-  out = out.replace(/<link\s+[^>]*rel=["']canonical["'][^>]*>\s*/gi, '');
-  if (favicon) out = out.replace(/<link\s+[^>]*rel=["'](shortcut )?icon["'][^>]*>\s*/gi, '');
+  // Remove the tags written below so they're not doubled. Others the page has, such as og:site_name, stay.
+  const ours = /\s(name|property)=["'](description|robots|og:(type|title|description|url|image)|twitter:(card|title|description|image))["']/i;
+  out = out.replace(/<meta\b(?:"[^"]*"|'[^']*'|[^'">])*>\s*/gi, (tag) => (ours.test(tag) ? '' : tag));
+  const links = favicon ? /\srel=["'](canonical|(shortcut )?icon)["']/i : /\srel=["']canonical["']/i;
+  out = out.replace(/<link\b(?:"[^"]*"|'[^']*'|[^'">])*>\s*/gi, (tag) => (links.test(tag) ? '' : tag));
   if (title) {
-    out = /<title>[\s\S]*?<\/title>/i.test(out)
-      ? out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${esc(title)}</title>`)
-      : out.replace(/<head([^>]*)>/i, `<head$1>\n    <title>${esc(title)}</title>`);
+    const tag = `<title>${esc(title)}</title>`;
+    out = /<title[^>]*>[\s\S]*?<\/title>/i.test(out)
+      ? out.replace(/<title[^>]*>[\s\S]*?<\/title>/i, () => tag)
+      : out.replace(/<head\b[^>]*>/i, (head) => `${head}\n    ${tag}`);
   }
   if (lang) {
     out = /<html[^>]*\slang=/i.test(out)
@@ -58,19 +102,16 @@ export function applySeo(html: string, seo: SiteSeo, siteUrl: string, gaId?: str
       : out.replace(/<html/i, `<html lang="${lang}"`);
   }
 
-  const shownTitle = title || (out.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? '').trim();
   const tags: string[] = [];
   if (description) tags.push(`<meta name="description" content="${esc(description)}" />`);
-  tags.push(`<meta name="robots" content="${seo.noindex ? 'noindex, nofollow' : 'index, follow'}" />`);
-  if (siteUrl) tags.push(`<link rel="canonical" href="${esc(siteUrl)}" />`);
+  tags.push(`<meta name="robots" content="${isHidden(seo, html) ? 'noindex, nofollow' : 'index, follow'}" />`);
   if (favicon) tags.push(`<link rel="icon" href="${esc(favicon)}" />`);
   tags.push(`<meta property="og:type" content="website" />`);
-  if (shownTitle) tags.push(`<meta property="og:title" content="${esc(shownTitle)}" />`);
+  if (title) tags.push(`<meta property="og:title" content="${esc(title)}" />`);
   if (description) tags.push(`<meta property="og:description" content="${esc(description)}" />`);
-  if (siteUrl) tags.push(`<meta property="og:url" content="${esc(siteUrl)}" />`);
   if (image) tags.push(`<meta property="og:image" content="${esc(absolute(image))}" />`);
   tags.push(`<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}" />`);
-  if (shownTitle) tags.push(`<meta name="twitter:title" content="${esc(shownTitle)}" />`);
+  if (title) tags.push(`<meta name="twitter:title" content="${esc(title)}" />`);
   if (description) tags.push(`<meta name="twitter:description" content="${esc(description)}" />`);
   if (image) tags.push(`<meta name="twitter:image" content="${esc(absolute(image))}" />`);
   if (gaId && GA_ID.test(gaId) && !out.includes('googletagmanager.com/gtag/js')) {
@@ -81,7 +122,7 @@ export function applySeo(html: string, seo: SiteSeo, siteUrl: string, gaId?: str
   }
 
   const block = `    <!-- Added by Studio Cloud when publishing -->\n    ${tags.join('\n    ')}\n  `;
-  return /<\/head>/i.test(out) ? out.replace(/<\/head>/i, `${block}</head>`) : block + out;
+  return /<\/head>/i.test(out) ? out.replace(/<\/head>/i, () => `${block}</head>`) : block + out;
 }
 
 /** Routes found in the app's code (React Router style), for the sitemap. */
@@ -111,9 +152,16 @@ export function sitemapXml(siteUrl: string, routes: string[]) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
 
-/** Serves the single-page app for every path except files and /api functions. */
-export const SPA_VERCEL_JSON = JSON.stringify(
-  { rewrites: [{ source: '/((?!api/).*)', destination: '/index.html' }] },
-  null,
-  2
-);
+/**
+ * Opens the app for every address that has no file of its own, except /api functions. With pages
+ * written out (see prerender.mjs), index.html holds the start page's text, so a copy without it opens.
+ */
+export const vercelJson = (pages: boolean) =>
+  JSON.stringify(
+    {
+      rewrites: [{ source: '/((?!api/).*)', destination: pages ? '/studio/app.html' : '/index.html' }],
+      ...(pages && { headers: [{ source: '/studio/pages.json', headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }] }] }),
+    },
+    null,
+    2
+  );

@@ -76,7 +76,7 @@ export class SupabaseError extends Error {
 
 /** Runs SQL on the project through the Management API (requires the personal access token). */
 export async function runSql<T = Record<string, unknown>>(ctx: SupabaseContext, query: string): Promise<T[]> {
-  if (!ctx.accessToken) throw new SupabaseError('Add a Supabase access token in the Cloud tab to run SQL from AI Studio', 400);
+  if (!ctx.accessToken) throw new SupabaseError('Add a Supabase access token under More, Cloud, Advanced settings to run SQL from AI Studio', 400);
   let res: Response;
   try {
     res = await fetch(`${MGMT_API}/projects/${ctx.ref}/database/query`, {

@@ -82,7 +82,7 @@ export function notifySiteChanged() {
 }
 
 /** Publishes the app in the current sandbox (files are gathered by this computer's Lumen). */
-export async function publishSandbox(opts: { siteId?: string; name: string; seo: SiteSeo; siteUrl?: string; gaId?: string }) {
+export async function publishSandbox(opts: { siteId?: string; name: string; seo: SiteSeo; siteUrl?: string; gaId?: string; backendId?: string | null }) {
   const res = await fetch('/api/cloud/publish', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -149,15 +149,15 @@ export async function saveSeo(siteId: string, seo: SiteSeo) {
   notifySiteChanged();
 }
 
-/** The site linked to a sandbox, kept fresh. */
-export function useSandboxSite(sandboxId?: string | null) {
+/** The site linked to a sandbox, kept fresh. `known` is the saved project's own site, for while its sandbox is not there yet. */
+export function useSandboxSite(sandboxId?: string | null, known?: string | null) {
   const [siteId, setSiteId] = useState<string | null>(null);
   const [site, setSite] = useState<Site | null>(null);
   const [loading, setLoading] = useState(false);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    const read = () => setSiteId(siteIdForSandbox(sandboxId));
+    const read = () => setSiteId(siteIdForSandbox(sandboxId) ?? known ?? null);
     const changed = () => {
       read();
       setVersion((v) => v + 1);
@@ -165,7 +165,7 @@ export function useSandboxSite(sandboxId?: string | null) {
     read();
     window.addEventListener('lumen-site-change', changed);
     return () => window.removeEventListener('lumen-site-change', changed);
-  }, [sandboxId]);
+  }, [sandboxId, known]);
 
   const reload = useCallback(async () => {
     if (!siteId) {
@@ -175,7 +175,7 @@ export function useSandboxSite(sandboxId?: string | null) {
     setLoading(true);
     try {
       const s = await loadSite(siteId);
-      if (!s) rememberSiteForSandbox(sandboxId, null); // deleted elsewhere
+      if (!s && siteIdForSandbox(sandboxId)) rememberSiteForSandbox(sandboxId, null); // deleted elsewhere
       setSite(s);
       return s;
     } finally {
@@ -209,4 +209,11 @@ export async function syncPreviewEnv(values: Record<string, string>, remove: str
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ values, remove }),
   }).catch(() => {});
+}
+
+/** Puts the values an app's pages may read (VITE_…) into a fresh preview: they are kept with its site, not in its files. */
+export async function bringPublicValues(siteId: string) {
+  const site = await loadSite(siteId).catch(() => null);
+  const open = Object.fromEntries((site?.site_connectors ?? []).flatMap((c) => Object.entries(c.public_values ?? {})).filter(([k]) => k.startsWith('VITE_')));
+  if (Object.keys(open).length) await syncPreviewEnv(open);
 }

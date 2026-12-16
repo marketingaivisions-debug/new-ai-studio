@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { timeAgo, useLumenProfile } from '@/lib/auth/browser';
 import { useDialogFocus } from '@/lib/a11y/useDialogFocus';
-import type { SiteSeo } from '@/lib/cloud/seo';
 import { confirmDialog } from '@/lib/ui/confirm';
 import {
   cloudCall,
@@ -30,14 +29,13 @@ import {
   primaryUrl,
   publishSandbox,
   rememberSiteForSandbox,
-  saveSeo,
   useCloudStatus,
   useSandboxSite,
   type Site,
   type SiteDomain,
 } from '@/lib/cloud/sites-client';
 
-type Tab = 'publish' | 'domains' | 'seo';
+type Tab = 'publish' | 'domains';
 type Phase = 'idle' | 'packaging' | 'building' | 'live' | 'error';
 
 interface Props {
@@ -45,6 +43,10 @@ interface Props {
   onClose: () => void;
   sandboxId?: string | null;
   defaultName: string;
+  /** The app's backend, whose visits and chat the published site gets */
+  backendId?: string | null;
+  /** Opens the SEO settings, which are in the More area */
+  onOpenSeo: () => void;
   initialTab?: Tab;
 }
 
@@ -102,7 +104,7 @@ function NotConfigured() {
   );
 }
 
-export default function PublishDialog({ open, onClose, sandboxId, defaultName, initialTab = 'publish' }: Props) {
+export default function PublishDialog({ open, onClose, sandboxId, defaultName, backendId, onOpenSeo, initialTab = 'publish' }: Props) {
   const cloud = useCloudStatus();
   const { site, reload, setSite } = useSandboxSite(sandboxId);
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -200,7 +202,7 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, i
       setSite(current);
       const ga = current.site_connectors?.find((c) => c.connector === 'google_analytics')?.public_values?.VITE_GA_MEASUREMENT_ID;
       const siteUrl = primaryUrl(current) || `https://${current.slug}.vercel.app`;
-      await publishSandbox({ siteId: current.id, name: name.trim() || current.name, seo: current.seo || {}, siteUrl, gaId: ga });
+      await publishSandbox({ siteId: current.id, name: name.trim() || current.name, seo: current.seo || {}, siteUrl, gaId: ga, backendId });
       setPhase('building');
       await poll(current.id);
     } catch (e) {
@@ -244,7 +246,7 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, i
           <button data-active={tab === 'domains'} onClick={() => setTab('domains')}>
             <Globe className="w-14 h-14" /> Domains
           </button>
-          <button data-active={tab === 'seo'} onClick={() => setTab('seo')}>
+          <button onClick={onOpenSeo}>
             <Search className="w-14 h-14" /> SEO
           </button>
         </div>
@@ -349,10 +351,8 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, i
               </div>
               {!sandboxId && <div className="text-[12px] text-[var(--lm-ink-3)] text-right -mt-8">Build something first.</div>}
             </div>
-          ) : tab === 'domains' ? (
-            <DomainsSection site={site} onChange={reload} />
           ) : (
-            <SeoSection site={site} onSaved={reload} />
+            <DomainsSection site={site} onChange={reload} />
           )}
         </div>
       </div>
@@ -512,93 +512,6 @@ function DomainCard({ site, d, onChange }: { site: Site; d: SiteDomain; onChange
         </>
       )}
       {d.checked_at && <div className="text-[11px] text-[var(--lm-ink-3)] mt-6">Checked {timeAgo(d.checked_at)} · HTTPS is set up automatically once DNS works</div>}
-    </div>
-  );
-}
-
-// ---------- SEO ----------
-
-export function SeoSection({ site, onSaved }: { site: Site | null; onSaved: () => void }) {
-  const [seo, setSeo] = useState<SiteSeo>(site?.seo ?? {});
-  const [saving, setSaving] = useState(false);
-  useEffect(() => setSeo(site?.seo ?? {}), [site?.id, site?.seo]);
-  const url = site ? primaryUrl(site) : '';
-  const dirty = useMemo(() => JSON.stringify(seo) !== JSON.stringify(site?.seo ?? {}), [seo, site?.seo]);
-
-  if (!site) {
-    return (
-      <div className="rounded-14 border border-[var(--lm-line)] bg-[var(--lm-bg)] p-16 text-[13px] text-[var(--lm-ink-2)]">
-        Publish once to create your site, then set how it appears in Google and when shared.
-      </div>
-    );
-  }
-
-  const set = (k: keyof SiteSeo, v: string | boolean) => setSeo((s) => ({ ...s, [k]: v }));
-
-  async function save() {
-    setSaving(true);
-    try {
-      await saveSeo(site!.id, seo);
-      toast.success('SEO saved', { description: 'It goes live the next time you publish.' });
-      onSaved();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-12">
-      <div className="rounded-14 border border-[var(--lm-line)] p-14">
-        <div className="text-[11px] text-[var(--lm-ink-3)] font-medium mb-6">Search preview</div>
-        <div className="text-[12px] lm-serp-url truncate">{hostOf(url) || 'your-site.vercel.app'}</div>
-        <div className="text-[17px] lm-serp-title leading-tight truncate">{seo.title || site.name}</div>
-        <div className="text-[13px] lm-serp-url line-clamp-2">{seo.description || 'Add a description to tell people what your site is about.'}</div>
-      </div>
-
-      <label className="block">
-        <span className="text-[13px] font-medium">Page title</span>
-        <input className="lm-input mt-6" maxLength={70} value={seo.title ?? ''} onChange={(e) => set('title', e.target.value)} placeholder={site.name} />
-        <span className="text-[11px] text-[var(--lm-ink-3)]">{(seo.title ?? '').length}/60 recommended</span>
-      </label>
-      <label className="block">
-        <span className="text-[13px] font-medium">Description</span>
-        <textarea
-          className="lm-input mt-6 !h-[84px] py-8 resize-none"
-          maxLength={300}
-          value={seo.description ?? ''}
-          onChange={(e) => set('description', e.target.value)}
-          placeholder="One or two sentences about your site"
-        />
-        <span className="text-[11px] text-[var(--lm-ink-3)]">{(seo.description ?? '').length}/160 recommended</span>
-      </label>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-12">
-        <label className="block">
-          <span className="text-[13px] font-medium">Share image URL</span>
-          <input className="lm-input mt-6" value={seo.image ?? ''} onChange={(e) => set('image', e.target.value)} placeholder="https://… (1200×630)" />
-        </label>
-        <label className="block">
-          <span className="text-[13px] font-medium">Favicon</span>
-          <input className="lm-input mt-6" value={seo.favicon ?? ''} onChange={(e) => set('favicon', e.target.value)} placeholder="/favicon.png or https://…" />
-        </label>
-        <label className="block">
-          <span className="text-[13px] font-medium">Language</span>
-          <input className="lm-input mt-6" value={seo.language ?? ''} onChange={(e) => set('language', e.target.value)} placeholder="en" maxLength={5} />
-        </label>
-        <label className="flex items-center gap-8 mt-24 text-[13px]">
-          <input type="checkbox" checked={!!seo.noindex} onChange={(e) => set('noindex', e.target.checked)} />
-          Hide from search engines
-        </label>
-      </div>
-      <p className="text-[12px] text-[var(--lm-ink-3)]">
-        Every publish also adds social sharing cards, a canonical link, <span className="font-mono">robots.txt</span> and <span className="font-mono">sitemap.xml</span>.
-      </p>
-      <div className="flex justify-end">
-        <button className="lm-btn lm-btn-dark !h-36 !px-16" onClick={save} disabled={saving || !dirty}>
-          {saving && <Loader2 className="w-14 h-14 animate-spin" />} Save SEO
-        </button>
-      </div>
     </div>
   );
 }

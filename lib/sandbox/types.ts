@@ -46,6 +46,8 @@ export abstract class SandboxProvider {
   abstract writeFile(path: string, content: string): Promise<void>;
   abstract readFile(path: string): Promise<string>;
   abstract listFiles(directory?: string): Promise<string[]>;
+  /** Removes one file of the app; a file that isn't there is fine */
+  abstract deleteFile(path: string): Promise<void>;
   abstract installPackages(packages: string[]): Promise<CommandResult>;
   abstract getSandboxUrl(): string | null;
   abstract getSandboxInfo(): SandboxInfo | null;

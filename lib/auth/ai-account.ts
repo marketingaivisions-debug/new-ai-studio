@@ -47,9 +47,10 @@ const stateOf = (s: EngineStatus) =>
   !s.installed ? 'not_installed' : s.signedIn === false ? 'signed_out' : s.account?.usesApiKey ? 'api_key' : s.signedIn ? 'connected' : null;
 
 /**
- * Keep the admin panel's view of this person's connected AI account current. Only the account email,
- * plan and sign-in method are stored, never a login. With automatic linking on, a first connection
- * assigns the account to them (report_claude_connection).
+ * Keep the admin panel's view of this person's connected AI account current, and link that account to
+ * them: the AI account someone connects becomes theirs unless another AI Studio account already has it,
+ * and signing out frees it again (report_claude_connection). Only the account email, plan and sign-in
+ * method are stored, never a login.
  */
 export async function reportPlanConnection(request: NextRequest, s: EngineStatus): Promise<boolean> {
   const sb = authForRequest(request);
@@ -64,12 +65,14 @@ export async function reportPlanConnection(request: NextRequest, s: EngineStatus
   return !error;
 }
 
-type Verdict = { assigned: string | null; verdict: 'ok' | 'mismatch' | 'taken' };
+type Verdict = { verdict: 'ok' | 'taken' };
 
 /**
- * Before a build with the person's own AI plan: the account signed in (on this computer, or in their own
- * folder on this server) must be the one an admin assigned to them, and must not be assigned to anyone
- * else (one account per person). The AI tab shows the same rule (verify_ai_account).
+ * Before a build with the person's own AI plan. Each person connects their own plan themselves (no admin
+ * step), and the AI account they connect becomes theirs. The one rule: the account signed in (on this
+ * computer, or in their own folder on this server) must not already be connected to another AI Studio
+ * account, because each AI account belongs to one person at a time. The AI tab shows the same rule
+ * (verify_ai_account).
  */
 export async function checkAiAccount(request: NextRequest): Promise<{ ok: true } | { ok: false; error: string; reason: string }> {
   const sb = authForRequest(request);
@@ -83,6 +86,8 @@ export async function checkAiAccount(request: NextRequest): Promise<{ ok: true }
 
     const verify = async (fresh: boolean) => {
       const { status, fromCache } = await planStatus(fresh, home);
+      // A fresh reading is recorded first: that is what links the account they connected to them
+      if (!fromCache) await reportPlanConnection(request, status).catch(() => false);
       const email = status.signedIn ? status.account?.email ?? null : null;
       const { data, error } = await sb.rpc('verify_ai_account', { p_email: email });
       return { status, fromCache, email, result: error ? null : (data as Verdict | null) };
@@ -91,7 +96,6 @@ export async function checkAiAccount(request: NextRequest): Promise<{ ok: true }
     let v = await verify(false);
     // They may have just switched accounts: look again before refusing
     if (v.fromCache && (v.result?.verdict !== 'ok' || (home && v.status.signedIn === false))) v = await verify(true);
-    if (!v.fromCache) reportPlanConnection(request, v.status).catch(() => {});
     if (!v.status.installed) {
       // On a computer the build says how to install it; on the server only an admin can
       return home ? { ok: false, error: v.status.detail, reason: 'ai_plan_unavailable' } : { ok: true };
@@ -100,30 +104,18 @@ export async function checkAiAccount(request: NextRequest): Promise<{ ok: true }
       return {
         ok: false,
         reason: 'ai_plan_not_connected',
-        error: 'Connect your AI plan first: open the AI tab, press Connect your AI plan and sign in with your own account, then try again.',
+        error: 'Connect your AI plan first: open More, then AI, press Connect your AI plan and sign in with your own account, then try again.',
       };
     }
     if (!v.result) return { ok: false, error: 'Could not check your AI account. Try again in a moment.', reason: 'ai_account_unknown' };
-    if (v.result.verdict === 'mismatch') {
-      forgetPlanStatus(home);
-      return {
-        ok: false,
-        reason: 'ai_account_mismatch',
-        error: home
-          ? `The AI account assigned to you is ${v.result.assigned}${v.email ? `, but your connected AI plan is ${v.email}` : ''}. Open the AI tab, connect ${v.result.assigned}, then try again.`
-          : `The AI account assigned to you is ${v.result.assigned}${
-              v.email ? `, but this computer is signed in as ${v.email}` : ''
-            }. Open the AI tab, sign in with ${v.result.assigned}, then try again.`,
-      };
-    }
     if (v.result.verdict === 'taken') {
       forgetPlanStatus(home);
       return {
         ok: false,
         reason: 'ai_account_taken',
         error: home
-          ? `Your connected AI plan (${v.email}) is assigned to someone else, and each AI account can belong to one person. Open the AI tab and connect your own account.`
-          : `The AI account signed in on this computer (${v.email}) is assigned to someone else, and each AI account can belong to one person. Open the AI tab and sign in with your own account.`,
+          ? `Your connected AI plan (${v.email}) is already connected to another AI Studio account, and each AI account can belong to one person. Open More, then AI, and connect your own account. If it is yours, disconnect it on the other AI Studio account first.`
+          : `The AI account signed in on this computer (${v.email}) is already connected to another AI Studio account, and each AI account can belong to one person. Open More, then AI, and sign in with your own account.`,
       };
     }
     return { ok: true };

@@ -58,6 +58,15 @@ async function update(id: string, values: Record<string, unknown>) {
   notifyProjectsChanged();
 }
 
+/** What a saved project belongs to, without its files. Known long before its preview runs. */
+export async function lookUpProject(id: string) {
+  const sb = authClient();
+  if (!sb) return null;
+  const { data, error } = await sb.from('projects').select('name, site_id, backend_id').eq('id', id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as { name: string; site_id: string | null; backend_id: string | null } | null;
+}
+
 export const setPinned = (id: string, pinned: boolean) => update(id, { pinned });
 export const renameProject = (id: string, name: string) => update(id, { name: name.trim().slice(0, 80) });
 export const linkProjectSite = (id: string, siteId: string | null) => update(id, { site_id: siteId });
@@ -92,12 +101,12 @@ export async function saveProject(opts: { projectId: string | null; name: string
   return data as { id: string; fileCount: number };
 }
 
-/** Writes a saved project into the builder's fresh sandbox. */
-export async function restoreProject(projectId: string) {
+/** Writes a saved project into the builder's sandbox. `replace` also removes files the project no longer has. */
+export async function restoreProject(projectId: string, replace = false) {
   const res = await fetch('/api/projects/restore', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ projectId }),
+    body: JSON.stringify({ projectId, replace }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error || `Opening the project failed (${res.status})`);

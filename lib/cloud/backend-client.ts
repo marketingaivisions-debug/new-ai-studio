@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { authClient } from '@/lib/auth/browser';
-import type { AllowedAction } from './lumen-sdk';
+import type { AllowedAction, AppFeatures } from './lumen-sdk';
 
 export interface Backend {
   id: string;
@@ -17,6 +17,10 @@ export interface BackendInfo {
   users: number;
   fileBytes: number;
   actions: (AllowedAction & { hourly_limit: number })[];
+  /** The owner paused it: the app can't read or save anything until it is turned on again */
+  paused: boolean;
+  /** What the app can use right now, for the AI that writes it */
+  features: AppFeatures;
 }
 
 export interface AppUserRow {
@@ -81,12 +85,15 @@ export function notifyBackendChanged() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('lumen-backend-change'));
 }
 
-/** Writes the Lumen Cloud library into the builder's sandbox. */
-export async function writeSdkToSandbox(key: string) {
+/**
+ * Writes the Lumen Cloud library and the visits and chat script into the builder's sandbox. An app
+ * with its own database only gets the script.
+ */
+export async function writeSdkToSandbox(key: string, scriptOnly = false) {
   const res = await fetch('/api/cloud/lumen-sdk', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key }),
+    body: JSON.stringify({ key, scriptOnly }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

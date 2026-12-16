@@ -12,7 +12,7 @@ import { buildsWithWorkspaceKey, claudeCodeOnly, modelAllowed, useAiAccess, useA
 type Tab = 'claude-code' | 'anthropic' | 'other';
 
 const TABS: { key: Tab; label: string; note: string }[] = [
-  { key: 'claude-code', label: 'Your plan', note: 'Uses your own AI plan, connected in the AI tab.' },
+  { key: 'claude-code', label: 'Your plan', note: 'Uses your own AI plan, connected under More, in AI.' },
   { key: 'anthropic', label: 'API key', note: 'Billed to the API key in Settings.' },
   { key: 'other', label: 'Other', note: 'Other providers, billed to their own key or plan.' },
 ];

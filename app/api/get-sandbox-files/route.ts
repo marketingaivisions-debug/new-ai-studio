@@ -3,6 +3,7 @@ import { parseJavaScriptFile, buildComponentTree } from '@/lib/file-parser';
 import { FileManifest, FileInfo, RouteInfo } from '@/types/file-manifest';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
+import { isStudioFile } from '@/lib/ai/app-files';
 
 export async function GET(request: NextRequest) {
   const who = await sandboxOwnerForRequest(request);
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
 
     const fileList: string[] = (await provider.listFiles())
       .map((p: string) => p.replace(/\\/g, '/').replace(/^\.\//, ''))
-      .filter((p: string) => p && !/(^|\/)(node_modules|\.git|dist|build)\//.test(p) && /\.(jsx?|tsx?|css|json)$/.test(p));
+      .filter((p: string) => p && !/(^|\/)(node_modules|\.git|dist|build)\//.test(p) && /\.(jsx?|tsx?|css|json)$/.test(p) && !isStudioFile(p));
     console.log('[get-sandbox-files] Found', fileList.length, 'files');
 
     // Read content of each file (skip very large ones, e.g. lock files)

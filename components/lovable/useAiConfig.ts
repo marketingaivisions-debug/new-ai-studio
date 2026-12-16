@@ -35,13 +35,12 @@ export interface AiAccessInfo {
   ai_paused: boolean;
   ai_paused_reason: string | null;
   require_claude_code: boolean;
-  /** Customers build with their own plan only once an admin has assigned them an AI account */
-  require_assigned_ai?: boolean;
-  /** The first AI account a customer connects on this computer is assigned to them (when they have none) */
-  auto_link_ai?: boolean;
   /** Models turned off for this person's role (see modelAccessKey); always empty for Super Admins */
   blocked_models?: string[];
-  /** The AI account (plan login email) an admin assigned to this person, if any */
+  /**
+   * The AI account (plan login email) linked to this person: the one they connected themselves. Each AI
+   * account belongs to one person at a time (report_claude_connection).
+   */
   assigned_email: string | null;
   claude: { state: string; email: string | null; plan: string | null; checked_at: string } | null;
   /** The workspace AI key a Super Admin connected, and whether this person may build with it */
@@ -136,20 +135,6 @@ export const toClaudeCodeModel = (m: string) => {
  */
 export const modelAllowed = (a: AiAccessInfo | null, model: string) =>
   !a?.blocked_models?.length || (normalizeModel(model) !== null && !a.blocked_models.includes(modelAccessKey(model)));
-
-/** A customer who can't build with their own plan yet: the admin requires an assigned AI account and none is assigned. */
-export const needsAssignedAccount = (a: AiAccessInfo | null) =>
-  !!a && a.role === 'customer' && !!a.require_assigned_ai && !a.assigned_email;
-
-export const ASSIGNED_ACCOUNT_MESSAGE =
-  "Your admin hasn't assigned an AI account to you yet, so AI Studio can't build with your plan. Ask your admin to assign one, then try again.";
-
-/** Same text as AI_ACCOUNT_CONNECT_FIRST in lib/auth/server.ts (that file is server-only) */
-export const CONNECT_ACCOUNT_MESSAGE =
-  'Connect your AI plan first: open the AI tab and connect it with your own account. The first AI account you connect becomes yours, then try again.';
-
-/** What to tell a customer with no assigned AI account: with automatic linking on, connecting their plan is enough. */
-export const assignedAccountMessage = (a: AiAccessInfo | null) => (a?.auto_link_ai ? CONNECT_ACCOUNT_MESSAGE : ASSIGNED_ACCOUNT_MESSAGE);
 
 // Where to look when someone's model is turned off: the default first, then the other latest models
 // (the cheaper ones before the most capable), then earlier versions

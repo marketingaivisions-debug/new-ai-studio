@@ -8,7 +8,8 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Admin → Users: sign a person's AI plan out on this server (AI_STUDIO_PLAN_SIGN_IN=server), for example
- * when they leave or connected the wrong account. POST { userId }.
+ * when they leave or connected the wrong account. It also frees their AI account, so its owner can connect
+ * it again. POST { userId }.
  *
  * The database function checks the admin may manage AI accounts (and, for another admin, is a Super Admin),
  * marks the plan signed out and records it in the activity log; only then is the sign-in removed from the
