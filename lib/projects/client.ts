@@ -15,7 +15,7 @@ export interface ProjectSummary {
   last_opened_at: string;
   created_at: string;
   updated_at: string;
-  sites: { status: 'new' | 'building' | 'live' | 'error'; production_url: string | null; site_domains: Pick<SiteDomain, 'domain' | 'verified' | 'configured'>[] } | null;
+  sites: { status: 'new' | 'building' | 'live' | 'error' | 'offline'; production_url: string | null; site_domains: Pick<SiteDomain, 'domain' | 'verified' | 'configured'>[] } | null;
   /** Signed link to the preview picture (valid for an hour). */
   thumbnailUrl?: string | null;
 }

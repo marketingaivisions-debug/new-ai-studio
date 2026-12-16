@@ -36,8 +36,13 @@ export interface Site {
   owner_id: string;
   name: string;
   slug: string;
+  /** The site's own host name (my-app.vercel.app, or a name on the workspace's domain), chosen by its owner */
+  address?: string | null;
+  /** Whose hosting account the site is in: the workspace's, or its owner's own Vercel account */
+  hosting?: 'workspace' | 'own';
+  /** Where the site is live now. Empty before the first publish and while it is offline. */
   production_url: string | null;
-  status: 'new' | 'building' | 'live' | 'error';
+  status: 'new' | 'building' | 'live' | 'error' | 'offline';
   last_deployment_id: string | null;
   last_deployed_at: string | null;
   last_error: string | null;
@@ -72,9 +77,12 @@ export async function cloudCall<T = any>(action: string, payload: Record<string,
     }
     throw new CloudError(message, code, status);
   }
-  if (action !== 'status' && action !== 'deployment_status') notifySiteChanged();
+  if (!QUIET.has(action)) notifySiteChanged();
   return data as T;
 }
+
+/** Calls that change no site, so nothing has to reload after them */
+const QUIET = new Set(['status', 'deployment_status', 'check_address', 'host_connect', 'host_disconnect', 'host_admin_status', 'host_set_base', 'host_check_base']);
 
 /** Tells every open view of a site to reload it. */
 export function notifySiteChanged() {
@@ -82,7 +90,7 @@ export function notifySiteChanged() {
 }
 
 /** Publishes the app in the current sandbox (files are gathered by this computer's Lumen). */
-export async function publishSandbox(opts: { /** The preview the app is in */ sandboxId?: string; siteId?: string; name: string; seo: SiteSeo; siteUrl?: string; gaId?: string; backendId?: string | null }) {
+export async function publishSandbox(opts: { /** The preview the app is in */ sandboxId?: string; siteId?: string; name: string; address?: string; seo: SiteSeo; siteUrl?: string; gaId?: string; backendId?: string | null }) {
   const res = await fetch('/api/cloud/publish', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -90,16 +98,64 @@ export async function publishSandbox(opts: { /** The preview the app is in */ sa
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new CloudError(data?.error || `Publishing failed (${res.status})`, data?.code, res.status);
-  return data as { siteId: string; deploymentId: string; slug: string; fileCount: number };
+  return data as { siteId: string; deploymentId: string; slug: string; address?: string | null; fileCount: number };
 }
 
-/** The URL people should use: the first working custom domain, else the temporary address. */
-export function primaryUrl(site: Pick<Site, 'production_url' | 'site_domains'>) {
+/** The URL people should use: the first working custom domain, else the site's own address. Empty while it isn't live. */
+export function primaryUrl(site: Pick<Site, 'production_url' | 'site_domains'> & { status?: Site['status'] }) {
+  if (site.status === 'offline') return '';
   const d = site.site_domains?.find((x) => x.verified && x.configured);
   return d ? `https://${d.domain}` : site.production_url || '';
 }
 
 export const hostOf = (url: string | null | undefined) => (url ? url.replace(/^https?:\/\//, '').replace(/\/$/, '') : '');
+
+/** The site's own address (a host name), known from the moment the site is made */
+export const addressOf = (site: Pick<Site, 'address' | 'production_url'>) => site.address || hostOf(site.production_url);
+
+/** The URL a site's pages name as their own when it is published now */
+export function publishUrl(site: Pick<Site, 'address' | 'production_url' | 'site_domains' | 'slug'>) {
+  const d = site.site_domains?.find((x) => x.verified && x.configured);
+  if (d) return `https://${d.domain}`;
+  return site.address ? `https://${site.address}` : site.production_url || `https://${site.slug}.vercel.app`;
+}
+
+/** The name part of an address: "my-app" of my-app.vercel.app */
+export const labelOf = (address: string | null | undefined) => (address ? address.split('.')[0] : '');
+
+/** What follows the name: "vercel.app" of my-app.vercel.app */
+export const suffixOfAddress = (address: string | null | undefined) => (address ? address.split('.').slice(1).join('.') : '');
+
+/** A site that has been online at some time. Until then its address can still be chosen freely. */
+export const everPublished = (site: Pick<Site, 'status' | 'production_url' | 'last_deployed_at'>) =>
+  !!site.production_url || !!site.last_deployed_at || site.status === 'live' || site.status === 'offline';
+
+/** Names the server keeps back: the same list as in the lumen-cloud function, which has the last word */
+const KEPT_NAMES = new Set(
+  'www api app apps admin mail email smtp imap pop ftp ns ns1 ns2 mx cdn static assets files img images media status support help docs blog shop store dashboard studio login auth account accounts billing pay dev test staging preview demo vercel localhost'.split(' '),
+);
+
+/** A name for an address made from any text, the way the server makes one from a site's name */
+export function slugLabel(text: string) {
+  return text
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+}
+
+/** Why a typed name can't be an address, or '' when it can. The server checks again, and whether it is free. */
+export function labelProblem(label: string) {
+  if (!/^[a-z0-9-]*$/.test(label)) return 'Use small letters, numbers and hyphens only.';
+  if (label.length < 3) return 'Use at least 3 characters.';
+  if (label.length > 48) return 'Use 48 characters at most.';
+  if (/^-|-$/.test(label)) return 'Start and end with a letter or number.';
+  if (label.includes('--')) return 'Use one hyphen at a time.';
+  if (KEPT_NAMES.has(label)) return 'That name is kept back. Try another one.';
+  return '';
+}
 
 // Which published site belongs to which sandbox (projects are tied to a sandbox in the builder)
 const KEY = 'lumen.siteForSandbox';
@@ -202,15 +258,52 @@ export function useSandboxSite(sandboxId?: string | null, known?: string | null)
   return { siteId, site, loading, reload, setSite };
 }
 
-/** Whether the platform owner has set up hosting (asked once per page load). */
-let statusPromise: Promise<{ configured: boolean } | null> | null = null;
+export interface CloudStatus {
+  /** This person can publish: the workspace has hosting, or they connected their own Vercel account */
+  configured: boolean;
+  /** The workspace has a hosting account connected */
+  workspace?: boolean;
+  /** This person's own Vercel account, when they connected one. Their new sites go there. */
+  own?: { name: string; hint: string } | null;
+  /** What follows the name in a new site's address */
+  suffix?: string;
+  /** May set up the workspace's hosting (admins who manage settings) */
+  canManage?: boolean;
+}
+
+/**
+ * Whether this person can publish, and where their sites would go. Asked once per page load, and again
+ * after a hosting account is connected or disconnected. Undefined while loading, null when it couldn't be asked.
+ */
+let statusPromise: Promise<CloudStatus | null> | null = null;
 export function useCloudStatus() {
-  const [status, setStatus] = useState<{ configured: boolean } | null | undefined>(undefined);
+  const [status, setStatus] = useState<CloudStatus | null | undefined>(undefined);
   useEffect(() => {
-    if (!statusPromise) statusPromise = cloudCall<{ configured: boolean }>('status').catch(() => null);
-    statusPromise.then(setStatus);
+    let alive = true;
+    const read = () => {
+      if (!statusPromise) {
+        // A failed question isn't remembered: the next view asks again
+        statusPromise = cloudCall<CloudStatus>('status').catch(() => {
+          statusPromise = null;
+          return null;
+        });
+      }
+      statusPromise.then((s) => alive && setStatus(s));
+    };
+    read();
+    window.addEventListener('lumen-cloud-status', read);
+    return () => {
+      alive = false;
+      window.removeEventListener('lumen-cloud-status', read);
+    };
   }, []);
   return status;
+}
+
+/** Asks again whether hosting is set up, in every open view */
+export function refreshCloudStatus() {
+  statusPromise = null;
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('lumen-cloud-status'));
 }
 
 /** Writes connector values that are safe in the browser into the sandbox's .env, for the live preview. */

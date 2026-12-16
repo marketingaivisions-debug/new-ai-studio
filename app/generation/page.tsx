@@ -244,7 +244,7 @@ function AISandboxPage() {
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [publishOpen, setPublishOpen] = useState(false);
   // Which tab the full Publish window opens on (the Publish panel's "Add domain" opens Domains)
-  const [publishTab, setPublishTab] = useState<'publish' | 'domains'>('publish');
+  const [publishTab, setPublishTab] = useState<'publish' | 'domains' | 'hosting'>('publish');
   const [pendingInitialPrompt, setPendingInitialPrompt] = useState(false);
   const [initDone, setInitDone] = useState(false);
   const [showStream, setShowStream] = useState(false);
@@ -4137,6 +4137,7 @@ Focus on the key sections and content, making it clean and modern.`;
             sandboxId={openPreviewId}
             disabled={opening || (!sandboxData && !cloudSite)}
             backendId={backendId}
+            defaultName={projectTitle}
             onOpenFull={(tab) => {
               setPublishTab(tab);
               setPublishOpen(true);

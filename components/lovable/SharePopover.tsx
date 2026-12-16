@@ -64,7 +64,8 @@ export default function SharePopover({ sandboxId, previewUrl }: { sandboxId?: st
         <div
           role="dialog"
           aria-label="Share project"
-          className="absolute right-0 top-[calc(100%+10px)] z-50 w-[380px] max-w-[calc(100vw-24px)] lm-card !rounded-20 p-18 shadow-[0_16px_40px_rgba(0,0,0,0.35)] flex flex-col gap-16"
+          // Phones: the button isn't at the edge, so the panel takes the screen's width instead of hanging from it
+          className="absolute right-0 top-[calc(100%+10px)] w-[380px] sm-max:fixed sm-max:inset-x-12 sm-max:top-62 sm-max:w-auto sm-max:max-h-[calc(100dvh-74px)] sm-max:overflow-y-auto z-50 lm-card !rounded-20 p-18 shadow-[0_16px_40px_rgba(0,0,0,0.35)] flex flex-col gap-16"
         >
           <h2 className="text-[17px] font-semibold">Share project</h2>
 

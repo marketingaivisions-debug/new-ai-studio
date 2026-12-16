@@ -1,42 +1,36 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import {
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  Copy,
-  ExternalLink,
-  Globe,
-  Loader2,
-  RefreshCw,
-  Rocket,
-  Search,
-  Settings2,
-  Trash2,
-  X,
-} from 'lucide-react';
-import { timeAgo, useLumenProfile } from '@/lib/auth/browser';
+import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Globe, Loader2, Pencil, PowerOff, RefreshCw, Rocket, Search, Server, Trash2, X } from 'lucide-react';
+import { timeAgo } from '@/lib/auth/browser';
 import { useDialogFocus } from '@/lib/a11y/useDialogFocus';
 import { confirmDialog } from '@/lib/ui/confirm';
 import {
+  CloudError,
+  addressOf,
   cloudCall,
+  everPublished,
   hostOf,
+  labelOf,
+  labelProblem,
   loadMySites,
-  notifySiteChanged,
   primaryUrl,
-  publishSandbox,
-  rememberSiteForSandbox,
+  slugLabel,
+  suffixOfAddress,
   useCloudStatus,
   useSandboxSite,
   type Site,
   type SiteDomain,
 } from '@/lib/cloud/sites-client';
+import { clearPublishError, startPublish, usePublishRun, useShowsPublish, watchPublish } from '@/lib/cloud/publish-run';
+import { ADDRESS_CODES, AddressField, CloudUnreachable, HostingSettings, HostingSetup, type AddressState } from './Hosting';
 
-type Tab = 'publish' | 'domains';
-type Phase = 'idle' | 'packaging' | 'building' | 'live' | 'error';
+type Tab = 'publish' | 'domains' | 'hosting';
+
+/** Problems that are settled on the Hosting tab */
+const HOSTING_CODES = new Set(['own_host_missing', 'host_auth', 'host_billing', 'not_configured']);
 
 interface Props {
   open: boolean;
@@ -75,150 +69,100 @@ export function SiteStatus({ site }: { site: Pick<Site, 'status'> }) {
     building: ['bg-[var(--lm-warn-bg)] text-[var(--lm-warn)]', 'Publishing…'],
     error: ['bg-[var(--lm-danger-bg)] text-[var(--lm-danger-ink)]', 'Last publish failed'],
     new: ['bg-[var(--lm-chip)] text-[var(--lm-ink-3)]', 'Not published'],
+    offline: ['bg-[var(--lm-chip)] text-[var(--lm-ink-2)]', 'Offline'],
   } as const;
   const [cls, label] = map[site.status] ?? map.new;
   return <span className={`inline-flex items-center gap-6 h-24 px-10 rounded-full text-[12px] font-medium shrink-0 ${cls}`}>{label}</span>;
 }
 
-function NotConfigured() {
-  const { profile } = useLumenProfile();
-  const staff = profile && profile.role !== 'customer';
-  return (
-    <div className="rounded-14 border border-[var(--lm-line)] bg-[var(--lm-bg)] p-16 text-[13px] text-[var(--lm-ink-2)]">
-      <div className="flex items-center gap-8 text-[14px] font-semibold text-[var(--lm-ink)]">
-        <Settings2 className="w-16 h-16" /> Studio Cloud isn&apos;t set up yet
-      </div>
-      {staff ? (
-        <ol className="mt-8 list-decimal pl-18 space-y-4">
-          <li>In your hosting account (Vercel, Pro plan), create an access token for the team that will own customer sites.</li>
-          <li>
-            In Supabase, open the Lumen project, then Edge Functions → Secrets, and add <code className="font-mono">VERCEL_TOKEN</code> and{' '}
-            <code className="font-mono">VERCEL_TEAM_ID</code>.
-          </li>
-          <li>Come back here and publish. Nothing needs to be restarted.</li>
-        </ol>
-      ) : (
-        <p className="mt-6">Publishing will be available once your administrator finishes setting up hosting. Your app keeps working in the preview meanwhile.</p>
-      )}
-    </div>
-  );
-}
-
 export default function PublishDialog({ open, onClose, sandboxId, defaultName, backendId, onOpenSeo, initialTab = 'publish' }: Props) {
   const cloud = useCloudStatus();
-  const { site, reload, setSite } = useSandboxSite(sandboxId);
+  const { site, reload } = useSandboxSite(sandboxId);
+  const run = usePublishRun(sandboxId);
+  useShowsPublish(open);
   const [tab, setTab] = useState<Tab>(initialTab);
   const [mySites, setMySites] = useState<Site[]>([]);
   const [target, setTarget] = useState<string>('new');
   const [name, setName] = useState(defaultName);
-  const [phase, setPhase] = useState<Phase>('idle');
-  const [error, setError] = useState<string | null>(null);
-  const [started, setStarted] = useState<number | null>(null);
-  const [, tick] = useState(0);
-  const cancelled = useRef(false);
+  const [label, setLabel] = useState('');
+  const [typed, setTyped] = useState(false);
+  const [addr, setAddr] = useState<AddressState>({ ok: true, checking: false });
+  const [goingOffline, setGoingOffline] = useState(false);
+  const fieldId = useId();
 
   useEffect(() => {
     if (open) setTab(initialTab);
   }, [open, initialTab]);
 
+  const siteId = site?.id ?? null;
   useEffect(() => {
     if (!open) return;
     loadMySites().then(setMySites).catch(() => {});
-  }, [open, site?.id]);
+  }, [open, siteId]);
 
+  const siteName = site?.name ?? null;
   useEffect(() => {
-    if (site) {
-      setName(site.name);
-      setTarget(site.id);
-      if (phase === 'idle' && site.status === 'building') {
-        setPhase('building');
-        poll(site.id);
-      }
-    } else {
-      setName(defaultName);
-      setTarget('new');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site?.id, defaultName]);
+    setName(siteName ?? defaultName);
+    setTarget(siteId ?? 'new');
+  }, [siteId, siteName, defaultName]);
 
+  // A publish that was under way when the page opened is followed to its end
+  const building = site?.status === 'building';
   useEffect(() => {
-    if (phase !== 'packaging' && phase !== 'building') return;
-    const t = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(t);
-  }, [phase]);
+    if (sandboxId && siteId && building) watchPublish(sandboxId, siteId);
+  }, [sandboxId, siteId, building]);
 
-  useEffect(() => {
-    cancelled.current = false;
-    return () => {
-      cancelled.current = true;
-    };
-  }, []);
-
-  const busy = phase === 'packaging' || phase === 'building';
+  const busy = run.busy;
   const chosen = site ?? mySites.find((s) => s.id === target) ?? null;
+  // Until the first publish the address is still open: it starts as the site's, or follows the site's name
+  const fresh = !chosen || !everPublished(chosen);
+  const chosenId = chosen?.id ?? null;
+  const ownAddress = chosen ? chosen.address ?? '' : null;
+  useEffect(() => setTyped(false), [sandboxId, chosenId]);
+  useEffect(() => {
+    if (typed) return;
+    const made = ownAddress === null ? slugLabel(name) : labelOf(ownAddress);
+    setLabel(labelProblem(made) ? '' : made);
+  }, [typed, ownAddress, name]);
 
-  async function poll(siteId: string) {
-    const deadline = Date.now() + 8 * 60_000;
-    while (!cancelled.current && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 3000));
-      try {
-        const s = await cloudCall<{ state: string; url?: string; error?: string }>('deployment_status', { siteId });
-        if (s.state === 'live') {
-          setPhase('live');
-          const fresh = await reload();
-          notifySiteChanged();
-          toast.success('Your app is live', { description: hostOf(fresh ? primaryUrl(fresh) : s.url) });
-          return;
-        }
-        if (s.state === 'error') {
-          setPhase('error');
-          setError(s.error || 'The build failed.');
-          await reload();
-          return;
-        }
-      } catch (e) {
-        /* keep trying: a single failed check is not a failed publish */
-        console.warn('[publish] status check failed', e);
-      }
-    }
-    if (!cancelled.current) {
-      setPhase('error');
-      setError('Publishing is taking longer than expected. Check back on the Sites page in a few minutes.');
-    }
-  }
-
-  async function publish() {
+  function publish() {
     if (!sandboxId) return;
-    setError(null);
-    setPhase('packaging');
-    setStarted(Date.now());
+    void startPublish({ sandboxId, site: chosen, name: name.trim() || chosen?.name || defaultName, address: fresh && label ? label : undefined, backendId });
+  }
+
+  async function takeOffline() {
+    if (!site) return;
+    const ok = await confirmDialog({
+      title: 'Take this site offline?',
+      message: `Visitors to ${hostOf(primaryUrl(site)) || 'the site'} will see that it is paused. Its address, domains and settings are kept, and publishing again brings it back.`,
+      confirmLabel: 'Take offline',
+      danger: true,
+    });
+    if (!ok) return;
+    setGoingOffline(true);
     try {
-      let current: Site | null = chosen;
-      if (!current) {
-        const created = await cloudCall<Site>('create_site', { name: name.trim() || defaultName });
-        current = { ...created, site_domains: [], site_connectors: [] };
-      }
-      rememberSiteForSandbox(sandboxId, current.id);
-      setSite(current);
-      const ga = current.site_connectors?.find((c) => c.connector === 'google_analytics')?.public_values?.VITE_GA_MEASUREMENT_ID;
-      const siteUrl = primaryUrl(current) || `https://${current.slug}.vercel.app`;
-      await publishSandbox({ sandboxId, siteId: current.id, name: name.trim() || current.name, seo: current.seo || {}, siteUrl, gaId: ga, backendId });
-      setPhase('building');
-      await poll(current.id);
+      await cloudCall('unpublish', { siteId: site.id });
+      toast.success('Your site is offline', { description: 'Publish again to bring it back.' });
+      await reload();
     } catch (e) {
-      setPhase('error');
-      setError((e as Error).message);
+      toast.error((e as Error).message);
+    } finally {
+      setGoingOffline(false);
     }
   }
 
-  const dialogRef = useDialogFocus(open, busy ? undefined : onClose);
+  const dialogRef = useDialogFocus(open, onClose);
   if (!open) return null;
   const liveUrl = site ? primaryUrl(site) : '';
-  const elapsed = started ? Math.round((Date.now() - started) / 1000) : 0;
+  const addressError = run.phase === 'error' && ADDRESS_CODES.has(run.code ?? '') ? run.error ?? '' : '';
+  // What went wrong now, or, after coming back later, what went wrong the last time
+  const before = site?.status === 'error' ? site.last_error || 'The build failed.' : site?.status === 'offline' ? site.last_error : null;
+  const failure = run.phase === 'error' && !addressError ? run.error : run.phase === 'idle' ? before : null;
+  const suffix = (chosen && suffixOfAddress(chosen.address)) || cloud?.suffix || 'vercel.app';
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-16">
-      <div className="absolute inset-0 bg-[var(--lm-scrim)] backdrop-blur-[2px]" onClick={busy ? undefined : onClose} aria-hidden />
+      <div className="absolute inset-0 bg-[var(--lm-scrim)] backdrop-blur-[2px]" onClick={onClose} aria-hidden />
       <div
         ref={dialogRef}
         role="dialog"
@@ -230,21 +174,25 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
           <div className="min-w-0">
             <div className="flex items-center gap-8">
               <h2 id="lm-publish-title" className="text-[20px] font-semibold tracking-tight">Publish</h2>
-              {site && <SiteStatus site={phase === 'building' || phase === 'packaging' ? { status: 'building' } : site} />}
+              {site && <SiteStatus site={busy ? { status: 'building' } : site} />}
             </div>
-            <p className="text-[13px] text-[var(--lm-ink-2)] mt-2">Put your app online with a link you can share, then add your own domain.</p>
+            <p className="text-[13px] text-[var(--lm-ink-2)] mt-2">Put your app online at an address of its own, then connect your own domain.</p>
           </div>
           <button className="lm-btn lm-btn-ghost lm-icon-btn" onClick={onClose} aria-label="Close publish dialog">
             <X className="w-16 h-16" />
           </button>
         </div>
 
-        <div className="lm-seg mt-16">
+        {/* Phones: words only, in equal parts, so that all four fit */}
+        <div className="lm-seg mt-16 sm-max:!flex sm-max:[&>button]:flex-1 sm-max:[&>button]:!px-4 sm-max:[&>button]:justify-center sm-max:[&_svg]:hidden">
           <button data-active={tab === 'publish'} onClick={() => setTab('publish')}>
             <Rocket className="w-14 h-14" /> Publish
           </button>
           <button data-active={tab === 'domains'} onClick={() => setTab('domains')}>
             <Globe className="w-14 h-14" /> Domains
+          </button>
+          <button data-active={tab === 'hosting'} onClick={() => setTab('hosting')}>
+            <Server className="w-14 h-14" /> Hosting
           </button>
           <button onClick={onOpenSeo}>
             <Search className="w-14 h-14" /> SEO
@@ -256,26 +204,48 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
             <div className="flex items-center gap-8 text-[13px] text-[var(--lm-ink-3)] py-24 justify-center">
               <Loader2 className="w-14 h-14 animate-spin" /> Checking Studio Cloud…
             </div>
-          ) : !cloud?.configured ? (
-            <NotConfigured />
+          ) : cloud === null ? (
+            <CloudUnreachable />
+          ) : tab === 'hosting' ? (
+            <HostingSettings site={site} />
+          ) : !cloud.configured ? (
+            <HostingSetup canManage={cloud.canManage} onUseOwn={() => setTab('hosting')} />
           ) : tab === 'publish' ? (
             <div className="flex flex-col gap-14">
               {liveUrl && (
                 <div className="rounded-14 border border-[var(--lm-line)] p-14">
                   <div className="text-[12px] text-[var(--lm-ink-3)] font-medium">Your app is at</div>
-                  <div className="flex items-center gap-6 mt-4">
-                    <a href={liveUrl} target="_blank" rel="noopener noreferrer" className="text-[15px] font-semibold truncate hover:underline">
+                  <div className="flex items-center gap-6 mt-4 sm-max:flex-wrap">
+                    <a href={liveUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 break-words text-[15px] font-semibold hover:underline">
                       {hostOf(liveUrl)}
                     </a>
-                    <CopyButton text={liveUrl} label="Copy link" />
-                    <a className="lm-btn lm-btn-ghost !h-28 !px-8" href={liveUrl} target="_blank" rel="noopener noreferrer" title="Open">
-                      <ExternalLink className="w-14 h-14" />
-                    </a>
+                    <span className="flex items-center gap-6 shrink-0">
+                      <CopyButton text={liveUrl} label="Copy link" />
+                      <a className="lm-btn lm-btn-ghost !h-28 !px-8" href={liveUrl} target="_blank" rel="noopener noreferrer" title="Open">
+                        <ExternalLink className="w-14 h-14" />
+                      </a>
+                    </span>
                   </div>
                   {site?.production_url && liveUrl !== site.production_url && (
                     <div className="text-[12px] text-[var(--lm-ink-3)] mt-4">Also at {hostOf(site.production_url)}</div>
                   )}
-                  {site?.last_deployed_at && <div className="text-[12px] text-[var(--lm-ink-3)] mt-2">Last published {timeAgo(site.last_deployed_at)}</div>}
+                  <div className="flex items-center justify-between gap-8 mt-2">
+                    <span className="text-[12px] text-[var(--lm-ink-3)]">{site?.last_deployed_at ? `Last published ${timeAgo(site.last_deployed_at)}` : ''}</span>
+                    <button className="lm-btn lm-btn-ghost !h-28 !px-8 !text-[12px] shrink-0" onClick={takeOffline} disabled={busy || goingOffline}>
+                      {goingOffline ? <Loader2 className="w-14 h-14 animate-spin" /> : <PowerOff className="w-14 h-14" />} Take offline
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {site?.status === 'offline' && (
+                <div className="rounded-14 border border-[var(--lm-line)] bg-[var(--lm-bg)] p-14 text-[13px] text-[var(--lm-ink-2)]">
+                  <div className="flex items-center gap-8 text-[14px] font-semibold text-[var(--lm-ink)]">
+                    <PowerOff className="w-16 h-16 shrink-0" aria-hidden /> This site is offline
+                  </div>
+                  <p className="mt-4">
+                    {addressOf(site) ? <span className="font-medium">{addressOf(site)}</span> : 'Its address'} is kept for it. Publish to bring it back with your latest changes.
+                  </p>
                 </div>
               )}
 
@@ -286,7 +256,7 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
                     <option value="new">A new site</option>
                     {mySites.map((s) => (
                       <option key={s.id} value={s.id}>
-                        Update {s.name} ({hostOf(primaryUrl(s)) || 'not published'})
+                        Update {s.name} ({hostOf(primaryUrl(s)) || addressOf(s) || 'not published'})
                       </option>
                     ))}
                   </select>
@@ -296,17 +266,75 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
               <label className="block">
                 <span className="text-[13px] font-medium">Site name</span>
                 <input className="lm-input mt-6" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} disabled={busy} />
-                {!chosen && <span className="text-[12px] text-[var(--lm-ink-3)] mt-4 block">You get a free temporary address based on this name. Add your own domain any time.</span>}
               </label>
+
+              {fresh ? (
+                <div>
+                  <label htmlFor={fieldId} className="text-[13px] font-medium">
+                    Website URL
+                  </label>
+                  <div className="mt-6">
+                    <AddressField
+                      id={fieldId}
+                      value={label}
+                      onChange={(l) => {
+                        setLabel(l);
+                        setTyped(true);
+                        if (sandboxId) clearPublishError(sandboxId);
+                      }}
+                      suffix={suffix}
+                      siteId={chosen?.id}
+                      disabled={busy}
+                      optional
+                      autoPick={!typed}
+                      error={addressError}
+                      onState={setAddr}
+                    />
+                  </div>
+                  <p className="text-[12px] leading-[18px] text-[var(--lm-ink-3)]">This is where people open your app. You can change it later, and connect a domain you own any time.</p>
+                </div>
+              ) : (
+                chosen && (
+                  <div className="flex items-center justify-between gap-8 text-[13px]">
+                    <span className="min-w-0 break-words">
+                      <span className="font-medium">Website URL</span> <span className="text-[var(--lm-ink-2)]">{addressOf(chosen)}</span>
+                    </span>
+                    {site && (
+                      <button className="shrink-0 font-medium text-[var(--lm-brand)] hover:underline" onClick={() => setTab('domains')}>
+                        Change
+                      </button>
+                    )}
+                  </div>
+                )
+              )}
+
+              {(cloud.own || chosen?.hosting === 'own') && (
+                <p className="text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
+                  {chosen
+                    ? chosen.hosting === 'own'
+                      ? 'This site is in your own Vercel account.'
+                      : 'This site is in the workspace’s hosting.'
+                    : `New sites go to your own Vercel account${cloud.own?.name ? ` (${cloud.own.name})` : ''}.`}{' '}
+                  <button className="underline underline-offset-2" onClick={() => setTab('hosting')}>
+                    See hosting
+                  </button>
+                </p>
+              )}
+
+              {run.note && (
+                <p role="status" className="flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
+                  <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden /> {run.note}
+                </p>
+              )}
 
               {busy && (
                 <div className="rounded-14 bg-[var(--lm-bg)] border border-[var(--lm-line)] p-14 flex flex-col gap-8">
                   {[
                     ['packaging', 'Packaging your app and SEO'],
                     ['building', 'Building and going live'],
-                  ].map(([key, label], i) => {
-                    const done = phase === 'building' && i === 0;
-                    const active = phase === key;
+                  ].map(([key, text], i) => {
+                    const done = run.phase === 'building' && i === 0;
+                    const active = run.phase === key;
                     return (
                       <div key={key} className="flex items-center gap-8 text-[13px]">
                         {done ? (
@@ -316,25 +344,31 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
                         ) : (
                           <span className="w-16 h-16 rounded-full border border-[var(--lm-line-2)]" />
                         )}
-                        <span className={active ? 'font-medium' : 'text-[var(--lm-ink-2)]'}>{label}</span>
+                        <span className={active ? 'font-medium' : 'text-[var(--lm-ink-2)]'}>{text}</span>
                       </div>
                     );
                   })}
-                  <div className="text-[12px] text-[var(--lm-ink-3)]">{elapsed}s · usually under a minute. You can close this window; publishing continues.</div>
+                  <div className="text-[12px] text-[var(--lm-ink-3)]">{run.elapsed}s · usually under a minute. You can close this window; publishing continues.</div>
                 </div>
               )}
 
-              {phase === 'error' && error && (
-                <div className="rounded-14 border border-[var(--lm-danger-line)] bg-[var(--lm-danger-bg)] p-14">
+              {failure && !busy && (
+                <div role="alert" className="rounded-14 border border-[var(--lm-danger-line)] bg-[var(--lm-danger-bg)] p-14">
                   <div className="flex items-center gap-8 text-[13px] font-semibold text-[var(--lm-danger-ink)]">
-                    <AlertTriangle className="w-16 h-16" /> Publishing didn&apos;t finish
+                    <AlertTriangle className="w-16 h-16" /> {run.phase === 'error' ? 'Publishing didn’t finish' : 'The last publish didn’t finish'}
                   </div>
-                  <pre className="mt-8 text-[12px] whitespace-pre-wrap break-words font-mono text-[var(--lm-ink-2)] max-h-[180px] overflow-y-auto lm-scroll">{error}</pre>
-                  <div className="text-[12px] text-[var(--lm-ink-3)] mt-6">Tip: ask AI Studio in the chat to fix the build error above, then publish again.</div>
+                  <pre className="mt-8 text-[12px] whitespace-pre-wrap break-words font-mono text-[var(--lm-ink-2)] max-h-[180px] overflow-y-auto lm-scroll">{failure}</pre>
+                  {HOSTING_CODES.has(run.code ?? '') ? (
+                    <button className="lm-btn lm-btn-outline !h-32 mt-8" onClick={() => setTab('hosting')}>
+                      <Server className="w-14 h-14" /> Open hosting settings
+                    </button>
+                  ) : (
+                    !run.code && <div className="text-[12px] text-[var(--lm-ink-3)] mt-6">Tip: if this is an error in your app, ask AI Studio in the chat to fix it, then publish again.</div>
+                  )}
                 </div>
               )}
 
-              {phase === 'live' && (
+              {run.phase === 'live' && liveUrl && (
                 <div className="flex items-center gap-8 text-[13px] text-[var(--lm-ok)] font-medium">
                   <CheckCircle2 className="w-16 h-16" /> Published. Share the link above.
                 </div>
@@ -344,12 +378,12 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
                 <Link href="/sites" className="text-[13px] text-[var(--lm-ink-2)] hover:text-[var(--lm-ink)]">
                   All my sites →
                 </Link>
-                <button className="lm-btn lm-btn-accent !h-36 !px-16" onClick={publish} disabled={busy || !sandboxId}>
+                <button className="lm-btn lm-btn-accent !h-36 !px-16" onClick={publish} disabled={busy || building || !sandboxId || (fresh && !addr.ok)}>
                   {busy ? <Loader2 className="w-14 h-14 animate-spin" /> : <Rocket className="w-14 h-14" />}
-                  {busy ? 'Publishing…' : chosen?.status === 'live' || chosen?.production_url ? 'Publish update' : 'Publish'}
+                  {busy ? 'Publishing…' : chosen?.status === 'live' ? 'Publish update' : 'Publish'}
                 </button>
               </div>
-              {!sandboxId && <div className="text-[12px] text-[var(--lm-ink-3)] text-right -mt-8">Build something first.</div>}
+              {!sandboxId && <div className="text-[12px] text-[var(--lm-ink-3)] text-right -mt-8">Open the app’s preview first.</div>}
             </div>
           ) : (
             <DomainsSection site={site} onChange={reload} />
@@ -362,16 +396,114 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
 
 // ---------- Domains ----------
 
+/** The site's own address, and a way to give it another name */
+function AddressCard({ site, onChange }: { site: Site; onChange: () => void }) {
+  const address = addressOf(site);
+  const live = !!site.production_url;
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState('');
+  const [state, setState] = useState<AddressState>({ ok: true, checking: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [after, setAfter] = useState('');
+  const fieldId = useId();
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const r = await cloudCall<{ address: string; unchanged?: boolean; needsRepublish?: boolean; note?: string }>('set_address', { siteId: site.id, address: label });
+      setEditing(false);
+      setAfter([r.note, r.needsRepublish ? 'Publish again so search engines and link previews use the new address.' : ''].filter(Boolean).join(' '));
+      if (!r.unchanged) toast.success('Address changed', { description: r.address });
+      onChange();
+    } catch (err) {
+      const code = (err instanceof CloudError && err.code) || '';
+      if (ADDRESS_CODES.has(code) || code === 'publish_failed') setError((err as Error).message);
+      else toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-14 border border-[var(--lm-line)] p-14">
+      <div className="text-[12px] text-[var(--lm-ink-3)] font-medium">Your address</div>
+      {!editing ? (
+        <div className="flex items-center gap-6 mt-2 sm-max:flex-wrap">
+          <span className={`min-w-0 break-words text-[14px] font-medium ${address ? '' : 'text-[var(--lm-ink-3)]'}`}>{address || 'No address yet'}</span>
+          <span className="flex flex-1 items-center gap-6 shrink-0">
+            {address && <CopyButton text={`https://${address}`} label="Copy address" />}
+            <button
+              className="lm-btn lm-btn-ghost !h-28 !px-8 ml-auto shrink-0"
+              disabled={site.status === 'building'}
+              onClick={() => {
+                setLabel(labelOf(address));
+                setError('');
+                setEditing(true);
+              }}
+            >
+              <Pencil className="w-14 h-14" /> {address ? 'Change' : 'Choose'}
+            </button>
+          </span>
+        </div>
+      ) : (
+        <form className="mt-6" onSubmit={save}>
+          <label htmlFor={fieldId} className="sr-only">
+            New address
+          </label>
+          <AddressField
+            id={fieldId}
+            value={label}
+            onChange={(l) => {
+              setLabel(l);
+              setError('');
+            }}
+            suffix={suffixOfAddress(address) || 'vercel.app'}
+            siteId={site.id}
+            disabled={busy}
+            current={labelOf(address)}
+            autoFocus
+            error={error}
+            onState={setState}
+          />
+          {live && address && label !== labelOf(address) && (
+            <p className="text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">{address} stops working as soon as you save. Links you shared with it will no longer open.</p>
+          )}
+          <div className="mt-8 flex gap-8">
+            <button type="submit" className="lm-btn lm-btn-dark !h-32" disabled={busy || !state.ok || !label || label === labelOf(address)}>
+              {busy ? <Loader2 className="w-14 h-14 animate-spin" /> : <Check className="w-14 h-14" />} Save address
+            </button>
+            <button type="button" className="lm-btn lm-btn-ghost !h-32" disabled={busy} onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {!editing && !live && (
+        <p className="mt-2 text-[12px] text-[var(--lm-ink-3)]">{site.status === 'offline' ? 'The site is offline. Its address is kept for it.' : 'Your app opens here once you publish.'}</p>
+      )}
+      {after && !editing && (
+        <p role="status" className="mt-8 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]">
+          <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden /> {after}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function DomainsSection({ site, onChange }: { site: Site | null; onChange: () => void }) {
   const [domain, setDomain] = useState('');
   const [adding, setAdding] = useState(false);
-  if (!site?.production_url) {
+  if (!site) {
     return (
       <div className="rounded-14 border border-[var(--lm-line)] bg-[var(--lm-bg)] p-16 text-[13px] text-[var(--lm-ink-2)]">
-        Publish your app first. Then you can connect a domain you own, such as <span className="font-medium">yourbusiness.com</span>.
+        Publish your app first. It gets an address of its own, and then you can connect a domain you own, such as <span className="font-medium">yourbusiness.com</span>.
       </div>
     );
   }
+  const live = !!site.production_url;
   const domains = [...(site.site_domains ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   async function add(e: React.FormEvent) {
@@ -392,34 +524,36 @@ export function DomainsSection({ site, onChange }: { site: Site | null; onChange
 
   return (
     <div className="flex flex-col gap-14">
-      <div className="rounded-14 border border-[var(--lm-line)] p-14">
-        <div className="text-[12px] text-[var(--lm-ink-3)] font-medium">Free address</div>
-        <div className="flex items-center gap-6 mt-2">
-          <span className="text-[14px] font-medium truncate">{hostOf(site.production_url)}</span>
-          <CopyButton text={site.production_url} />
+      <AddressCard site={site} onChange={onChange} />
+
+      {live ? (
+        <div>
+          <div className="text-[13px] font-medium">Your own domain</div>
+          <form onSubmit={add} className="flex gap-8 mt-6">
+            <input
+              className="lm-input"
+              placeholder="yourdomain.com or app.yourdomain.com"
+              aria-label="Domain to connect"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              disabled={adding}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button className="lm-btn lm-btn-dark !h-38 shrink-0" disabled={adding || !domain.trim()}>
+              {adding ? <Loader2 className="w-14 h-14 animate-spin" /> : <Globe className="w-14 h-14" />} Connect
+            </button>
+          </form>
         </div>
-      </div>
-
-      <form onSubmit={add} className="flex gap-8">
-        <input
-          className="lm-input"
-          placeholder="yourdomain.com or app.yourdomain.com"
-          value={domain}
-          onChange={(e) => setDomain(e.target.value)}
-          disabled={adding}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <button className="lm-btn lm-btn-dark !h-38 shrink-0" disabled={adding || !domain.trim()}>
-          {adding ? <Loader2 className="w-14 h-14 animate-spin" /> : <Globe className="w-14 h-14" />} Connect
-        </button>
-      </form>
-
-      {domains.length === 0 ? (
-        <p className="text-[13px] text-[var(--lm-ink-3)]">No custom domains yet. You need to own the domain; buy one from any domain provider.</p>
       ) : (
-        domains.map((d) => <DomainCard key={d.id} site={site} d={d} onChange={onChange} />)
+        <p className="text-[13px] text-[var(--lm-ink-2)]">
+          {site.status === 'offline' ? 'Publish the site again to connect another domain.' : 'Publish your app first. Then you can connect a domain you own, such as yourbusiness.com.'}
+        </p>
       )}
+
+      {domains.length === 0
+        ? live && <p className="text-[13px] text-[var(--lm-ink-3)]">No custom domains yet. You need to own the domain; buy one from any domain provider.</p>
+        : domains.map((d) => <DomainCard key={d.id} site={site} d={d} onChange={onChange} />)}
     </div>
   );
 }
@@ -460,7 +594,7 @@ function DomainCard({ site, d, onChange }: { site: Site; d: SiteDomain; onChange
     <div className="rounded-14 border border-[var(--lm-line)] p-14">
       <div className="flex items-center justify-between gap-8">
         <div className="min-w-0 flex items-center gap-8">
-          <a href={`https://${d.domain}`} target="_blank" rel="noopener noreferrer" className="text-[14px] font-semibold truncate hover:underline">
+          <a href={`https://${d.domain}`} target="_blank" rel="noopener noreferrer" className="min-w-0 break-words text-[14px] font-semibold hover:underline">
             {d.domain}
           </a>
           <span

@@ -144,6 +144,8 @@ export async function POST(request: NextRequest) {
         action: 'publish',
         siteId: typeof body.siteId === 'string' ? body.siteId : undefined,
         name: typeof body.name === 'string' ? body.name : undefined,
+        // The name in a new site's address, when the person chose one (used only when there is no site yet)
+        address: typeof body.address === 'string' ? body.address : undefined,
         files,
       }),
     });

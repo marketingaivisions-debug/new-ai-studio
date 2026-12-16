@@ -122,7 +122,8 @@ export default function SeoPage() {
       </Card>
 
       <Card>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-18 items-start">
+        {/* Side by side only where the card, not the screen, is wide enough for both */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-18 items-start">
           <div>
             <h3 className="text-[14px] font-semibold leading-[20px]">How your site appears</h3>
             <p className="mt-2 text-[13px] leading-[19px] text-[var(--lm-ink-2)]">Ask AI to update your site details or icon, or fill them in below.</p>

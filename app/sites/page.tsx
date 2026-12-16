@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowLeft, ExternalLink, Globe, Loader2, Plug, Rocket, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ExternalLink, Globe, Loader2, Plug, PowerOff, Rocket, Search, Trash2 } from 'lucide-react';
 import Logo from '@/components/lovable/Logo';
 import AccountMenu from '@/components/lovable/AccountMenu';
 import { CopyButton, DomainsSection, SiteStatus } from '@/components/lovable/PublishDialog';
 import { SeoSection } from '@/components/lovable/SeoSettings';
 import { connectorById } from '@/lib/cloud/connectors';
 import { timeAgo } from '@/lib/auth/browser';
-import { cloudCall, hostOf, loadMySites, primaryUrl, type Site } from '@/lib/cloud/sites-client';
+import { addressOf, cloudCall, hostOf, loadMySites, primaryUrl, type Site } from '@/lib/cloud/sites-client';
 import { confirmDialog } from '@/lib/ui/confirm';
 
 export default function SitesPage() {
@@ -63,7 +63,8 @@ export default function SitesPage() {
       <main className="relative z-10 max-w-[880px] mx-auto px-16 sm:px-20 py-32">
         <h1 className="text-[24px] leading-[30px] font-semibold tracking-[-0.02em]">My sites</h1>
         <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">
-          Apps you published with Studio Cloud. To publish changes, open the project in the builder and press Publish.
+          Apps you published with Studio Cloud, each at its own address. To publish changes or bring a site back online, open the project in the builder and
+          press Publish.
         </p>
 
         {error && (
@@ -111,7 +112,10 @@ function SiteCard({
   onChange: () => void;
 }) {
   const [deleting, setDeleting] = useState(false);
+  const [goingOffline, setGoingOffline] = useState(false);
   const url = primaryUrl(site);
+  const address = addressOf(site);
+  const own = site.hosting === 'own';
   const domains = site.site_domains ?? [];
   const connectors = site.site_connectors ?? [];
 
@@ -127,12 +131,39 @@ function SiteCard({
       return;
     setDeleting(true);
     try {
-      await cloudCall('delete_site', { siteId: site.id });
-      toast.success(`${site.name} deleted`);
+      const r = await cloudCall<{ left?: boolean }>('delete_site', { siteId: site.id });
+      if (r.left) {
+        toast.success(`${site.name} removed from AI Studio`, {
+          description: 'It is still in your Vercel account, which isn’t connected here any more. Delete the project there too to take it offline.',
+          duration: 12000,
+        });
+      } else {
+        toast.success(`${site.name} deleted`);
+      }
       onChange();
     } catch (e) {
       toast.error((e as Error).message);
       setDeleting(false);
+    }
+  }
+
+  async function takeOffline() {
+    const ok = await confirmDialog({
+      title: `Take "${site.name}" offline?`,
+      message: `Visitors to ${hostOf(url) || 'the site'} will see that it is paused. Its address, domains and settings are kept. To bring it back, open the project in the builder and press Publish.`,
+      confirmLabel: 'Take offline',
+      danger: true,
+    });
+    if (!ok) return;
+    setGoingOffline(true);
+    try {
+      await cloudCall('unpublish', { siteId: site.id });
+      toast.success(`${site.name} is offline`);
+      onChange();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setGoingOffline(false);
     }
   }
 
@@ -143,16 +174,27 @@ function SiteCard({
           <div className="flex items-center gap-8 flex-wrap">
             <h2 className="text-[16px] font-semibold truncate">{site.name}</h2>
             <SiteStatus site={site} />
+            {own && (
+              <span className="inline-flex items-center h-24 px-10 rounded-full text-[12px] font-medium shrink-0 bg-[var(--lm-chip)] text-[var(--lm-ink-2)]" title="This site is hosted in your own Vercel account">
+                Your Vercel account
+              </span>
+            )}
           </div>
           {url ? (
-            <div className="flex items-center gap-4 mt-4">
-              <a href={url} target="_blank" rel="noopener noreferrer" className="text-[14px] text-[var(--lm-accent-2)] hover:underline truncate">
+            <div className="flex items-center gap-4 mt-4 sm-max:flex-wrap">
+              <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 break-words text-[14px] text-[var(--lm-accent-2)] hover:underline">
                 {hostOf(url)}
               </a>
-              <CopyButton text={url} label="Copy link" />
-              <a className="lm-btn lm-btn-ghost !h-28 !px-8" href={url} target="_blank" rel="noopener noreferrer" title="Open">
-                <ExternalLink className="w-14 h-14" />
-              </a>
+              <span className="flex items-center gap-4 shrink-0">
+                <CopyButton text={url} label="Copy link" />
+                <a className="lm-btn lm-btn-ghost !h-28 !px-8" href={url} target="_blank" rel="noopener noreferrer" title="Open">
+                  <ExternalLink className="w-14 h-14" />
+                </a>
+              </span>
+            </div>
+          ) : address ? (
+            <div className="text-[13px] text-[var(--lm-ink-3)] mt-4 break-words">
+              <span className="text-[var(--lm-ink-2)]">{address}</span> · {site.status === 'offline' ? 'offline, its address is kept' : site.status === 'building' ? 'going online' : 'not published yet'}
             </div>
           ) : (
             <div className="text-[13px] text-[var(--lm-ink-3)] mt-4">Not published yet</div>
@@ -172,7 +214,7 @@ function SiteCard({
         </button>
       </div>
 
-      {site.status === 'error' && site.last_error && (
+      {(site.status === 'error' || site.status === 'offline') && site.last_error && (
         <details className="mt-10 text-[12px]">
           <summary className="cursor-pointer text-[var(--lm-danger-ink)]">Why the last publish failed</summary>
           <pre className="mt-6 whitespace-pre-wrap break-words font-mono text-[var(--lm-ink-2)] max-h-[180px] overflow-y-auto lm-scroll">{site.last_error}</pre>
@@ -186,6 +228,11 @@ function SiteCard({
         <button className="lm-btn lm-btn-outline" onClick={() => onOpen(open === 'seo' ? null : 'seo')}>
           <Search className="w-14 h-14" /> SEO
         </button>
+        {url && site.status !== 'building' && (
+          <button className="lm-btn lm-btn-ghost ml-auto" onClick={takeOffline} disabled={goingOffline || deleting}>
+            {goingOffline ? <Loader2 className="w-14 h-14 animate-spin" /> : <PowerOff className="w-14 h-14" />} Take offline
+          </button>
+        )}
       </div>
 
       {open && (

@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback } from 'react';
+import Link from 'next/link';
 import { cloudCall, rememberSiteForSandbox, useCloudStatus, useSandboxSite, type Site } from '@/lib/cloud/sites-client';
-import { useLumenProfile } from '@/lib/auth/browser';
 import { useMore } from './context';
 
 /**
@@ -30,16 +30,21 @@ export function useAppSite() {
 
 /** Shown where something is kept with the site while hosting isn't set up on this AI Studio */
 export function HostingNotice({ what }: { what: string }) {
-  const { profile } = useLumenProfile();
+  const cloud = useCloudStatus();
   return (
     <div className="lm-card p-18">
       <h3 className="text-[14px] font-semibold">Hosting isn’t set up yet</h3>
       <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
         {what}{' '}
-        {profile && profile.role !== 'customer'
-          ? 'Add the hosting token in Supabase first: Edge Functions, Secrets, VERCEL_TOKEN and VERCEL_TEAM_ID.'
-          : 'It will be available once your administrator has finished setting up hosting.'}
+        {cloud?.canManage
+          ? 'Connect hosting for the workspace in the admin settings. You can also use your own Vercel account: press Publish, then Hosting.'
+          : 'It will be available once your administrator has set up hosting, or once you connect your own Vercel account: press Publish, then Hosting.'}
       </p>
+      {cloud?.canManage && (
+        <Link href="/admin?tab=settings#hosting" className="lm-btn lm-btn-outline !h-32 mt-10 inline-flex">
+          Set up hosting
+        </Link>
+      )}
     </div>
   );
 }

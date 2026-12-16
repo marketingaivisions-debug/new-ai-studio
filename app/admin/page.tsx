@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
+import HostingCard from "@/components/lovable/HostingCard";
 import { usePlanMode } from "@/components/lovable/usePlanMode";
 import { Dialog, ErrorNote, PasswordChecklist, TextInput } from "@/components/auth/AuthUI";
 import { appConfig, modelAccessName, OTHER_MODELS, STUDIO_MODELS } from "@/config/app.config";
@@ -162,6 +163,9 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.auto_link_ai": "Changed automatic AI account linking",
   "settings.ai_accounts_self_service": "Let everyone connect their own AI plan",
   "settings.model_access": "Changed which models each role can use",
+  "settings.hosting_connected": "Connected the workspace's hosting",
+  "settings.hosting_removed": "Disconnected the workspace's hosting",
+  "settings.sites_domain": "Changed the domain for site addresses",
 };
 
 function rpcError(e: { message: string } | null) {
@@ -1345,6 +1349,10 @@ function auditDetails(a: AuditRow) {
     );
   } else if (a.action === "settings.ai_account_removed") {
     if (d.email) parts.push(String(d.email));
+  } else if (a.action === "settings.hosting_connected") {
+    if (d.account) parts.push(`Vercel account: ${String(d.account)}`);
+  } else if (a.action === "settings.sites_domain") {
+    parts.push(`${d.from ? String(d.from) : "None"} → ${d.to ? String(d.to) : "None"}`);
   } else if ("from" in d && "to" in d) {
     const label = (v: unknown) =>
       typeof v === "boolean" || v === null ? (v ? "Required" : "Not required") : ROLE_LABEL[v as LumenRole] || STATUS_LABEL[v as LumenStatus] || String(v);
@@ -1390,7 +1398,7 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
 
   return (
     <div className="max-w-[760px] mx-auto">
-      <PageTitle title="Settings" sub="Rules for how people in your workspace build with AI." />
+      <PageTitle title="Settings" sub="Rules for how people in your workspace build with AI, and where their apps are published." />
       {loadError && (
         <div className="mb-16">
           <ErrorNote>{loadError}</ErrorNote>
@@ -1398,6 +1406,8 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
       )}
 
       <WorkspaceKeyCard go={go} />
+
+      <HostingCard />
 
       <section className="lm-card p-20 mt-16" aria-labelledby="set-own-plan">
         <div className="flex items-start justify-between gap-16">
