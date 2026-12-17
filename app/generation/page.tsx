@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { appConfig, modelAccessKey, modelAccessName, normalizeModel } from '@/config/app.config';
@@ -8,14 +8,13 @@ import SidebarInput from '@/components/app/generation/SidebarInput';
 import Link from 'next/link';
 import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
-import AccountMenu from '@/components/lovable/AccountMenu';
 import { buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
-import { ArrowLeft, Box, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plus, RefreshCw, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
+import { ArrowLeft, Box, Code2, ExternalLink, Globe, History, Monitor, MessageSquare, PanelLeft, Plus, RefreshCw, RotateCcw, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
+import PreviewToolbar from '@/components/lovable/PreviewToolbar';
 import PublishDialog from '@/components/lovable/PublishDialog';
 import PublishPopover from '@/components/lovable/PublishPopover';
-import SharePopover from '@/components/lovable/SharePopover';
 import MorePanel from '@/components/lovable/more/MorePanel';
 import type { MoreApi } from '@/components/lovable/more/context';
 import { setAddress, useWorkspaceView } from '@/components/lovable/more/useWorkspaceView';
@@ -29,7 +28,7 @@ import OpeningProject, { type OpenStep } from '@/components/lovable/OpeningProje
 import { toast } from 'sonner';
 import { createBackend, linkProjectBackend, ownerCall, writeSdkToSandbox, type BackendInfo } from '@/lib/cloud/backend-client';
 import { notifyGitChanged, useUnreadChats, type GitLink, type GitSync } from '@/lib/cloud/more-client';
-import { authClient } from '@/lib/auth/browser';
+import { authClient, useLumenProfile } from '@/lib/auth/browser';
 import { announce } from '@/lib/a11y/announce';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -2184,6 +2183,16 @@ Tip: I automatically detect and install npm packages from your code imports (lik
               // Links and payment pages the app opens get a normal tab of their own
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
             />
+
+            {/* Select, type over text, draw and comment on the app (components/lovable/PreviewToolbar.tsx) */}
+            {activeTab === 'preview' && !opening && (
+              <PreviewToolbar
+                frame={iframeRef}
+                onAsk={askNow}
+                onTextEdit={writeTextEdit}
+                disabled={generationProgress.isGenerating || (!!codeApplicationState.stage && codeApplicationState.stage !== 'complete')}
+              />
+            )}
             
             {/* A new build: the preview shows the page being put together instead of the empty starter app */}
             {!generationProgress.isEdit &&
@@ -3976,6 +3985,116 @@ Focus on the key sections and content, making it clean and modern.`;
 
   const unreadChats = useUnreadChats(backendId);
   /** What the pages of the More area can see and do here */
+  // The edit toolbar's requests go straight to the chat and are sent at once
+  const pendingSendRef = useRef<string | null>(null);
+  const askNow = useCallback((text: string) => {
+    pendingSendRef.current = text;
+    setWorkspaceView('app');
+    setAiChatInput(text);
+  }, [setWorkspaceView]);
+  useEffect(() => {
+    if (pendingSendRef.current && aiChatInput === pendingSendRef.current) {
+      pendingSendRef.current = null;
+      sendChatMessage();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiChatInput]);
+
+  /** A text change from the edit toolbar, written straight into the one file that has that text */
+  const writeTextEdit = useCallback(
+    async (before: string, after: string) => {
+      if (!before || before === after || !sandboxData) return false;
+      await saveBaseline();
+      // The app's files as they are now in the preview, not the list from the last refresh
+      let files = sandboxFiles;
+      try {
+        const res = await fetch('/api/get-sandbox-files');
+        const data = res.ok ? await res.json() : null;
+        if (data?.success && data.files) files = data.files;
+      } catch {
+        // keep the last list
+      }
+      const hits = Object.entries(files).filter(
+        ([p, c]) => /\.(jsx|tsx|js|ts|html)$/.test(p) && !/node_modules|vite\.config/.test(p) && typeof c === 'string' && c.split(before).length === 2
+      );
+      if (hits.length !== 1) return false;
+      const [path, content] = hits[0];
+      // Characters JSX would read as code are left to the AI
+      if (/[{}<>]/.test(after)) return false;
+      versionLabelRef.current = `Text: "${after.slice(0, 60)}"`;
+      await applyGeneratedCode(`<file path="${path.replace(/^\.?\//, '')}">${content.replace(before, after)}</file>`, true);
+      await fetchSandboxFiles();
+      return true;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sandboxFiles, sandboxData]
+  );
+
+  // Version history for this session: a copy of the app's files after each change, to go back to
+  const [versions, setVersions] = useState<{ at: number; label: string; files: Record<string, string> }[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  // What the next change is called: the request being built, a text change, or a restore. The empty
+  // starter app before the first build isn't a version.
+  const versionLabelRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (generationProgress.isGenerating) {
+      void saveBaseline();
+      versionLabelRef.current = [...chatMessages].reverse().find((m) => m.type === 'user')?.content || 'Change';
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generationProgress.isGenerating]);
+  // An edit that only changes existing files doesn't refresh the file list by itself
+  useEffect(() => {
+    if (!versionLabelRef.current || generationProgress.isGenerating) return;
+    if (codeApplicationState.stage && codeApplicationState.stage !== 'complete') return;
+    const t = setTimeout(() => void fetchSandboxFiles(), 1200);
+    return () => clearTimeout(t);
+  }, [codeApplicationState.stage, generationProgress.isGenerating]);
+  // Before the first change to a saved project, its files as they are now are the version to go back to
+  const baselineRef = useRef(false);
+  const saveBaseline = async () => {
+    if (baselineRef.current || !projectId) return;
+    baselineRef.current = true;
+    try {
+      const res = await fetch('/api/get-sandbox-files');
+      const data = res.ok ? await res.json() : null;
+      const files = data?.success ? (data.files as Record<string, string>) : null;
+      if (files && Object.keys(files).length) {
+        const at = Date.now() - 1;
+        setVersions((list) => [{ at, label: 'Before your changes', files }, ...list]);
+      }
+    } catch {
+      // no starting point this time
+    }
+  };
+  useEffect(() => {
+    const label = versionLabelRef.current;
+    if (generationProgress.isGenerating || !label || !Object.keys(sandboxFiles).length) return;
+    versionLabelRef.current = null;
+    setVersions((list) => {
+      const last = list[list.length - 1];
+      if (last && JSON.stringify(last.files) === JSON.stringify(sandboxFiles)) return list;
+      return [...list, { at: Date.now(), label: label.slice(0, 80), files: sandboxFiles }].slice(-30);
+    });
+  }, [sandboxFiles, generationProgress.isGenerating]);
+  const restoreVersion = async (files: Record<string, string>) => {
+    setHistoryOpen(false);
+    const code = Object.entries(files)
+      .filter(([p, c]) => typeof c === 'string' && /^(src\/|index\.html$|public\/.*\.(svg|txt|json)$)/.test(p.replace(/^\.?\//, '')))
+      .map(([p, c]) => `<file path="${p.replace(/^\.?\//, '')}">${c}</file>`)
+      .join('\n\n');
+    if (!code) return;
+    versionLabelRef.current = 'Went back to an earlier version';
+    await applyGeneratedCode(code, true);
+    await fetchSandboxFiles();
+    addChatMessage('Went back to an earlier version.', 'system');
+  };
+
+  const [chatHidden, setChatHidden] = useState(false);
+  const { profile: myProfile } = useLumenProfile();
+  const myName = myProfile?.full_name || myProfile?.email?.split('@')[0] || '';
+  const myInitials = myName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || 'Y';
+
   const moreApi: MoreApi = {
     go: openMore,
     view: more.view,
@@ -4125,6 +4244,13 @@ Focus on the key sections and content, making it clean and modern.`;
           <Link href="/" className="lm-btn lm-btn-ghost lm-icon-btn shrink-0" title="Back to home" aria-label="Back to home">
             <ArrowLeft className="w-16 h-16" />
           </Link>
+          <span
+            className="hidden md:flex w-26 h-26 shrink-0 rounded-full bg-[#2f9e6e] text-white text-[10px] font-bold items-center justify-center"
+            aria-hidden
+            title={myName}
+          >
+            {myInitials}
+          </span>
           <div className="min-w-0 hidden md:block">
             <ProjectMenu
               title={projectTitle}
@@ -4151,6 +4277,59 @@ Focus on the key sections and content, making it clean and modern.`;
               onReapply={reapplyLastGeneration}
               canReapply={!!conversationContext.lastGeneratedCode && !!sandboxData}
             />
+          </div>
+          <div className="ml-auto hidden md:flex items-center gap-2 shrink-0">
+            {/* Version history: this session's earlier versions, to go back to */}
+            <div className="relative">
+              <button
+                className="lm-btn lm-btn-ghost lm-icon-btn"
+                onClick={() => setHistoryOpen((o) => !o)}
+                aria-expanded={historyOpen}
+                title="Version history"
+                aria-label="Version history"
+              >
+                <History className="w-16 h-16" />
+              </button>
+              {historyOpen && (
+                <div role="dialog" aria-label="Version history" className="lm-menu absolute left-0 top-full mt-6 z-50 w-[300px] max-h-[60vh] overflow-y-auto lm-pop-in">
+                  <div className="px-10 pt-6 pb-4 text-[12px] font-semibold text-[var(--lm-ink-2)]">Version history</div>
+                  {versions.length === 0 ? (
+                    <p className="px-10 pb-8 text-[12px] text-[var(--lm-ink-3)]">Versions appear here as you build.</p>
+                  ) : (
+                    [...versions].reverse().map((v, i) => (
+                      <div key={v.at} className="flex items-center gap-8 px-10 py-6 rounded-8 hover:bg-[var(--lm-chip)]">
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[13px] truncate">{v.label}</div>
+                          <div className="text-[11px] text-[var(--lm-ink-3)]">
+                            {new Date(v.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {i === 0 ? ' · Current' : ''}
+                          </div>
+                        </div>
+                        {i > 0 && (
+                          <button
+                            className="lm-btn lm-btn-outline !h-26 !px-8 !text-[12px]"
+                            disabled={generationProgress.isGenerating}
+                            onClick={() => restoreVersion(v.files)}
+                          >
+                            <RotateCcw className="w-12 h-12" /> Restore
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
+                  <p className="px-10 pt-4 pb-6 text-[11px] text-[var(--lm-ink-3)]">Versions from this visit to the builder.</p>
+                </div>
+              )}
+            </div>
+            <button
+              className="lm-btn lm-btn-ghost lm-icon-btn"
+              onClick={() => setChatHidden((h) => !h)}
+              aria-pressed={chatHidden}
+              title={chatHidden ? 'Show chat' : 'Hide chat'}
+              aria-label={chatHidden ? 'Show chat' : 'Hide chat'}
+            >
+              <PanelLeft className="w-16 h-16" />
+            </button>
           </div>
         </div>
 
@@ -4181,7 +4360,7 @@ Focus on the key sections and content, making it clean and modern.`;
             title="Preview"
             aria-label="Preview"
           >
-            <Eye className="w-14 h-14" /> <span className="hidden lg:inline">Preview</span>
+            <Globe className="w-14 h-14" /> {workspaceView === 'app' && activeTab === 'preview' && !showingChatOnPhone && <span className="hidden lg:inline">Preview</span>}
           </button>
           <button
             data-active={workspaceView === 'app' && activeTab === 'generation' && !showingChatOnPhone}
@@ -4194,7 +4373,7 @@ Focus on the key sections and content, making it clean and modern.`;
             title="Code"
             aria-label="Code"
           >
-            <Code2 className="w-14 h-14" /> <span className="hidden lg:inline">Code</span>
+            <Code2 className="w-14 h-14" /> {workspaceView === 'app' && activeTab === 'generation' && !showingChatOnPhone && <span className="hidden lg:inline">Code</span>}
           </button>
           <button
             data-active={workspaceView === 'more'}
@@ -4203,7 +4382,7 @@ Focus on the key sections and content, making it clean and modern.`;
             title="More: visitors, data, payments, connected apps, SEO, Git, chat and AI"
             aria-label={unreadChats ? `More, ${unreadChats} chats waiting` : 'More'}
           >
-            <Box className="w-14 h-14" /> <span className="hidden lg:inline">More</span>
+            <Box className="w-14 h-14" /> {workspaceView === 'more' && <span className="hidden lg:inline">More</span>}
             {unreadChats > 0 && (
               <span className="min-w-16 h-16 px-4 rounded-full bg-[#7c5cff] text-white text-[10px] leading-[16px] font-semibold text-center" aria-hidden>
                 {unreadChats > 99 ? '99+' : unreadChats}
@@ -4219,19 +4398,6 @@ Focus on the key sections and content, making it clean and modern.`;
           <button className="lm-btn lm-btn-ghost lm-icon-btn md:!hidden" onClick={startNewProject} title="New project" aria-label="New project">
             <Plus className="w-16 h-16" />
           </button>
-          {liveSiteUrl ? (
-            <a
-              className="lm-btn lm-btn-outline max-w-[180px] sm-max:!hidden"
-              href={liveSiteUrl}
-              aria-label={`Open your published app: ${hostOf(liveSiteUrl)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`Open your published app: ${hostOf(liveSiteUrl)}`}
-            >
-              <Globe className="w-14 h-14 shrink-0" /> <span className="hidden xl:inline truncate">{hostOf(liveSiteUrl)}</span>
-            </a>
-          ) : null}
-          <SharePopover sandboxId={sandboxData?.sandboxId} previewUrl={sandboxData?.url ?? null} />
           <PublishPopover
             sandboxId={openPreviewId}
             previewUrl={sandboxData?.url}
@@ -4246,7 +4412,6 @@ Focus on the key sections and content, making it clean and modern.`;
             onOpenAnalytics={() => openMore('analytics')}
             onAsk={moreApi.ask}
           />
-          <AccountMenu showAdminButton={false} />
         </div>
         </div>
       </header>
@@ -4255,7 +4420,7 @@ Focus on the key sections and content, making it clean and modern.`;
         {/* Chat panel */}
         <aside
           aria-label="Chat with AI Studio"
-          className={`w-[300px] lg:w-[360px] xl:w-[420px] shrink-0 flex-col bg-[var(--lm-bg)] ${workspaceView === 'app' ? 'flex' : 'hidden lg:flex'} ${
+          className={`w-[300px] lg:w-[360px] xl:w-[420px] shrink-0 flex-col bg-[var(--lm-bg)] ${workspaceView === 'app' ? 'flex' : 'hidden lg:flex'} ${chatHidden ? 'md:!hidden' : ''} ${
             mobilePane === 'chat' ? 'md-max:w-full md-max:shrink' : 'md-max:!hidden'
           }`}
         >

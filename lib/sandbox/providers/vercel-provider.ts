@@ -1,5 +1,6 @@
 import { Sandbox } from '@vercel/sandbox';
 import { SandboxProvider, SandboxInfo, CommandResult } from '../types';
+import { withStudioBridge } from '@/lib/sandbox/studio-bridge';
 // SandboxProviderConfig available through parent class
 
 /** Vercel ends a sandbox after this long (set when it is created) */
@@ -395,7 +396,7 @@ export default defineConfig({
   }
 })`;
     
-    await this.writeFile('vite.config.js', viteConfig);
+    await this.writeFile('vite.config.js', withStudioBridge(viteConfig));
     
     // Create tailwind.config.js
     const tailwindConfig = `/** @type {import('tailwindcss').Config} */

@@ -1,5 +1,21 @@
 import { Sandbox } from '@e2b/code-interpreter';
 import { SandboxProvider, SandboxInfo, CommandResult } from '../types';
+import { withStudioBridge } from '@/lib/sandbox/studio-bridge';
+/** The same Vite config the setup script writes, kept here so the edit toolbar's helper can be added */
+const E2B_VITE_CONFIG = `import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+    strictPort: true,
+    hmr: false,
+    allowedHosts: ['.e2b.app', '.e2b.dev', '.vercel.run', 'localhost', '127.0.0.1']
+  }
+})`;
+
 // SandboxProviderConfig available through parent class
 import { appConfig } from '@/config/app.config';
 
@@ -404,6 +420,8 @@ print('\\nAll files created successfully!')
 `;
 
     await this.sandbox.runCode(setupScript);
+    // The edit toolbar's helper in the preview (lib/sandbox/studio-bridge.ts), on the dev server only
+    await this.writeFile('vite.config.js', withStudioBridge(E2B_VITE_CONFIG));
     
     // Install dependencies
     await this.sandbox.runCode(`

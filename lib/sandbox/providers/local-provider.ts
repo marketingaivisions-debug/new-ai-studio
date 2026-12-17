@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import { SandboxProvider, SandboxInfo, CommandResult } from '../types';
 import { appConfig } from '@/config/app.config';
+import { withStudioBridge } from '@/lib/sandbox/studio-bridge';
 
 /**
  * Local sandbox: runs the generated Vite + React app on this computer, so Lumen
@@ -242,7 +243,7 @@ export class LocalProvider extends SandboxProvider {
         null,
         2
       ),
-      'vite.config.js': `import { defineConfig } from 'vite'
+      'vite.config.js': withStudioBridge(`import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
@@ -254,7 +255,7 @@ export default defineConfig({
     strictPort: true,
     fs: { allow: ['..'] }
   }
-})`,
+})`),
       'tailwind.config.js': `/** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],

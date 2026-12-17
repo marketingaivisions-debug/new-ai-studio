@@ -12,6 +12,7 @@ import SettingsDialog from "@/components/lovable/SettingsDialog";
 import AppSidebar from "@/components/lovable/AppSidebar";
 import ProjectsGallery from "@/components/lovable/ProjectsGallery";
 import HomeTemplates from "@/components/lovable/HomeTemplates";
+import TrialCard from "@/components/lovable/TrialCard";
 import Typewriter from "@/components/lovable/Typewriter";
 import { UPDATES, WhatsNewDialog } from "@/components/lovable/WhatsNew";
 import { useLumenUser } from "@/lib/auth/browser";
@@ -343,6 +344,7 @@ export default function HomePage() {
                 </div>
               )}
             </div>
+            <TrialCard className="mt-24 text-left" />
             </div>
           </section>
 

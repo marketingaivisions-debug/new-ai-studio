@@ -14,6 +14,7 @@ import {
   Clock,
   Copy,
   Download,
+  Gift,
   Globe,
   KeyRound,
   LayoutDashboard,
@@ -40,6 +41,8 @@ import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
 import HostingCard from "@/components/lovable/HostingCard";
 import FreeAiAdminCard from "@/components/lovable/FreeAiAdminCard";
+import { formatWhen, trialLength, type TrialUnit } from "@/lib/trials";
+import { TrialChip, TrialsTab, UserTrialSection, useTrialsFor } from "@/components/lovable/TrialsAdmin";
 import { usePlanMode } from "@/components/lovable/usePlanMode";
 import { Dialog, ErrorNote, PasswordChecklist, TextInput } from "@/components/auth/AuthUI";
 import { appConfig, modelAccessName, OTHER_MODELS, STUDIO_MODELS } from "@/config/app.config";
@@ -49,7 +52,7 @@ import { adminCall, generatePassword } from "@/lib/auth/admin-client";
 import { authClient, describeDevice, passwordIsStrong, timeAgo, useLumenProfile } from "@/lib/auth/browser";
 import { ROLE_LABEL, type LumenRole, type LumenStatus } from "@/lib/auth/config";
 
-type Tab = "overview" | "users" | "audit" | "settings";
+type Tab = "overview" | "users" | "trials" | "audit" | "settings";
 type Stats = Record<
   | "total"
   | "pending"
@@ -158,6 +161,12 @@ const AUDIT_LABEL: Record<string, string> = {
   "user.ai_plan_signed_out": "Signed out AI plan on the server",
   "settings.ai_account_removed": "Removed a saved AI account",
   "user.workspace_ai": "Changed workspace AI key access",
+  "user.trial_granted": "Gave a free trial",
+  "user.trial_extended": "Extended a free trial",
+  "user.trial_shortened": "Shortened a free trial",
+  "user.trial_expiry_changed": "Changed a free trial's end date",
+  "user.trial_revoked": "Revoked a free trial",
+  "user.trial_converted": "Marked a trial user as paid",
   "settings.workspace_ai_key": "Changed the workspace AI key",
   "settings.free_ai_key": "Changed the Free AI OpenRouter key",
   "settings.free_ai": "Changed Free AI",
@@ -283,7 +292,7 @@ function AdminDashboard() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const tab = (["overview", "users", "audit", "settings"].includes(params.get("tab") || "") ? params.get("tab") : "overview") as Tab;
+  const tab = (["overview", "users", "trials", "audit", "settings"].includes(params.get("tab") || "") ? params.get("tab") : "overview") as Tab;
   const { profile } = useLumenProfile();
   const [perms, setPerms] = useState<Set<string>>(new Set());
   const [stats, setStats] = useState<Stats | null>(null);
@@ -317,6 +326,7 @@ function AdminDashboard() {
   const nav: { id: Tab; label: string; icon: React.ReactNode; badge?: number; show: boolean }[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="w-16 h-16" />, show: true },
     { id: "users", label: "User management", icon: <Users className="w-16 h-16" />, badge: stats?.pending || 0, show: can("users.view") },
+    { id: "trials", label: "Free trials", icon: <Gift className="w-16 h-16" />, show: can("users.view") },
     { id: "audit", label: "Security & audit log", icon: <ScrollText className="w-16 h-16" />, show: can("audit.view") },
     { id: "settings", label: "Settings", icon: <Settings className="w-16 h-16" />, show: can("settings.manage") },
   ];
@@ -381,6 +391,7 @@ function AdminDashboard() {
               openAdd={params.get("add") === "1"}
             />
           )}
+          {tab === "trials" && can("users.view") && <TrialsTab canManage={can("users.trials")} />}
           {tab === "audit" && can("audit.view") && <AuditTab />}
           {tab === "settings" && can("settings.manage") && <SettingsTab go={go} />}
           {perms.size > 0 && tab !== "overview" && !nav.find((n) => n.id === tab)?.show && (
@@ -605,6 +616,8 @@ function UsersTab({
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<AdminUser | null>(null);
   const [reload, setReload] = useState(0);
+  const trialIds = useMemo(() => (rows || []).filter((u) => u.role === "customer").map((u) => u.id).join(","), [rows]);
+  const trials = useTrialsFor(trialIds ? trialIds.split(",") : [], reload);
   const [adding, setAdding] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -832,7 +845,10 @@ function UsersTab({
                     </td>
                     <td className="px-12 whitespace-nowrap">{ROLE_LABEL[u.role]}</td>
                     <td className="px-12">
-                      <StatusPill status={u.status} />
+                      <span className="inline-flex flex-wrap items-center gap-4">
+                        <StatusPill status={u.status} />
+                        {trials[u.id] && <TrialChip trial={trials[u.id]} />}
+                      </span>
                     </td>
                     <td className="px-12 whitespace-nowrap">
                       <span className="inline-flex items-center gap-6">
@@ -1011,6 +1027,15 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
               </Detail>
             )}
           </dl>
+
+          {!isMe && (
+            <UserTrialSection
+              key={user.id + user.status + user.role}
+              person={{ id: user.id, email: user.email, full_name: user.full_name, role: user.role, status: user.status }}
+              canManage={can("users.trials")}
+              onChanged={onChanged}
+            />
+          )}
 
           {canTouch && (
             <div className="mt-20 flex flex-wrap gap-8">
@@ -1321,7 +1346,13 @@ function AuditTab() {
 function auditDetails(a: AuditRow) {
   const d = a.details || {};
   const parts: string[] = [];
-  if (a.action === "user.ai_account_assigned" || a.action === "user.ai_account_linked") {
+  if (a.action.startsWith("user.trial_")) {
+    const when = (v: unknown) => (v ? formatWhen(String(v)) : "—");
+    if (typeof d.amount === "number" && d.unit) parts.push(trialLength(d.amount, d.unit as TrialUnit));
+    if (a.action === "user.trial_granted") parts.push(`Starts ${when(d.starts_at)}, ends ${when(d.new_expires_at)}`);
+    else if (a.action === "user.trial_revoked" || a.action === "user.trial_converted") parts.push(`Was to end ${when(d.old_expires_at)}`);
+    else parts.push(`End: ${when(d.old_expires_at)} → ${when(d.new_expires_at)}`);
+  } else if (a.action === "user.ai_account_assigned" || a.action === "user.ai_account_linked") {
     parts.push(`${d.from ? String(d.from) : "None"} → ${d.to ? String(d.to) : "None"}`);
     if (d.auto) parts.push("Linked automatically when they connected it");
   } else if (a.action === "user.ai_account_released") {

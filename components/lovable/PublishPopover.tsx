@@ -251,7 +251,7 @@ export default function PublishPopover({
         title="Publish your app"
         aria-label="Publish"
       >
-        {publishing ? <Loader2 className="w-14 h-14 animate-spin" /> : <Rocket className="w-14 h-14" />} <span className="hidden lg:inline">Publish</span>
+        {publishing && <Loader2 className="w-14 h-14 animate-spin" />} <span>Publish</span>
       </button>
 
       {open && (

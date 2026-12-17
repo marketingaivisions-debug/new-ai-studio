@@ -1006,3 +1006,156 @@ html:has(.lm-night) body {
   border-color: rgba(167, 139, 250, 0.75);
   color: #c4b5fd;
 }
+
+/* ---- Preview edit toolbar (components/lovable/PreviewToolbar.tsx) ---- */
+.lm-ptb-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgba(18, 18, 20, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(14px);
+  color: #e7e7ea;
+}
+.lm-ptb-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #d4d4d8;
+  transition: background 0.12s, color 0.12s;
+}
+.lm-ptb-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.lm-ptb-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.lm-ptb-btn[data-active="true"] { background: #3b6cf6; color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15) inset; }
+.lm-ptb-round[data-active="true"], .lm-ptb-round { background: rgba(255, 255, 255, 0.06); }
+.lm-ptb-round[data-active="true"] { background: rgba(255, 255, 255, 0.14); }
+.lm-ptb-menu {
+  padding: 6px;
+  border-radius: 18px;
+  background: rgba(14, 14, 16, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(16px);
+  color: #ececef;
+  animation: lm-ptb-in 0.14s ease-out;
+}
+@keyframes lm-ptb-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+.lm-ptb-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 500;
+  color: #ececef;
+}
+.lm-ptb-item:hover { background: rgba(255, 255, 255, 0.08); }
+.lm-ptb-sep { height: 1px; margin: 6px 8px; background: rgba(255, 255, 255, 0.1); }
+.lm-ptb-chip {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #d4d4d8;
+}
+.lm-ptb-chip[data-active="true"] { background: #3b6cf6; border-color: #3b6cf6; color: #fff; }
+.lm-ptb-color { width: 34px; height: 24px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 6px; background: none; cursor: pointer; }
+.lm-switch {
+  appearance: none;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s;
+  flex-shrink: 0;
+}
+.lm-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #f4f4f5;
+  transition: transform 0.15s;
+}
+.lm-switch:checked { background: #3b6cf6; }
+.lm-switch:checked::after { transform: translateX(18px); }
+.lm-switch:focus-visible { outline: 2px solid #3b6cf6; outline-offset: 2px; }
+
+/* Free trial card on the home page (components/lovable/TrialCard.tsx) */
+.lm-trial {
+  border-radius: 16px;
+  padding: 18px;
+  background: var(--lm-raised);
+  border: 1px solid var(--lm-line-2);
+  box-shadow: 0 10px 30px -12px rgba(16, 16, 16, 0.35);
+  color: var(--lm-ink);
+}
+.lm-trial-ended { border-color: var(--lm-warn-ink); }
+.lm-trial-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(139, 92, 246, 0.16);
+  color: var(--lm-brand);
+}
+.lm-trial-cell {
+  border-radius: 12px;
+  padding: 12px 6px;
+  text-align: center;
+  background: var(--lm-chip);
+  border: 1px solid var(--lm-line);
+}
+.lm-trial-soon {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  background: var(--lm-warn-bg);
+  color: var(--lm-warn-ink);
+}
+
+/* Dropdown lists (the Role picker and every other <select>): readable choices in both looks.
+   Some browsers draw the open list on white while the text keeps the page's light colour. */
+.lm-app select,
+.lm-night select {
+  color-scheme: inherit;
+}
+.lm-app select option,
+.lm-app select optgroup,
+.lm-night select option,
+.lm-night select optgroup {
+  background-color: var(--lm-raised);
+  color: var(--lm-ink);
+}
+.lm-app select option:checked,
+.lm-night select option:checked {
+  background-color: var(--lm-brand-select, rgba(140, 120, 255, 0.45));
+  color: var(--lm-ink);
+}
+.lm-app select option:disabled,
+.lm-night select option:disabled {
+  color: var(--lm-ink-3);
+}

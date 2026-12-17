@@ -5,6 +5,7 @@ import { CLAUDE_ONLY_MESSAGE, providerAllowed } from '@/lib/ai/provider-policy';
 import { getUserAnthropicKey, getUserProviderKeys } from '@/lib/ai/request-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
+import { TRIAL_ENDED_MESSAGE, type Trial } from '@/lib/trials';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, type LumenRole } from './config';
 
 /**
@@ -40,6 +41,8 @@ export interface AiAccess {
   claude: { state: string; email: string | null; plan: string | null; checked_at: string } | null;
   /** The workspace AI key (lib/ai/workspace-key.ts): whether one is connected and this person may build with it */
   workspace_ai?: WorkspaceAiAccess;
+  /** This person's newest free trial (lib/trials.ts); `blocked` when it has ended and keeps them from running AI */
+  trial?: Trial | null;
 }
 
 export interface WorkspaceAiAccess {
@@ -98,6 +101,18 @@ export async function checkAiAccess(
   if (error || !data) return { ok: false, status: 401, error: 'Sign in to AI Studio to continue.', reason: 'signed_out' };
   const access = data as AiAccess;
   if (access.status !== 'approved') return { ok: false, status: 403, error: 'Your account is not approved yet.', reason: access.status };
+  // A customer whose free trial ended or was revoked can't run AI until an admin gives more time or marks
+  // them paid. The database decides (trial_blocks), from its own clock. Members never on a trial aren't affected.
+  if (access.trial?.blocked) {
+    return {
+      ok: false,
+      status: 403,
+      error: access.trial.status === 'revoked'
+        ? 'Your free trial was ended by an administrator. Upgrade your account or contact our team to keep building with AI Studio.'
+        : TRIAL_ENDED_MESSAGE,
+      reason: 'trial_ended',
+    };
+  }
   if (access.ai_paused) {
     return {
       ok: false,

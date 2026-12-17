@@ -5,6 +5,7 @@ import { authForRequest } from '@/lib/auth/server';
 import { isSafeProjectPath } from '@/lib/projects/server';
 import { isStudioFile } from '@/lib/ai/app-files';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
+import { withStudioBridge } from '@/lib/sandbox/studio-bridge';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -85,8 +86,9 @@ export async function POST(request: NextRequest) {
         const [p, content] = next;
         try {
           // Writing a configuration file restarts the preview server, so only when it differs
-          const same = CONFIG.test(p) && (await provider.readFile(p).catch(() => '')).trim() === content.trim();
-          if (!same) await provider.writeFile(p, content);
+          const body = /^vite\.config\.\w+$/.test(p) ? withStudioBridge(content) : content;
+          const same = CONFIG.test(p) && (await provider.readFile(p).catch(() => '')).trim() === body.trim();
+          if (!same) await provider.writeFile(p, body);
           written.push(p);
         } catch (e) {
           // The sandbox refuses some configuration that runs code; it keeps its own copy of that

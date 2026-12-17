@@ -1,0 +1,227 @@
+/**
+ * The edit toolbar's helper inside each app's preview (components/lovable/PreviewToolbar.tsx). The preview
+ * runs on another address, so the builder can't reach into it: this small script, added by the app's Vite
+ * dev server only (never to the published site), highlights what the person points at, reports what they
+ * picked, lets them type over text, and follows the theme they chose. It only talks to the page that
+ * holds the preview, with messages marked "ai-studio".
+ */
+
+const BRIDGE = String.raw`(function () {
+  if (window.parent === window || window.__aiStudioBridge) return;
+  window.__aiStudioBridge = true;
+  var TAG = 'ai-studio';
+  var mode = 'off';
+  var shortcuts = false;
+  var editing = null;
+  var box = document.createElement('div');
+  box.setAttribute('data-ai-studio', '');
+  box.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;border:2px solid #7c5cff;border-radius:4px;background:rgba(124,92,255,.08);display:none;transition:all .06s';
+  var label = document.createElement('div');
+  label.setAttribute('data-ai-studio', '');
+  label.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;background:#7c5cff;color:#fff;font:600 11px/16px system-ui,sans-serif;padding:1px 6px;border-radius:4px;display:none;white-space:nowrap';
+  var picked = document.createElement('div');
+  picked.setAttribute('data-ai-studio', '');
+  picked.style.cssText = 'position:fixed;z-index:2147483645;pointer-events:none;border:2px solid #7c5cff;border-radius:4px;box-shadow:0 0 0 4px rgba(124,92,255,.25);display:none';
+  var pickedEl = null;
+  function mount() {
+    if (!document.body) return setTimeout(mount, 30);
+    document.body.appendChild(box);
+    document.body.appendChild(label);
+    document.body.appendChild(picked);
+  }
+  mount();
+  function send(msg) {
+    msg.source = TAG;
+    try { window.parent.postMessage(msg, '*'); } catch (e) {}
+  }
+  function ours(el) { return !el || (el.closest && el.closest('[data-ai-studio]')); }
+  function nameOf(el) {
+    var t = el.tagName.toLowerCase();
+    var map = { h1: 'Heading', h2: 'Heading', h3: 'Heading', h4: 'Heading', p: 'Text', span: 'Text', a: 'Link', button: 'Button', img: 'Picture', input: 'Field', textarea: 'Field', section: 'Section', header: 'Header', footer: 'Footer', nav: 'Menu', ul: 'List', li: 'List item', form: 'Form', label: 'Label' };
+    return map[t] || (t === 'div' ? 'Box' : t);
+  }
+  function selectorOf(el) {
+    var parts = [];
+    while (el && el.nodeType === 1 && el !== document.body && parts.length < 6) {
+      var s = el.tagName.toLowerCase();
+      if (el.id) { parts.unshift(s + '#' + el.id); break; }
+      var p = el.parentElement;
+      if (p) {
+        var same = Array.prototype.filter.call(p.children, function (c) { return c.tagName === el.tagName; });
+        if (same.length > 1) s += ':nth-of-type(' + (same.indexOf(el) + 1) + ')';
+      }
+      parts.unshift(s);
+      el = p;
+    }
+    return parts.join(' > ');
+  }
+  function ownText(el) {
+    var t = '';
+    for (var i = 0; i < el.childNodes.length; i++) if (el.childNodes[i].nodeType === 3) t += el.childNodes[i].nodeValue;
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  function infoOf(el) {
+    var cs = getComputedStyle(el);
+    var r = el.getBoundingClientRect();
+    var html = el.outerHTML || '';
+    return {
+      name: nameOf(el),
+      tag: el.tagName.toLowerCase(),
+      selector: selectorOf(el),
+      className: typeof el.className === 'string' ? el.className.slice(0, 300) : '',
+      text: (el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 300),
+      ownText: ownText(el).slice(0, 300),
+      textOnly: el.children.length === 0 && ownText(el).length > 0,
+      src: el.tagName === 'IMG' ? el.getAttribute('src') : null,
+      html: html.length > 700 ? html.slice(0, 700) + '…' : html,
+      rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+      style: { color: cs.color, backgroundColor: cs.backgroundColor, fontSize: cs.fontSize, fontWeight: cs.fontWeight, textAlign: cs.textAlign, borderRadius: cs.borderRadius, padding: cs.padding }
+    };
+  }
+  function show(el, target) {
+    if (!el) { target.style.display = 'none'; return; }
+    var r = el.getBoundingClientRect();
+    target.style.display = 'block';
+    target.style.left = r.left - 2 + 'px';
+    target.style.top = r.top - 2 + 'px';
+    target.style.width = r.width + 4 + 'px';
+    target.style.height = r.height + 4 + 'px';
+  }
+  function hideHover() { box.style.display = 'none'; label.style.display = 'none'; }
+  document.addEventListener('mousemove', function (e) {
+    if (mode === 'off' || editing) return;
+    var el = e.target;
+    if (ours(el) || el === document.documentElement || el === document.body) return hideHover();
+    if (mode === 'text' && !ownText(el)) return hideHover();
+    show(el, box);
+    var r = el.getBoundingClientRect();
+    label.textContent = nameOf(el);
+    label.style.display = 'block';
+    label.style.left = Math.max(0, r.left) + 'px';
+    label.style.top = Math.max(0, r.top - 20) + 'px';
+  }, true);
+  document.addEventListener('mouseleave', hideHover, true);
+  function stop(e) { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
+  ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'submit', 'dblclick'].forEach(function (type) {
+    document.addEventListener(type, function (e) { if (mode !== 'off' && !editing && !ours(e.target)) stop(e); }, true);
+  });
+  document.addEventListener('click', function (e) {
+    if (mode === 'off' || ours(e.target)) return;
+    if (editing) { if (editing.el.contains(e.target)) return; finishEdit(true); return; }
+    stop(e);
+    var el = e.target;
+    if (mode === 'text') {
+      if (!ownText(el)) return;
+      startEdit(el);
+      return;
+    }
+    pickedEl = el;
+    show(el, picked);
+    hideHover();
+    send({ type: mode === 'comment' ? 'comment-target' : 'selected', info: infoOf(el), x: e.clientX, y: e.clientY });
+  }, true);
+  function startEdit(el) {
+    hideHover();
+    editing = { el: el, before: ownText(el), wasEditable: el.getAttribute('contenteditable') };
+    el.setAttribute('contenteditable', 'true');
+    el.style.outline = '2px solid #7c5cff';
+    el.style.outlineOffset = '2px';
+    el.focus();
+    try { var range = document.createRange(); range.selectNodeContents(el); var sel = getSelection(); sel.removeAllRanges(); sel.addRange(range); } catch (e) {}
+    send({ type: 'text-editing', info: infoOf(el) });
+  }
+  function finishEdit(keep) {
+    if (!editing) return;
+    var ed = editing;
+    editing = null;
+    var after = ownText(ed.el);
+    if (ed.wasEditable === null) ed.el.removeAttribute('contenteditable'); else ed.el.setAttribute('contenteditable', ed.wasEditable);
+    ed.el.style.outline = '';
+    ed.el.style.outlineOffset = '';
+    if (!keep) { ed.el.textContent = ed.before; return; }
+    if (after && after !== ed.before) send({ type: 'text-edited', before: ed.before, after: after, info: infoOf(ed.el) });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (editing) {
+      if (e.key === 'Enter' && !e.shiftKey) { stop(e); finishEdit(true); }
+      else if (e.key === 'Escape') { stop(e); finishEdit(false); }
+      return;
+    }
+    if (e.key === 'Escape' && mode !== 'off') { send({ type: 'key', key: 'Escape' }); return; }
+    var t = e.target;
+    var typing = t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName));
+    if (shortcuts && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && /^[vtpc]$/i.test(e.key)) send({ type: 'key', key: e.key.toLowerCase() });
+  }, true);
+  window.addEventListener('scroll', function () { if (pickedEl) show(pickedEl, picked); hideHover(); }, true);
+  window.addEventListener('resize', function () { if (pickedEl) show(pickedEl, picked); });
+  var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  var theme = 'auto';
+  function applyTheme() {
+    var dark = theme === 'dark' || (theme === 'auto' && media && media.matches);
+    document.documentElement.classList.toggle('dark', !!dark);
+    document.documentElement.style.colorScheme = theme === 'auto' ? '' : dark ? 'dark' : 'light';
+  }
+  if (media && media.addEventListener) media.addEventListener('change', function () { if (theme === 'auto') applyTheme(); });
+  var previewed = null;
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.source !== TAG) return;
+    if (d.type === 'mode') {
+      if (editing) finishEdit(true);
+      mode = d.mode || 'off';
+      hideHover();
+      document.documentElement.style.cursor = mode === 'off' ? '' : mode === 'text' ? 'text' : 'crosshair';
+    } else if (d.type === 'clear') {
+      pickedEl = null;
+      picked.style.display = 'none';
+      if (previewed) { previewed.el.setAttribute('style', previewed.style); previewed = null; }
+    } else if (d.type === 'preview-style' && pickedEl) {
+      if (!previewed || previewed.el !== pickedEl) previewed = { el: pickedEl, style: pickedEl.getAttribute('style') || '' };
+      pickedEl.setAttribute('style', previewed.style);
+      var s = d.style || {};
+      for (var k in s) if (s[k]) pickedEl.style[k] = s[k];
+      if (typeof d.text === 'string' && pickedEl.children.length === 0) pickedEl.textContent = d.text;
+      show(pickedEl, picked);
+    } else if (d.type === 'theme') {
+      theme = d.theme || 'auto';
+      applyTheme();
+    } else if (d.type === 'shortcuts') {
+      shortcuts = !!d.on;
+    } else if (d.type === 'elements-in-rect') {
+      var r = d.rect, found = [], seen = [];
+      for (var x = r.x; x <= r.x + r.width; x += Math.max(12, r.width / 6)) {
+        for (var y = r.y; y <= r.y + r.height; y += Math.max(12, r.height / 6)) {
+          var el = document.elementFromPoint(x, y);
+          if (el && !ours(el) && el !== document.body && el !== document.documentElement && seen.indexOf(el) < 0) { seen.push(el); found.push(infoOf(el)); }
+          if (found.length >= 8) break;
+        }
+        if (found.length >= 8) break;
+      }
+      send({ type: 'elements', id: d.id, elements: found });
+    }
+  });
+  send({ type: 'ready' });
+})();`;
+
+/** A Vite plugin, as source text for vite.config.js, that adds the helper to the dev server's page only */
+const PLUGIN = `const aiStudioBridge = {
+  name: 'ai-studio-bridge',
+  apply: 'serve',
+  transformIndexHtml() {
+    return [{ tag: 'script', children: ${JSON.stringify(BRIDGE)}, injectTo: 'body' }]
+  }
+}
+`;
+
+/** Adds the helper to an app's vite.config.js source: once, after its imports, next to the React plugin */
+export function withStudioBridge(viteConfig: string): string {
+  if (viteConfig.includes('ai-studio-bridge')) return viteConfig;
+  const plugins = 'plugins: [react()]';
+  if (!viteConfig.includes(plugins)) return viteConfig;
+  const at = viteConfig.indexOf('export default');
+  if (at < 0) return viteConfig;
+  return (viteConfig.slice(0, at) + PLUGIN + '\n' + viteConfig.slice(at)).replace(plugins, 'plugins: [react(), aiStudioBridge]');
+}
+
+/** The helper's own source, for tests */
+export const STUDIO_BRIDGE_SOURCE = BRIDGE;
