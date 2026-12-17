@@ -19,6 +19,8 @@ export async function GET(request: NextRequest) {
   // brought their own key for (lib/ai/provider-policy.ts)
   const { env, own } = apiEnvForRequest(request);
   if (!OTHER_PROVIDERS_ON && own.size === 0) return answer({ providers: [] });
+  // Whether the server's own provider keys may be offered too (not to customers on the own-plan rule)
+  let serverKeysToo = OTHER_PROVIDERS_ON;
   let blocked: string[] = [];
   const sb = authForRequest(request);
   if (sb) {
@@ -26,15 +28,17 @@ export async function GET(request: NextRequest) {
     if (error || !data) return answer({ providers: [], error: 'Sign in to AI Studio to continue.', reason: 'signed_out' }, 401);
     const access = data as AiAccess;
     // As checkAiAccess in lib/auth/server.ts: the workspace AI key never covers these models
+    // Their own keys are their own accounts: those providers stay theirs to use under the own-plan rule
     if (access.role === 'customer' && access.require_claude_code) {
-      return answer({ providers: [], error: CLAUDE_CODE_REQUIRED, reason: 'claude_code_required' }, 403);
+      if (own.size === 0) return answer({ providers: [], error: CLAUDE_CODE_REQUIRED, reason: 'claude_code_required' }, 403);
+      serverKeysToo = false;
     }
     blocked = access.blocked_models ?? [];
   }
 
   const providers = await Promise.all(
     configuredApiProviders(env)
-      .filter(({ provider }) => OTHER_PROVIDERS_ON || own.has(provider.id))
+      .filter(({ provider }) => serverKeysToo || own.has(provider.id))
       .map(async ({ provider, settings }) => {
       const list = await providerModels(provider, settings);
       return {

@@ -39,7 +39,7 @@ export default function ModelPicker({
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { access, reload } = useAiAccess();
-  useStoredAnthropicKey(); // re-render when this browser's own key is saved or removed
+  const ownAnthropicKey = useStoredAnthropicKey(); // re-render when this browser's own key is saved or removed
   // Providers this person added their own key for (More, AI): theirs to use even when the server offers Claude only
   const ownProviderKeys = Object.keys(useStoredProviderKeys()).length > 0;
   // Customers who must build with their own plan only see those models, and the workspace AI key's
@@ -48,7 +48,7 @@ export default function ModelPicker({
   const workspace = buildsWithWorkspaceKey(access);
   // The Other tab only when the server offers other providers (Claude only is the default), or this person
   // added their own key for one
-  const tabs = TABS.filter((t) => t.key !== 'other' || OTHER_PROVIDERS_ON || ownProviderKeys).filter((t) => !ownPlanOnly || t.key === 'claude-code' || (t.key === 'anthropic' && workspaceAiReady(access))).map((t) =>
+  const tabs = TABS.filter((t) => t.key !== 'other' || OTHER_PROVIDERS_ON || ownProviderKeys).filter((t) => !ownPlanOnly || t.key === 'claude-code' || (t.key === 'anthropic' && (workspaceAiReady(access) || !!ownAnthropicKey)) || (t.key === 'other' && ownProviderKeys)).map((t) =>
     t.key === 'anthropic' && workspace
       ? {
           ...t,

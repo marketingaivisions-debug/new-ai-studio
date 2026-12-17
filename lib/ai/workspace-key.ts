@@ -109,8 +109,7 @@ export type AnthropicChoice =
 
 /**
  * The Anthropic client for one AI request with an API-key model (anthropic/...), in this order:
- * 1. the person's own API key from this browser, except for customers who must build with their own
- *    AI plan (the workspace key is the only API key they may use);
+ * 1. the person's own API key from this browser (their own account: allowed under the own-plan rule too);
  * 2. the workspace AI key, when it's connected and an admin lets them use it. `count`: this request is
  *    a new build (refused once their monthly limit is reached). A step inside a build that was already
  *    counted passes false;
@@ -125,7 +124,7 @@ export async function anthropicForBuild(
 ): Promise<AnthropicChoice> {
   const workspaceOnly = access?.role === 'customer' && access.require_claude_code;
 
-  const ownKey = workspaceOnly ? undefined : getUserAnthropicKey(request);
+  const ownKey = getUserAnthropicKey(request);
   if (ownKey) return { ok: true, source: 'own_key', client: createAnthropic({ apiKey: ownKey, baseURL: anthropicBaseURL() }) };
 
   const ws = access?.workspace_ai;

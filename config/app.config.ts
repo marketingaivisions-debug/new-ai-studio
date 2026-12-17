@@ -260,11 +260,13 @@ export const appConfig = {
 /** A model id AI Studio can run (old ids are upgraded), or null if it isn't one. */
 export function normalizeModel(modelId: string | null | undefined): string | null {
   if (!modelId) return null;
+  // A model of one of the OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts).
+  // Kept even while the site offers Claude only: a person may have added their own key for that provider
+  // (More, AI). Whether they may use it (their own key, or the server's with other providers on) is checked
+  // on the server before the model is used (checkAiAccess and providerAllowed).
+  if (isApiModelId(modelId)) return parseApiModelId(modelId) ? modelId : null;
   // Claude only (the default): a saved or linked choice of another provider falls back to Claude
   if (!OTHER_PROVIDERS_ON && !/^(anthropic|claude-code)\//.test(LEGACY_MODEL_IDS[modelId] || modelId)) return null;
-  // A model of one of the OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts).
-  // Whether the server has that provider set up is checked on the server, before the model is used.
-  if (isApiModelId(modelId)) return parseApiModelId(modelId) ? modelId : null;
   const id = LEGACY_MODEL_IDS[modelId] || modelId;
   return appConfig.ai.availableModels.includes(id) ? id : null;
 }

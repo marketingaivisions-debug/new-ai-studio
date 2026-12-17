@@ -2,7 +2,8 @@ import { createServerClient } from '@supabase/ssr';
 import type { NextRequest } from 'next/server';
 import { modelAccessKey, modelAccessName, normalizeModel } from '@/config/app.config';
 import { CLAUDE_ONLY_MESSAGE, providerAllowed } from '@/lib/ai/provider-policy';
-import { getUserProviderKeys } from '@/lib/ai/request-keys';
+import { getUserAnthropicKey, getUserProviderKeys } from '@/lib/ai/request-keys';
+import { parseApiModelId } from '@/lib/ai/api-providers';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, type LumenRole } from './config';
 
 /**
@@ -54,14 +55,24 @@ export interface WorkspaceAiAccess {
 const usesWorkspaceKey = (access: AiAccess, model: string) =>
   model.startsWith('anthropic/') && !!access.workspace_ai?.connected && !!access.workspace_ai.allowed;
 
+/**
+ * The person brought their own key for this model: their own Anthropic key for an API-key model, or their own key
+ * for that provider (More, AI). It bills their own account, so the own-plan rule allows it like their own plan.
+ */
+const usesOwnKey = (request: Request, model: string) => {
+  if (model.startsWith('anthropic/')) return !!getUserAnthropicKey(request);
+  const ref = parseApiModelId(model);
+  return !!ref && ref.provider.kind === 'cloud' && !!getUserProviderKeys(request)[ref.provider.id];
+};
+
 export const CLAUDE_CODE_REQUIRED =
   'AI Studio builds with your own AI plan. Open More, then AI, connect your AI plan, then try again.';
 
 /**
  * Whether this person may run AI with `model`. Enforced on the server for every AI request:
  * - an admin can pause someone's AI use;
- * - when "require own AI plan" is on, customers can only use their own plan, or the workspace AI key
- *   when an admin lets them (lib/ai/workspace-key.ts picks the key and counts the build);
+ * - when "require own AI plan" is on, customers can only use their own plan, their own API key, or the
+ *   workspace AI key when an admin lets them (lib/ai/workspace-key.ts picks the key and counts the build);
  * - admins can turn models off per role (Super Admins always keep every model).
  * Staff roles keep every option the role rules allow. Each person connects their own AI plan themselves;
  * checkAiAccount (lib/auth/ai-account.ts) makes sure it isn't someone else's.
@@ -72,7 +83,14 @@ export async function checkAiAccess(
 ): Promise<{ ok: true; access: AiAccess | null } | { ok: false; status: number; error: string; reason: string }> {
   // Claude only, unless the server owner turned the other providers on, or the person brought their own key
   // for this provider (lib/ai/provider-policy.ts)
-  if (!providerAllowed(model, new Set(Object.keys(getUserProviderKeys(request))))) return { ok: false, status: 403, error: CLAUDE_ONLY_MESSAGE, reason: 'claude_only' };
+  if (!providerAllowed(model, new Set(Object.keys(getUserProviderKeys(request))))) {
+    const ref = parseApiModelId(model);
+    // A provider people can bring their own key for: say so, instead of "Claude only"
+    if (ref?.provider.kind === 'cloud') {
+      return { ok: false, status: 403, error: `Add your own ${ref.provider.label} key under More, then AI, to build with this model.`, reason: 'own_key_needed' };
+    }
+    return { ok: false, status: 403, error: CLAUDE_ONLY_MESSAGE, reason: 'claude_only' };
+  }
   const sb = authForRequest(request);
   if (!sb) return { ok: true, access: null };
   const { data, error } = await sb.rpc('my_ai_access');
@@ -87,7 +105,8 @@ export async function checkAiAccess(
       reason: 'ai_paused',
     };
   }
-  if (access.role === 'customer' && access.require_claude_code && !model.startsWith('claude-code/') && !usesWorkspaceKey(access, model)) {
+  // Their own API key (Anthropic, or another provider's, saved in their browser) is their own account too
+  if (access.role === 'customer' && access.require_claude_code && !model.startsWith('claude-code/') && !usesWorkspaceKey(access, model) && !usesOwnKey(request, model)) {
     return { ok: false, status: 403, error: CLAUDE_CODE_REQUIRED, reason: 'claude_code_required' };
   }
   // Once any model is turned off for a role, that role may only use models from the menu, so another

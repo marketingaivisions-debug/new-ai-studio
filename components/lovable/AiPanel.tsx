@@ -3,7 +3,7 @@
 import { Bot, Cpu, PauseCircle, Sparkles } from 'lucide-react';
 import { modelDisplayName } from '@/config/app.config';
 import { parseApiModelId } from '@/lib/ai/api-providers';
-import ApiKeySettings, { useStoredAnthropicKey } from './ApiKeySettings';
+import ApiKeySettings, { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import ModelGrid from './ModelGrid';
 import ProviderKeys from './ProviderKeys';
 import SubscriptionSettings from './SubscriptionSettings';
@@ -37,6 +37,9 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
   // Fresh each time the tab opens, so builds left this month are up to date
   const { access } = useAiAccess(true);
   const userKey = useStoredAnthropicKey();
+  const ownProviderKeys = useStoredProviderKeys();
+  // The app owner's server settings are for admins; customers add their own keys
+  const isStaff = !!access && access.role !== 'customer';
   const isClaude = model.startsWith('anthropic/');
   // A model of one of the OpenAI-compatible providers set up on the server ("api:<provider>/<model>")
   const apiProvider = parseApiModelId(model)?.provider;
@@ -72,6 +75,20 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             </WorkspaceAiCard>
           )}
           <SubscriptionSettings model={model} onModelChange={onModelChange} onlyClaude />
+          {/* Or their own API key: their own account, so the own-plan rule allows it */}
+          {!workspace && (
+            <div className="lm-card p-20">
+              <div className="text-[15px] font-semibold">Or use your own Anthropic API key</div>
+              <div className="text-[13px] text-[var(--lm-ink-2)] mt-2">
+                {userKey ? 'These models bill your own Anthropic API key.' : 'Add your key below, then choose one of these models.'}
+              </div>
+              <div className="mt-12">
+                <ModelGrid source="anthropic" value={model} onChange={onModelChange} disabled={!userKey} />
+              </div>
+            </div>
+          )}
+          <ApiKeySettings />
+          <ProviderKeys serverReady={undefined} ownerRows={false} />
         </div>
       </div>
     );
@@ -127,12 +144,16 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
                           ? `Runs on ${apiProvider.label}, set up by the app owner`
                           : apiProvider?.kind === 'custom'
                             ? "Uses the app owner's own AI server"
-                            : 'Uses the server key for its provider'}
+                            : apiProvider && ownProviderKeys[apiProvider.id]
+                              ? `Uses your own ${apiProvider.label} key (this browser)`
+                              : 'Uses the server key for its provider'}
                 </div>
               </div>
             </div>
             {isClaude && <StatusPill on={claudeReady} onText="Ready" offText={workspaceUsedUp ? 'No builds left' : 'Needs a key'} />}
-            {apiProvider && config && <StatusPill on={!!config.ai.apiProviders?.[apiProvider.id]} onText="Ready" offText="Not set up" />}
+            {apiProvider && (config || ownProviderKeys[apiProvider.id]) && (
+              <StatusPill on={!!ownProviderKeys[apiProvider.id] || !!config?.ai.apiProviders?.[apiProvider.id]} onText="Ready" offText="Add your key" />
+            )}
             {(model.startsWith('claude-code/') || model.startsWith('codex/')) && <StatusPill on onText="Your plan" />}
           </div>
         </div>
@@ -156,7 +177,8 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
 
         <ApiKeySettings />
 
-        {/* Server providers */}
+        {/* Server providers: the app owner's settings, for admins only */}
+        {isStaff && (
         <div className="lm-card p-20">
           <div className="flex items-center gap-12 mb-12">
             <div className="w-36 h-36 rounded-10 bg-[var(--lm-chip)] flex items-center justify-center">
@@ -164,7 +186,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             </div>
             <div>
               <div className="text-[15px] font-semibold">Server AI providers</div>
-              <div className="text-[13px] text-[var(--lm-ink-2)]">Set by the app owner in .env.local</div>
+              <div className="text-[13px] text-[var(--lm-ink-2)]">Shared keys set by the app owner on the server. Only admins see this.</div>
             </div>
           </div>
           <div className="divide-y divide-[var(--lm-line)]">
@@ -179,9 +201,10 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             ))}
           </div>
         </div>
+        )}
 
         {/* OpenAI-compatible providers (lib/ai/api-providers.ts): each person may add their own key */}
-        <ProviderKeys serverReady={config?.ai.apiProviders} />
+        <ProviderKeys serverReady={config?.ai.apiProviders} ownerRows={isStaff} />
       </div>
     </div>
   );

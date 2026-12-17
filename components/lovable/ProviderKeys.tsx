@@ -12,7 +12,14 @@ import { useStoredProviderKeys } from './ApiKeySettings';
  * that provider's models then show in their model menu under Other. Local programs and the owner's own AI
  * server stay set up by the app owner on the server.
  */
-export default function ProviderKeys({ serverReady }: { serverReady: Record<string, boolean> | undefined }) {
+export default function ProviderKeys({
+  serverReady,
+  ownerRows = true,
+}: {
+  serverReady: Record<string, boolean> | undefined;
+  /** Show the programs only the app owner can set up (Ollama, LM Studio, their own AI server); admins only */
+  ownerRows?: boolean;
+}) {
   const keys = useStoredProviderKeys();
   return (
     <div className="lm-card p-20">
@@ -29,7 +36,7 @@ export default function ProviderKeys({ serverReady }: { serverReady: Record<stri
         </div>
       </div>
       <div className="divide-y divide-[var(--lm-line)]">
-        {API_PROVIDERS.map((p) => (
+        {API_PROVIDERS.filter((p) => ownerRows || p.kind === 'cloud').map((p) => (
           <ProviderRow key={p.id} provider={p} ownKey={keys[p.id]} onServer={!!serverReady?.[p.id]} />
         ))}
       </div>
@@ -88,16 +95,20 @@ function ProviderRow({ provider, ownKey, onServer }: { provider: ApiProvider; ow
                 Your key <span className="font-mono">{maskKey(ownKey)}</span>
               </>
             ) : onServer ? (
-              'The app owner’s key is set. You can add your own.'
+              'Ready to use. You can also add your own key.'
             ) : (
-              'Add your own key to use it.'
+              'Paste your own API key to start using it.'
             )}
           </div>
         </div>
         <div className="flex items-center gap-8 shrink-0">
-          {ownKey ? <Pill tone="ok">Your key</Pill> : onServer ? <Pill tone="ok">Set up</Pill> : <Pill tone="off">Not set up</Pill>}
+          {ownKey ? <Pill tone="ok">Your key</Pill> : onServer ? <Pill tone="ok">Ready</Pill> : !own ? <Pill tone="off">Not set up</Pill> : null}
           {own && !editing && (
-            <button type="button" className="lm-btn lm-btn-ghost !h-28 !px-10 text-[12px]" onClick={() => setEditing(true)}>
+            <button
+              type="button"
+              className={`lm-btn ${ownKey ? 'lm-btn-ghost' : 'lm-btn-primary'} !h-28 !px-12 text-[12px]`}
+              onClick={() => setEditing(true)}
+            >
               {ownKey ? 'Change' : 'Add key'}
             </button>
           )}

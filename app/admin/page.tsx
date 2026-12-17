@@ -1417,8 +1417,9 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
             </h2>
             <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
               When on, customers can only build with their own AI plan,{" "}
-              {plansOnServer ? "connected under More, in AI, with their own account" : "signed in on their own computer"}. API keys and other AI
-              options are hidden from them and refused by the server. Admin roles keep every option.
+              {plansOnServer ? "connected under More, in AI, with their own account" : "signed in on their own computer"}, or with their own API
+              keys, which they add under More, in AI. The server&apos;s shared keys are hidden from them and refused by the server. Admin roles keep
+              every option.
             </p>
           </div>
           <ToggleSwitch
@@ -1955,7 +1956,7 @@ function ModelAccessCard({ saved, ownPlanOnly, onSaved }: { saved: BlockedModels
 
       {ownPlanOnly && (
         <p className="mt-12 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-          Customers build with their own AI plan right now, so the other providers don&apos;t apply to them.
+          Customers build with their own AI plan right now: they can use the other providers only with their own keys.
         </p>
       )}
       {stuck.length > 0 && (

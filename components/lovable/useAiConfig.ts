@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { getStoredAnthropicKey } from '@/lib/ai/client-keys';
+import { getStoredAnthropicKey, getStoredProviderKeys } from '@/lib/ai/client-keys';
+import { parseApiModelId } from '@/lib/ai/api-providers';
 import { DEFAULT_STUDIO_MODEL, OTHER_MODELS, STUDIO_MODELS, modelAccessKey, normalizeModel, studioModel } from '@/config/app.config';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
@@ -103,11 +104,20 @@ export const workspaceBuildsLeft = (a: AiAccessInfo | null): number | null => {
 
 /**
  * Whether an API-key model (anthropic/...) builds with the workspace AI key for this person: they may use it,
- * and they have no key of their own in this browser (customers on the own-plan rule can't use their own key).
- * Same order as anthropicForBuild in lib/ai/workspace-key.ts.
+ * and they have no key of their own in this browser. Same order as anthropicForBuild in lib/ai/workspace-key.ts.
  */
-export const buildsWithWorkspaceKey = (a: AiAccessInfo | null) =>
-  workspaceAiReady(a) && (claudeCodeOnly(a) || !getStoredAnthropicKey());
+export const buildsWithWorkspaceKey = (a: AiAccessInfo | null) => workspaceAiReady(a) && !getStoredAnthropicKey();
+
+/**
+ * Whether this browser holds the person's own key for `model`: their Anthropic key for an API-key model, or their
+ * key for that provider (More, AI). Their own key is their own account, so the own-plan rule allows it
+ * (usesOwnKey in lib/auth/server.ts).
+ */
+export const ownKeyFor = (model: string) => {
+  if (model.startsWith('anthropic/')) return !!getStoredAnthropicKey();
+  const ref = parseApiModelId(model);
+  return !!ref && ref.provider.kind === 'cloud' && !!getStoredProviderKeys()[ref.provider.id];
+};
 
 /** Same text as workspaceLimitMessage in lib/ai/workspace-key.ts (that file is server-only) */
 export const workspaceLimitMessage = (a: AiAccessInfo | null) =>
@@ -146,13 +156,14 @@ const FALLBACK_ORDER = (() => {
 
 /**
  * The model to build with under the admin's rules: the same model on the person's own plan when they must
- * use it (an API-key model stays when they may use the workspace AI key), and the nearest allowed model when
+ * use it (a model stays when they may use the workspace AI key or brought their own key for it), and the nearest allowed model when
  * theirs is turned off for their role. Returns `model` itself when it's fine, or when nothing is allowed
  * (the server then explains why it can't build).
  */
 export function fitModelToAccess(a: AiAccessInfo | null, model: string): string {
   if (!a) return model;
-  const ownPlanNeeded = claudeCodeOnly(a) && !model.startsWith('claude-code/') && !(model.startsWith('anthropic/') && workspaceAiReady(a));
+  const ownPlanNeeded =
+    claudeCodeOnly(a) && !model.startsWith('claude-code/') && !(model.startsWith('anthropic/') && workspaceAiReady(a)) && !ownKeyFor(model);
   const m = ownPlanNeeded ? toClaudeCodeModel(model) : model;
   if (modelAllowed(a, m)) return m;
   const source = m.startsWith('claude-code/') ? 'claude-code' : 'anthropic';
