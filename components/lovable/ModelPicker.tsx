@@ -276,18 +276,18 @@ export default function ModelPicker({
   };
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative min-w-0">
       <button
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="lm-btn lm-btn-ghost !h-30 !px-10 !text-[13px]"
+        className="lm-btn lm-btn-ghost !h-30 !px-10 !text-[13px] max-w-full"
         title={`AI model: ${fullName}`}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
         <Sparkles className="w-14 h-14" />
-        <span className="max-w-[140px] truncate">{label}</span>
+        <span className="min-w-0 max-w-[140px] truncate">{label}</span>
         <ChevronDown className="w-14 h-14 opacity-60" />
       </button>
       {open && (

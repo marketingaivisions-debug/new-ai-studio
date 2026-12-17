@@ -3,20 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowRight, Check, Copy, Globe, Loader2, MessagesSquare, Palette, PenLine, Plug, Plus, Settings, Wand2, X, Zap, type LucideIcon } from "lucide-react";
+import { ArrowRight, Check, Copy, Globe, Loader2, Palette, Plus, Wand2, X, type LucideIcon } from "lucide-react";
 import { appConfig } from "@/config/app.config";
 import { brand } from "@/config/brand";
-import Logo from "@/components/lovable/Logo";
 import PromptComposer from "@/components/lovable/PromptComposer";
 import type { PromptImage } from "@/lib/ai/prompt-images";
 import SettingsDialog from "@/components/lovable/SettingsDialog";
-import AccountMenu from "@/components/lovable/AccountMenu";
+import AppSidebar from "@/components/lovable/AppSidebar";
 import ProjectsGallery from "@/components/lovable/ProjectsGallery";
 import HomeTemplates from "@/components/lovable/HomeTemplates";
 import Typewriter from "@/components/lovable/Typewriter";
 import { UPDATES, WhatsNewDialog } from "@/components/lovable/WhatsNew";
 import { useLumenUser } from "@/lib/auth/browser";
-import { useStoredAnthropicKey } from "@/components/lovable/ApiKeySettings";
 import { fitModelToAccess, rememberModel, rememberedModel, useAiAccess } from "@/components/lovable/useAiConfig";
 
 interface SearchResult {
@@ -42,23 +40,11 @@ const STYLES = [
 
 // The headline reads "Turn your idea into …" and types each of these in turn.
 // (The ready-made starting points themselves live in HomeTemplates.)
-const IDEAS = ["a landing page", "a sales funnel", "a booking site", "an online store", "a SaaS dashboard", "a restaurant site"] as const;
+const IDEAS = ["something amazing", "a landing page", "a sales funnel", "a booking site", "an online store", "a SaaS dashboard", "a restaurant site"] as const;
 
 const START_OPTIONS: { id: Mode; label: string; hint: string; icon: LucideIcon }[] = [
   { id: "build", label: "Build from a prompt", hint: "Describe it and AI Studio builds it", icon: Wand2 },
   { id: "clone", label: "Clone a website", hint: "Start from a site that already exists", icon: Copy },
-];
-
-const HOW_IT_WORKS: { title: string; text: string; icon: LucideIcon; isNew?: boolean }[] = [
-  { title: "Describe it", text: "Say what you want in plain language. AI Studio plans the pages and components.", icon: PenLine },
-  { title: "Watch it build", text: "Code streams into a live cloud sandbox and the preview updates as files land.", icon: Zap },
-  { title: "Chat to refine", text: "Ask for changes in the chat. Export the code as a zip whenever you like.", icon: MessagesSquare },
-  {
-    title: "Connect your tools",
-    text: "Open Connectors in the builder to link Gmail, Slack, Stripe and more. Secret keys stay on the server.",
-    icon: Plug,
-    isNew: true,
-  },
 ];
 
 const isURL = (str: string): boolean => /^(https?:\/\/)?([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(\/.*)?$/.test(str.trim());
@@ -158,7 +144,6 @@ export default function HomePage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const closeWhatsNew = useCallback(() => setWhatsNewOpen(false), []);
-  const userKey = useStoredAnthropicKey();
   const user = useLumenUser();
 
   const go = () => {
@@ -282,27 +267,13 @@ export default function HomePage() {
 
   return (
     <>
-      <div className={`lm-app lm-night lm-home min-h-screen relative overflow-x-clip transition-opacity duration-300 ${leaving ? "opacity-0" : "opacity-100"}`}>
-        <div className="lm-sky" aria-hidden />
+      <div className={`lm-app lm-night lm-home min-h-screen md:flex transition-opacity duration-300 ${leaving ? "opacity-0" : "opacity-100"}`}>
+        <AppSidebar page="home" onOpenSettings={() => setSettingsOpen(true)} />
 
-        {/* Nav */}
-        <header className="relative z-30">
-          <div className="max-w-[1200px] mx-auto px-20 h-64 flex items-center justify-between">
-            <Logo />
-            <nav className="flex items-center gap-4">
-              <button className="lm-btn lm-btn-ghost" onClick={() => setSettingsOpen(true)}>
-                <Settings className="w-14 h-14" />
-                <span className="hidden sm:inline">Settings</span>
-                {userKey && <span className="lm-dot !w-6 !h-6 bg-[var(--lm-ok)]" title="Using your API key" />}
-              </button>
-              <AccountMenu />
-            </nav>
-          </div>
-        </header>
-
-        <main className="relative z-10">
-          {/* Hero. Sits above the sections after it, so its menus open over them. */}
-          <section className="relative z-20 max-w-[820px] mx-auto px-20 pt-44 sm:pt-76 pb-36 text-center">
+        <main className="relative flex-1 min-w-0 overflow-x-clip">
+          {/* Hero over a bright colour field. Sits above the sections after it, so its menus open over them. */}
+          <section className="lm-vibe-hero relative z-20">
+            <div className="max-w-[760px] mx-auto px-16 sm:px-24 pt-40 sm:pt-72 pb-48 sm:pb-80 text-center">
             <button type="button" className="lm-pill" onClick={() => setWhatsNewOpen(true)} aria-haspopup="dialog">
               <span className="lm-new">New</span>
               <span className="min-w-0">
@@ -312,13 +283,10 @@ export default function HomePage() {
               <ArrowRight className="w-14 h-14 text-[var(--lm-ink-2)]" />
             </button>
 
-            {/* Read aloud as the tagline; the typed line on screen keeps changing */}
-            <h1 className="lm-hero-title mt-24" aria-label={brand.tagline}>
-              <span className="lm-hero-line" aria-hidden>
-                Turn your idea into
-              </span>
-              <span className="lm-hero-line lm-hero-line-typed" aria-hidden>
-                <Typewriter phrases={IDEAS} className="lm-hero-typed" />
+            {/* Read aloud as the tagline; the typed words on screen keep changing */}
+            <h1 className="lm-vibe-title mt-20" aria-label={brand.tagline}>
+              <span aria-hidden>
+                Let&apos;s build <Typewriter phrases={IDEAS} />
               </span>
             </h1>
 
@@ -375,6 +343,7 @@ export default function HomePage() {
                 </div>
               )}
             </div>
+            </div>
           </section>
 
           {/* Search results (clone mode) */}
@@ -417,8 +386,8 @@ export default function HomePage() {
           )}
 
           {/* Saved projects (published or not) and templates. Without sign-in there is nothing to save, so templates only. */}
-          <section className="relative z-10 px-12 sm:px-20 pb-40">
-            <div className="lm-shelf max-w-[1360px] mx-auto px-16 sm:px-32 py-24 sm:py-28">
+          <section className="relative z-10 px-12 sm:px-24 pb-40">
+            <div className="lm-vibe-panel max-w-[1360px] mx-auto px-16 sm:px-24 py-20 sm:py-24">
               {user !== null ? (
                 <ProjectsGallery limit={6} templates={(query) => <HomeTemplates query={query} onUse={fillFromTemplate} />} />
               ) : (
@@ -430,24 +399,6 @@ export default function HomePage() {
             </div>
           </section>
 
-          {/* How it works */}
-          <section id="lm-how" className="relative z-10 max-w-[1360px] mx-auto px-12 sm:px-20 pb-72 pt-8 scroll-mt-24">
-            <h2 className="lm-sr-only">How it works</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-12">
-              {HOW_IT_WORKS.map(({ title, text, icon: Icon, isNew }) => (
-                <div key={title} className="rounded-20 border border-[var(--lm-line)] bg-[rgba(255,255,255,0.03)] p-20">
-                  <div className="flex items-center justify-between gap-8">
-                    <span className="w-32 h-32 rounded-10 flex items-center justify-center bg-[var(--lm-chip)] text-[var(--lm-ink)]">
-                      <Icon className="w-16 h-16" />
-                    </span>
-                    {isNew && <span className="lm-new !h-22 !text-[11px]">New</span>}
-                  </div>
-                  <div className="mt-14 text-[15px] font-semibold">{title}</div>
-                  <div className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">{text}</div>
-                </div>
-              ))}
-            </div>
-          </section>
         </main>
       </div>
 

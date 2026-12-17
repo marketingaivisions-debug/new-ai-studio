@@ -5,13 +5,14 @@ import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { appConfig, modelAccessKey, modelAccessName, normalizeModel } from '@/config/app.config';
 import SidebarInput from '@/components/app/generation/SidebarInput';
-import Logo, { LogoMark } from '@/components/lovable/Logo';
+import Link from 'next/link';
+import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
 import AccountMenu from '@/components/lovable/AccountMenu';
 import { buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
-import { Box, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plus, RefreshCw, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
+import { ArrowLeft, Box, Code2, ExternalLink, Eye, Globe, Monitor, MessageSquare, Plus, RefreshCw, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
 import PublishDialog from '@/components/lovable/PublishDialog';
 import PublishPopover from '@/components/lovable/PublishPopover';
 import SharePopover from '@/components/lovable/SharePopover';
@@ -4035,13 +4036,89 @@ Focus on the key sections and content, making it clean and modern.`;
     if (iframeRef.current && sandboxData?.url) iframeRef.current.src = previewSrc(clean);
   };
 
+  // Reload, the page address and the preview size. In the header on wider screens, above the preview on phones.
+  const DEVICES = [
+    ['desktop', 'Desktop', Monitor],
+    ['tablet', 'Tablet', Tablet],
+    ['mobile', 'Mobile', Smartphone],
+  ] as const;
+  const deviceIndex = Math.max(0, DEVICES.findIndex(([id]) => id === previewDevice));
+  const [, deviceLabel, DeviceIcon] = DEVICES[deviceIndex];
+  const nextDevice = DEVICES[(deviceIndex + 1) % DEVICES.length];
+  const previewBar =
+    activeTab === 'generation' ? (
+      <div className="flex-1 min-w-0 max-w-[460px] h-32 px-12 flex items-center justify-center rounded-10 border border-[var(--lm-line)] text-[12px] text-[var(--lm-ink-3)] truncate">
+        {(() => {
+          // Whole project: sandbox files plus anything the AI just wrote
+          const norm = (p: string) => p.replace(/^\.?\//, '');
+          const n = new Set([...Object.keys(sandboxFiles).map(norm), ...generationProgress.files.map((f) => norm(f.path))]).size;
+          return `${n} file${n === 1 ? '' : 's'}${generationProgress.isGenerating ? ' · writing…' : ''}`;
+        })()}
+      </div>
+    ) : (
+      <form
+        className="flex-1 min-w-0 max-w-[460px] h-32 flex items-center gap-2 rounded-10 border border-[var(--lm-line)] bg-[var(--lm-surface)] pl-4 pr-2 text-[12px] focus-within:border-[var(--lm-line-2)]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          goToPreviewPage(previewPathDraft);
+        }}
+      >
+        {/* Preview size: one button that steps through desktop, tablet and phone */}
+        <button
+          type="button"
+          className="w-26 h-26 shrink-0 rounded-6 flex items-center justify-center text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)] md-max:!hidden"
+          onClick={() => setPreviewDevice(nextDevice[0])}
+          title={`${deviceLabel} size. Click for ${nextDevice[1].toLowerCase()} size.`}
+          aria-label={`Preview size: ${deviceLabel}. Switch to ${nextDevice[1]}`}
+        >
+          <DeviceIcon className="w-14 h-14" />
+        </button>
+        {sandboxData?.url && !opening ? (
+          <input
+            className="flex-1 min-w-0 ml-4 bg-transparent outline-none font-mono text-[var(--lm-ink)]"
+            value={previewPathDraft}
+            onChange={(e) => setPreviewPathDraft(e.target.value)}
+            onBlur={() => setPreviewPathDraft(previewPath)}
+            placeholder="/"
+            spellCheck={false}
+            aria-label="Page to show in the preview, for example /book. Press Enter to go."
+          />
+        ) : (
+          <span className="flex-1 min-w-0 ml-4 truncate text-[var(--lm-ink-3)]">{opening ? 'Opening your project…' : loading ? 'Starting…' : 'No preview yet'}</span>
+        )}
+        {sandboxData?.url && (
+          <a
+            className="w-26 h-26 shrink-0 rounded-6 flex items-center justify-center text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)]"
+            href={previewSrc(previewPath)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open in new tab"
+            aria-label="Open preview in a new tab"
+          >
+            <ExternalLink className="w-13 h-13" />
+          </a>
+        )}
+        <button
+          type="button"
+          className="w-26 h-26 shrink-0 rounded-6 flex items-center justify-center text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)] disabled:opacity-40"
+          onClick={refreshPreview}
+          disabled={!sandboxData?.url}
+          title="Reload preview"
+          aria-label="Reload preview"
+        >
+          <RefreshCw className="w-13 h-13" />
+        </button>
+      </form>
+    );
+
   return (
     <div className="lm-app font-sans h-screen flex flex-col">
       {/* Top bar */}
-      <header className="relative z-40 min-h-56 shrink-0 flex items-center justify-between gap-12 px-12 border-b border-[var(--lm-line)] bg-[var(--lm-bg)] sm-max:flex-wrap sm-max:gap-x-6 sm-max:gap-y-8 sm-max:px-8 sm-max:py-8">
-        <div className="flex items-center gap-10 min-w-0 shrink-0 lg:w-[290px] xl:w-[340px]">
-          <Logo showName={false} />
-          <span className="hidden md:block w-px h-20 bg-[var(--lm-line-2)] shrink-0" aria-hidden />
+      <header className="relative z-40 min-h-56 shrink-0 flex items-center bg-[var(--lm-bg)] sm-max:flex-wrap sm-max:gap-y-8 sm-max:py-8">
+        <div className="flex items-center gap-6 min-w-0 shrink-0 px-12 sm-max:px-8 md:w-[300px] lg:w-[360px] xl:w-[420px]">
+          <Link href="/" className="lm-btn lm-btn-ghost lm-icon-btn shrink-0" title="Back to home" aria-label="Back to home">
+            <ArrowLeft className="w-16 h-16" />
+          </Link>
           <div className="min-w-0 hidden md:block">
             <ProjectMenu
               title={projectTitle}
@@ -4071,7 +4148,8 @@ Focus on the key sections and content, making it clean and modern.`;
           </div>
         </div>
 
-        <div className="lm-seg lm-tabs-row" role="group" aria-label="Workspace view">
+        <div className="flex-1 min-w-0 flex items-center gap-8 pr-12 sm-max:contents">
+        <div className="lm-seg lm-seg-vibe lm-tabs-row shrink-0 sm-max:!px-8" role="group" aria-label="Workspace view">
           {/* Phones only: the chat is its own full-screen view */}
           <button
             className="md:!hidden"
@@ -4128,7 +4206,9 @@ Focus on the key sections and content, making it clean and modern.`;
           </button>
         </div>
 
-        <div className="flex items-center justify-end gap-6 shrink-0 lg:w-[290px] xl:w-[340px]">
+        <div className="flex-1 min-w-0 hidden md:flex items-center justify-center gap-8">{workspaceView === 'app' && previewBar}</div>
+
+        <div className="flex items-center justify-end gap-6 shrink-0 sm-max:ml-auto sm-max:pr-8">
           {/* Phones: the project menu's most-used action stays reachable */}
           <button className="lm-btn lm-btn-ghost lm-icon-btn md:!hidden" onClick={startNewProject} title="New project" aria-label="New project">
             <Plus className="w-16 h-16" />
@@ -4160,7 +4240,8 @@ Focus on the key sections and content, making it clean and modern.`;
             onOpenAnalytics={() => openMore('analytics')}
             onAsk={moreApi.ask}
           />
-          <AccountMenu />
+          <AccountMenu showAdminButton={false} />
+        </div>
         </div>
       </header>
 
@@ -4431,74 +4512,7 @@ Focus on the key sections and content, making it clean and modern.`;
           }`}
         >
           <div className="h-full flex flex-col rounded-16 border border-[var(--lm-line)] bg-[var(--lm-surface)] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-            {workspaceView === 'app' && (
-              <div className="h-44 shrink-0 flex items-center gap-8 px-10 border-b border-[var(--lm-line)] bg-[var(--lm-bg)]">
-                <button className="lm-btn lm-btn-ghost lm-icon-btn" onClick={refreshPreview} disabled={!sandboxData?.url} title="Reload preview" aria-label="Reload preview">
-                  <RefreshCw className="w-14 h-14" />
-                </button>
-                {activeTab === 'generation' ? (
-                  <div className="flex-1 min-w-0 h-30 px-4 flex items-center text-[12px] text-[var(--lm-ink-3)] truncate">
-                    {(() => {
-                      // Whole project: sandbox files plus anything the AI just wrote
-                      const norm = (p: string) => p.replace(/^\.?\//, '');
-                      const n = new Set([...Object.keys(sandboxFiles).map(norm), ...generationProgress.files.map((f) => norm(f.path))]).size;
-                      return `${n} file${n === 1 ? '' : 's'}${generationProgress.isGenerating ? ' · writing…' : ''}`;
-                    })()}
-                  </div>
-                ) : (
-                  <>
-                    <form
-                      className="flex-1 min-w-0 max-w-[420px] mx-auto"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        goToPreviewPage(previewPathDraft);
-                      }}
-                    >
-                      <label className="flex items-center h-30 rounded-8 bg-[var(--lm-surface)] border border-[var(--lm-line)] px-10 text-[12px] focus-within:border-[var(--lm-ink)]">
-                        <span className="text-[var(--lm-ink-3)] shrink-0">{opening ? 'Opening your project…' : sandboxData?.url ? 'Page' : loading ? 'Starting…' : 'No preview yet'}</span>
-                        {sandboxData?.url && !opening && (
-                          <input
-                            className="flex-1 min-w-0 ml-8 bg-transparent outline-none font-mono text-[var(--lm-ink)]"
-                            value={previewPathDraft}
-                            onChange={(e) => setPreviewPathDraft(e.target.value)}
-                            onBlur={() => setPreviewPathDraft(previewPath)}
-                            placeholder="/"
-                            spellCheck={false}
-                            aria-label="Page to show in the preview, for example /book. Press Enter to go."
-                          />
-                        )}
-                      </label>
-                    </form>
-                    <div className="lm-seg !p-2 shrink-0 md-max:!hidden" role="group" aria-label="Preview size">
-                      {(
-                        [
-                          ['desktop', 'Desktop', Monitor],
-                          ['tablet', 'Tablet', Tablet],
-                          ['mobile', 'Mobile', Smartphone],
-                        ] as const
-                      ).map(([id, label, Icon]) => (
-                        <button
-                          key={id}
-                          className="!h-26 !px-8"
-                          data-active={previewDevice === id}
-                          aria-pressed={previewDevice === id}
-                          onClick={() => setPreviewDevice(id)}
-                          title={`${label} size`}
-                          aria-label={`${label} size`}
-                        >
-                          <Icon className="w-14 h-14" />
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {sandboxData?.url && (
-                  <a className="lm-btn lm-btn-ghost lm-icon-btn" href={previewSrc(previewPath)} target="_blank" rel="noopener noreferrer" title="Open in new tab" aria-label="Open preview in a new tab">
-                    <ExternalLink className="w-14 h-14" />
-                  </a>
-                )}
-              </div>
-            )}
+            {workspaceView === 'app' && <div className="md:hidden h-44 shrink-0 flex items-center gap-8 px-10 border-b border-[var(--lm-line)] bg-[var(--lm-bg)]">{previewBar}</div>}
 
             <div className="flex-1 relative overflow-hidden">
               {workspaceView === 'app' && activeTab === 'preview' && (opening || openError || previewEnded) && (

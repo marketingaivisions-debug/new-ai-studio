@@ -4,18 +4,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { ArrowRight, ExternalLink, Globe, Loader2, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2, X } from 'lucide-react';
-import { timeAgo } from '@/lib/auth/browser';
+import { ArrowRight, ExternalLink, Loader2, MoreHorizontal, Pencil, Search, Star, StarOff, Trash2, X } from 'lucide-react';
+import { timeAgo, useLumenProfile } from '@/lib/auth/browser';
 import { deleteProject, loadProjects, projectLiveUrl, renameProject, setPinned, type ProjectSummary } from '@/lib/projects/client';
 import { hostOf } from '@/lib/cloud/sites-client';
 import { confirmDialog } from '@/lib/ui/confirm';
 
-type ProjectTab = 'mine' | 'recent' | 'pinned' | 'published';
+export type ProjectTab = 'mine' | 'recent' | 'pinned' | 'published';
 type Tab = ProjectTab | 'templates';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'mine', label: 'My projects' },
   { id: 'recent', label: 'Recently viewed' },
-  { id: 'pinned', label: 'Pinned' },
+  { id: 'mine', label: 'My projects' },
+  { id: 'pinned', label: 'Starred' },
   { id: 'published', label: 'Published' },
 ];
 const TEMPLATES_TAB: { id: Tab; label: string } = { id: 'templates', label: 'Templates' };
@@ -23,7 +23,7 @@ const TEMPLATES_TAB: { id: Tab; label: string } = { id: 'templates', label: 'Tem
 const EMPTY: Record<ProjectTab, string> = {
   mine: 'Projects you build are saved here automatically, whether or not you publish them.',
   recent: 'Projects you open will show up here.',
-  pinned: 'Pin a project from its menu to keep it here.',
+  pinned: 'Star a project from its menu to keep it here.',
   published: 'Press Publish in the builder to put a project online.',
 };
 
@@ -39,16 +39,27 @@ export default function ProjectsGallery({
   browseAll = true,
   title,
   templates,
+  initialTab = 'recent',
 }: {
   limit?: number;
   browseAll?: boolean;
   title?: string;
   templates?: (query: string) => React.ReactNode;
+  initialTab?: ProjectTab;
 }) {
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<Tab>('mine');
+  const [tab, setTab] = useState<Tab>(initialTab);
+  useEffect(() => setTab(initialTab), [initialTab]);
+  const { user, profile } = useLumenProfile();
+  const owner = (profile?.full_name || profile?.email || user?.email || '').trim();
+  const ownerInitials = owner
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join('');
   // Until the person picks a tab themselves, an empty project list opens on Templates
   const pickedTab = useRef(false);
   const [searching, setSearching] = useState(false);
@@ -124,7 +135,7 @@ export default function ProjectsGallery({
     <div>
       <div className="flex flex-wrap items-center justify-between gap-12">
         {title && <h1 className="w-full text-[24px] font-semibold tracking-[-0.02em] mb-4">{title}</h1>}
-        <div ref={barRef} className="relative flex items-center gap-4 p-4 rounded-full bg-[var(--lm-bg)] border border-[var(--lm-line)] overflow-x-auto max-w-full">
+        <div ref={barRef} className="relative flex items-center gap-4 overflow-x-auto max-w-full">
           {searching ? (
             <div className="flex items-center gap-6 h-34 pl-12 pr-6 rounded-full bg-[var(--lm-tab-on)] border border-[var(--lm-line-2)]">
               <Search className="w-14 h-14 text-[var(--lm-ink-3)] shrink-0" />
@@ -154,8 +165,8 @@ export default function ProjectsGallery({
               </button>
             </div>
           ) : (
-            <button className="h-34 px-12 rounded-full flex items-center gap-6 text-[14px] text-[var(--lm-ink-2)] hover:text-[var(--lm-ink)] shrink-0" onClick={() => setSearching(true)}>
-              <Search className="w-15 h-15" /> Search
+            <button className="w-34 h-34 rounded-8 flex items-center justify-center text-[var(--lm-ink-2)] hover:text-[var(--lm-ink)] hover:bg-[var(--lm-chip)] shrink-0" onClick={() => setSearching(true)} aria-label="Search" title="Search">
+              <Search className="w-15 h-15" />
             </button>
           )}
           {tabs.map((t) => (
@@ -166,10 +177,8 @@ export default function ProjectsGallery({
                 setTab(t.id);
               }}
               aria-pressed={tab === t.id}
-              className={`h-34 px-14 rounded-full text-[14px] whitespace-nowrap transition-colors shrink-0 ${
-                tab === t.id
-                  ? 'bg-[var(--lm-tab-on)] text-[var(--lm-ink)] font-medium shadow-[inset_0_0_0_1px_var(--lm-line-2),0_1px_2px_rgba(16,16,16,0.06)]'
-                  : 'text-[var(--lm-ink-2)] hover:text-[var(--lm-ink)]'
+              className={`h-32 px-12 rounded-8 text-[13px] whitespace-nowrap transition-colors shrink-0 ${
+                tab === t.id ? 'bg-[var(--lm-tab-on)] text-[var(--lm-ink)] font-medium' : 'text-[var(--lm-ink-2)] hover:text-[var(--lm-ink)]'
               }`}
             >
               {t.label}
@@ -177,7 +186,7 @@ export default function ProjectsGallery({
           ))}
         </div>
         {browseAll && !onTemplates && (
-          <Link href="/projects" className="inline-flex items-center gap-6 text-[14px] font-medium text-[var(--lm-ink)] hover:gap-8 transition-all">
+          <Link href="/projects" className="inline-flex items-center gap-6 text-[13px] text-[var(--lm-ink-2)] hover:text-[var(--lm-ink)] hover:gap-8 transition-all">
             Browse all <ArrowRight className="w-15 h-15" />
           </Link>
         )}
@@ -196,7 +205,7 @@ export default function ProjectsGallery({
                   <div className="mt-10 h-14 w-[60%] rounded-6 bg-[var(--lm-chip)] animate-pulse" />
                 </div>
               ))
-            : visible.map((p) => <ProjectCard key={p.id} project={p} onOpen={() => router.push(`/generation?project=${p.id}`)} />)}
+            : visible.map((p) => <ProjectCard key={p.id} project={p} initials={ownerInitials} onOpen={() => router.push(`/generation?project=${p.id}`)} />)}
         </div>
       )}
 
@@ -218,7 +227,7 @@ export default function ProjectsGallery({
   );
 }
 
-function ProjectCard({ project: p, onOpen }: { project: ProjectSummary; onOpen: () => void }) {
+function ProjectCard({ project: p, initials, onOpen }: { project: ProjectSummary; initials: string; onOpen: () => void }) {
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(p.name);
@@ -261,7 +270,7 @@ function ProjectCard({ project: p, onOpen }: { project: ProjectSummary; onOpen: 
   return (
     <div className={`group relative ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
       <button onClick={onOpen} className="block w-full text-left" aria-label={`Open ${p.name}`}>
-        <div className="relative aspect-[16/10] rounded-16 overflow-hidden border border-[var(--lm-line)] bg-[var(--lm-chip)] group-hover:shadow-lg group-hover:border-[var(--lm-line-2)] transition-all">
+        <div className="relative aspect-[16/10] rounded-12 overflow-hidden border border-[var(--lm-line)] bg-[#1e1f23] group-hover:border-[var(--lm-line-2)] transition-all">
           {p.thumbnailUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={p.thumbnailUrl} alt="" className="w-full h-full object-cover object-top group-hover:scale-[1.015] transition-transform duration-300" />
@@ -272,29 +281,25 @@ function ProjectCard({ project: p, onOpen }: { project: ProjectSummary; onOpen: 
           )}
           {status && status !== 'new' && (
             <span
-              className={`absolute top-10 left-10 inline-flex items-center gap-4 h-22 px-8 rounded-full text-[11px] font-medium backdrop-blur border ${
-                status === 'live'
-                  ? 'bg-[var(--lm-glass)] text-[var(--lm-ok-ink)] border-[var(--lm-ok-line)]'
-                  : status === 'building'
-                    ? 'bg-[var(--lm-glass)] text-[var(--lm-warn-ink)] border-[var(--lm-warn-line)]'
-                    : 'bg-[var(--lm-glass)] text-[var(--lm-danger-ink)] border-[var(--lm-danger-line)]'
+              className={`absolute bottom-10 left-10 inline-flex items-center gap-4 h-22 px-10 rounded-full text-[11px] font-medium backdrop-blur bg-[rgba(30,31,35,0.88)] ${
+                status === 'live' ? 'text-white' : status === 'building' ? 'text-[var(--lm-warn-ink)]' : 'text-[var(--lm-danger-ink)]'
               }`}
             >
-              {status === 'building' ? <Loader2 className="w-10 h-10 animate-spin" /> : <Globe className="w-10 h-10" />}
+              {status === 'building' && <Loader2 className="w-10 h-10 animate-spin" />}
               {status === 'live' ? 'Published' : status === 'building' ? 'Publishing' : 'Publish failed'}
             </span>
           )}
           {p.pinned && (
-            <span className="absolute top-10 right-10 w-22 h-22 rounded-full bg-[var(--lm-glass)] text-[var(--lm-ink)] border border-[var(--lm-line-2)] backdrop-blur flex items-center justify-center" title="Pinned">
-              <Pin className="w-11 h-11" />
+            <span className="absolute top-10 right-10 w-22 h-22 rounded-full bg-[rgba(30,31,35,0.88)] text-[#fcd34d] backdrop-blur flex items-center justify-center" title="Starred">
+              <Star className="w-11 h-11 fill-current" />
             </span>
           )}
         </div>
       </button>
 
       <div className="mt-10 flex items-start gap-10">
-        <div className="w-26 h-26 shrink-0 rounded-full flex items-center justify-center text-[11px] font-semibold bg-[var(--lm-ink)] text-[var(--lm-on-ink)]">
-          {p.name.charAt(0).toUpperCase()}
+        <div className="w-26 h-26 shrink-0 rounded-full flex items-center justify-center text-[10px] font-semibold bg-[#2f9e6e] text-white" aria-hidden>
+          {initials || p.name.charAt(0).toUpperCase()}
         </div>
         <div className="min-w-0 flex-1">
           {renaming ? (
@@ -352,7 +357,7 @@ function ProjectCard({ project: p, onOpen }: { project: ProjectSummary; onOpen: 
                 </a>
               )}
               <button role="menuitem" className="lm-btn lm-btn-ghost w-full !justify-start" onClick={() => { setMenu(false); run(() => setPinned(p.id, !p.pinned)); }}>
-                {p.pinned ? <PinOff className="w-14 h-14" /> : <Pin className="w-14 h-14" />} {p.pinned ? 'Unpin' : 'Pin'}
+                {p.pinned ? <StarOff className="w-14 h-14" /> : <Star className="w-14 h-14" />} {p.pinned ? 'Remove star' : 'Star'}
               </button>
               <button role="menuitem" className="lm-btn lm-btn-ghost w-full !justify-start" onClick={() => { setMenu(false); setRenaming(true); }}>
                 <Pencil className="w-14 h-14" /> Rename
