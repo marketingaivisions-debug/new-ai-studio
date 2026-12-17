@@ -6,18 +6,21 @@ import { appConfig, DEFAULT_STUDIO_MODEL, modelDisplayName, OTHER_MODELS, STUDIO
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
-import { buildsWithWorkspaceKey, claudeCodeOnly, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
+import { isFreeModel, FREE_MODEL_ID, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
+import { buildsWithWorkspaceKey, claudeCodeOnly, freeUsageText, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
 
 /** How the model is paid for: the person's own plan, an API key, or another provider */
-type Tab = 'claude-code' | 'anthropic' | 'other';
+type Tab = 'claude-code' | 'free' | 'anthropic' | 'other';
 
 const TABS: { key: Tab; label: string; note: string }[] = [
   { key: 'claude-code', label: 'Your plan', note: 'Uses your own AI plan, connected under More, in AI.' },
+  { key: 'free', label: 'Free', note: 'Free models, chosen automatically, on your workspace.' },
   { key: 'anthropic', label: 'API key', note: 'Billed to the API key in Settings.' },
   { key: 'other', label: 'Other', note: 'Other providers, billed to their own key or plan.' },
 ];
 
-const tabOf = (id: string): Tab => (id.startsWith('claude-code/') ? 'claude-code' : id.startsWith('anthropic/') ? 'anthropic' : 'other');
+const tabOf = (id: string): Tab =>
+  id.startsWith('claude-code/') || (id.startsWith('codex/') && !OTHER_PROVIDERS_ON) ? 'claude-code' : isFreeModel(id) ? 'free' : id.startsWith('anthropic/') ? 'anthropic' : 'other';
 
 /** The most models one provider shows at once; searching finds the rest */
 const MAX_SHOWN = 100;
@@ -39,6 +42,22 @@ export default function ModelPicker({
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { access, reload } = useAiAccess();
+  const { free, reload: reloadFree } = useFreeAi();
+  // Codex on this person's own ChatGPT account, when they connected it under More, in AI (AI plans on the server)
+  const [codexReady, setCodexReady] = useState(false);
+  useEffect(() => {
+    if (!open || OTHER_PROVIDERS_ON) return;
+    let alive = true;
+    fetch('/api/codex-plan', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => alive && setCodexReady(!!d?.connected), () => {});
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+  const codexRow = codexReady && modelAllowed(access, 'codex/default');
+  // Free AI: when an admin turned it on and this person's role may use it
+  const freeOpen = !!free?.available && modelAllowed(access, FREE_MODEL_ID);
   const ownAnthropicKey = useStoredAnthropicKey(); // re-render when this browser's own key is saved or removed
   // Providers this person added their own key for (More, AI): theirs to use even when the server offers Claude only
   const ownProviderKeys = Object.keys(useStoredProviderKeys()).length > 0;
@@ -48,8 +67,19 @@ export default function ModelPicker({
   const workspace = buildsWithWorkspaceKey(access);
   // The Other tab only when the server offers other providers (Claude only is the default), or this person
   // added their own key for one
-  const tabs = TABS.filter((t) => t.key !== 'other' || OTHER_PROVIDERS_ON || ownProviderKeys).filter((t) => !ownPlanOnly || t.key === 'claude-code' || (t.key === 'anthropic' && (workspaceAiReady(access) || !!ownAnthropicKey)) || (t.key === 'other' && ownProviderKeys)).map((t) =>
-    t.key === 'anthropic' && workspace
+  const tabs = TABS.filter((t) => (t.key !== 'other' || OTHER_PROVIDERS_ON || ownProviderKeys) && (t.key !== 'free' || freeOpen))
+    .filter(
+      (t) =>
+        !ownPlanOnly ||
+        t.key === 'claude-code' ||
+        t.key === 'free' ||
+        (t.key === 'anthropic' && (workspaceAiReady(access) || !!ownAnthropicKey)) ||
+        (t.key === 'other' && ownProviderKeys)
+    )
+    .map((t) =>
+    t.key === 'free'
+      ? { ...t, note: `Free models, picked and rotated automatically. ${freeUsageText(free)}` }
+      : t.key === 'anthropic' && workspace
       ? {
           ...t,
           label: 'Workspace key',
@@ -111,7 +141,10 @@ export default function ModelPicker({
 
   // Each time it opens: the latest rules and builds left this month
   useEffect(() => {
-    if (open) reload();
+    if (open) {
+      reload();
+      reloadFree();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -142,13 +175,13 @@ export default function ModelPicker({
   const others = OTHER_PROVIDERS_ON ? OTHER_MODELS.filter((m) => modelAllowed(access, m.id)) : [];
   const apiGroups: ApiModelGroup[] = (api.groups ?? []).map((g) => ({ ...g, models: g.models.filter((m) => modelAllowed(access, m.id)) }));
   const apiHere = apiGroups.length > 0 || api.loading || api.failed;
-  const studio = activeTab === 'other' ? [] : STUDIO_MODELS.filter((m) => modelAllowed(access, `${activeTab}/${m.id}`));
+  const studio = activeTab === 'other' || activeTab === 'free' ? [] : STUDIO_MODELS.filter((m) => modelAllowed(access, `${activeTab}/${m.id}`));
   const hasLatest = studio.some((m) => m.latest);
   const earlierCount = studio.filter((m) => !m.latest).length;
   // With every latest model turned off, the earlier versions are all there is: show them
   const showAll = showEarlier || !hasLatest;
-  const someTurnedOff = activeTab === 'other' ? OTHER_PROVIDERS_ON && others.length < OTHER_MODELS.length : studio.length < STUDIO_MODELS.length;
-  const noneHere = activeTab === 'other' ? others.length === 0 && !apiHere : studio.length === 0;
+  const someTurnedOff = activeTab === 'free' ? false : activeTab === 'other' ? OTHER_PROVIDERS_ON && others.length < OTHER_MODELS.length : studio.length < STUDIO_MODELS.length;
+  const noneHere = activeTab === 'free' ? false : activeTab === 'other' ? others.length === 0 && !apiHere : studio.length === 0;
 
   const pick = (id: string) => {
     onChange(id);
@@ -287,6 +320,8 @@ export default function ModelPicker({
           >
             {noneHere ? (
               <p className="px-10 py-12 text-[13px] text-[var(--lm-ink-2)]">Your admin has turned off every model here for your account.</p>
+            ) : activeTab === 'free' ? (
+              row(FREE_MODEL_ID, FREE_MODEL_NAME, 'Free models that write code, rotated automatically')
             ) : activeTab === 'other' ? (
               <>
                 {others.map((m) => row(m.id, appConfig.ai.modelDisplayNames[m.id] || m.id, m.note))}
@@ -311,6 +346,7 @@ export default function ModelPicker({
                 {studio
                   .filter((m) => m.latest || showAll)
                   .map((m) => row(`${activeTab}/${m.id}`, m.name, m.blurb, m.id === DEFAULT_STUDIO_MODEL))}
+                {activeTab === 'claude-code' && codexRow && row('codex/default', 'Codex', 'Your own ChatGPT plan')}
                 {hasLatest && earlierCount > 0 && (
                   <button
                     type="button"

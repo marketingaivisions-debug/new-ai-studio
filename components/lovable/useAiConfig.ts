@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getStoredAnthropicKey, getStoredProviderKeys } from '@/lib/ai/client-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
+import { isFreeModel, type FreeAiStatus } from '@/lib/ai/free-ai';
 import { DEFAULT_STUDIO_MODEL, OTHER_MODELS, STUDIO_MODELS, modelAccessKey, normalizeModel, studioModel } from '@/config/app.config';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
@@ -163,13 +164,56 @@ const FALLBACK_ORDER = (() => {
 export function fitModelToAccess(a: AiAccessInfo | null, model: string): string {
   if (!a) return model;
   const ownPlanNeeded =
-    claudeCodeOnly(a) && !model.startsWith('claude-code/') && !(model.startsWith('anthropic/') && workspaceAiReady(a)) && !ownKeyFor(model);
+    claudeCodeOnly(a) &&
+    !model.startsWith('claude-code/') &&
+    !model.startsWith('codex/') &&
+    !isFreeModel(model) &&
+    !(model.startsWith('anthropic/') && workspaceAiReady(a)) &&
+    !ownKeyFor(model);
   const m = ownPlanNeeded ? toClaudeCodeModel(model) : model;
   if (modelAllowed(a, m)) return m;
   const source = m.startsWith('claude-code/') ? 'claude-code' : 'anthropic';
   const sameSource = FALLBACK_ORDER.map((id) => `${source}/${id}`).find((id) => modelAllowed(a, id));
   if (sameSource || claudeCodeOnly(a)) return sameSource || m;
   return OTHER_MODELS.map((o) => o.id).find((id) => modelAllowed(a, id)) || m;
+}
+
+// ---------------------------------------------------------------------------
+// Free AI (lib/ai/free-ai.ts): free builds per day on the company's OpenRouter key
+// ---------------------------------------------------------------------------
+
+let freeRequest: Promise<FreeAiStatus | null> | null = null;
+
+export function loadFreeAi(force = false): Promise<FreeAiStatus | null> {
+  if (!authEnabled) return Promise.resolve(null);
+  if (!freeRequest || force) {
+    freeRequest = fetch('/api/free-ai', { cache: 'no-store' })
+      .then((r) => (r.ok ? (r.json() as Promise<FreeAiStatus>) : null))
+      .catch(() => null);
+  }
+  return freeRequest;
+}
+
+/** `fresh`: ask again when the component appears, for today's up-to-date count */
+export function useFreeAi(fresh = false) {
+  const [free, setFree] = useState<FreeAiStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadFreeAi(fresh).then((f) => alive && setFree(f));
+    return () => {
+      alive = false;
+    };
+  }, [fresh]);
+  const reload = useCallback(() => loadFreeAi(true).then(setFree), []);
+  return { free, reload };
+}
+
+/** "7 of 10 free builds left today", or that there's no limit */
+export function freeUsageText(f: FreeAiStatus | null): string {
+  if (!f) return '';
+  if (f.limit === null) return `No daily limit. ${f.used} free ${f.used === 1 ? 'build' : 'builds'} today.`;
+  const left = Math.max(0, f.limit - f.used);
+  return `${left} of ${f.limit} free ${f.limit === 1 ? 'build' : 'builds'} left today. Resets at midnight (UTC).`;
 }
 
 export const pausedMessage = (a: AiAccessInfo) =>

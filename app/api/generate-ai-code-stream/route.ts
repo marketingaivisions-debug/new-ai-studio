@@ -13,6 +13,8 @@ import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
 import { anthropicForBuild } from '@/lib/ai/workspace-key';
 import { apiChatModel, apiEnvForRequest } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
+import { isFreeModel } from '@/lib/ai/free-ai';
+import { freeChatModel } from '@/lib/ai/free-ai-server';
 import { getSupabaseContext, listTables, supabaseSystemPrompt, type TableInfo } from '@/lib/cloud/supabase';
 import { connectorsSystemPrompt } from '@/lib/cloud/connectors';
 import { cleanFeatures, lumenCloudSystemPrompt } from '@/lib/cloud/lumen-sdk';
@@ -21,6 +23,7 @@ import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 import { parseSubscriptionModel, streamWithSubscription, subscriptionsAllowed } from '@/lib/ai/subscription-engines';
 import { checkAiAccess, recordClaudeBuild } from '@/lib/auth/server';
 import { checkAiAccount, planHomeForRequest } from '@/lib/auth/ai-account';
+import { checkCodexAccount } from '@/lib/ai/codex-account';
 
 // Tags whose content is code/instructions, never chat text
 const CODE_TAGS = 'file|package|packages|explanation|command|structure|template|migration';
@@ -156,6 +159,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: account.error, reason: account.reason }, { status: 403 });
       }
     }
+    // With their own ChatGPT account (Codex): it must be theirs, not someone else's
+    if (model.startsWith('codex/') && access.access) {
+      const codex = await checkCodexAccount(request);
+      if (!codex.ok) return NextResponse.json({ success: false, error: codex.error, reason: codex.reason }, { status: 403 });
+    }
     // Before anything is counted as a build
     if (!prompt) {
       return NextResponse.json({
@@ -180,7 +188,11 @@ export async function POST(request: NextRequest) {
     }
     // Lumen: a model of one of the OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts),
     // checked before anything streams. It never takes the Anthropic, workspace-key or AI plan paths.
-    const apiModel = isApiModelId(model) ? apiChatModel(model, apiEnvForRequest(request).env) : null;
+    const apiModel = isApiModelId(model)
+      ? apiChatModel(model, apiEnvForRequest(request).env)
+      : isFreeModel(model)
+        ? await freeChatModel(request, access.access, { count: true })
+        : null;
     if (apiModel && !apiModel.ok) {
       return NextResponse.json({ success: false, error: apiModel.error, reason: apiModel.reason }, { status: apiModel.status });
     }

@@ -39,6 +39,7 @@ import {
 import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
 import HostingCard from "@/components/lovable/HostingCard";
+import FreeAiAdminCard from "@/components/lovable/FreeAiAdminCard";
 import { usePlanMode } from "@/components/lovable/usePlanMode";
 import { Dialog, ErrorNote, PasswordChecklist, TextInput } from "@/components/auth/AuthUI";
 import { appConfig, modelAccessName, OTHER_MODELS, STUDIO_MODELS } from "@/config/app.config";
@@ -158,6 +159,8 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.ai_account_removed": "Removed a saved AI account",
   "user.workspace_ai": "Changed workspace AI key access",
   "settings.workspace_ai_key": "Changed the workspace AI key",
+  "settings.free_ai_key": "Changed the Free AI OpenRouter key",
+  "settings.free_ai": "Changed Free AI",
   "settings.require_claude_code": "Changed the own AI plan rule",
   "settings.require_assigned_ai": "Changed the assigned AI account rule",
   "settings.auto_link_ai": "Changed automatic AI account linking",
@@ -1406,6 +1409,8 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
       )}
 
       <WorkspaceKeyCard go={go} />
+
+      <FreeAiAdminCard />
 
       <HostingCard />
 

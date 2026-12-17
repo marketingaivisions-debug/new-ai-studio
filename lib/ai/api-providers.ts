@@ -50,6 +50,8 @@ const cloud = (id: string, label: string, baseURL: string, keyEnv: string): Clou
 
 export const API_PROVIDERS: readonly ApiProvider[] = Object.freeze([
   cloud('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'),
+  // Google's own OpenAI-compatible address; free keys at Google AI Studio
+  cloud('gemini', 'Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai', 'GEMINI_API_KEY'),
   cloud('fireworks', 'Fireworks AI', 'https://api.fireworks.ai/inference/v1', 'FIREWORKS_API_KEY'),
   cloud('deepseek', 'DeepSeek', 'https://api.deepseek.com', 'DEEPSEEK_API_KEY'),
   cloud('cline', 'Cline', 'https://api.cline.bot/api/v1', 'CLINE_API_KEY'),

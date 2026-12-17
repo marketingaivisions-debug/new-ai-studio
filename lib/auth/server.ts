@@ -4,6 +4,7 @@ import { modelAccessKey, modelAccessName, normalizeModel } from '@/config/app.co
 import { CLAUDE_ONLY_MESSAGE, providerAllowed } from '@/lib/ai/provider-policy';
 import { getUserAnthropicKey, getUserProviderKeys } from '@/lib/ai/request-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
+import { isFreeModel } from '@/lib/ai/free-ai';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, type LumenRole } from './config';
 
 /**
@@ -106,7 +107,16 @@ export async function checkAiAccess(
     };
   }
   // Their own API key (Anthropic, or another provider's, saved in their browser) is their own account too
-  if (access.role === 'customer' && access.require_claude_code && !model.startsWith('claude-code/') && !usesWorkspaceKey(access, model) && !usesOwnKey(request, model)) {
+  // Free AI is a daily allowance an admin turned on for everyone, so the own-plan rule allows it too
+  if (
+    access.role === 'customer' &&
+    access.require_claude_code &&
+    !model.startsWith('claude-code/') &&
+    !model.startsWith('codex/') &&
+    !isFreeModel(model) &&
+    !usesWorkspaceKey(access, model) &&
+    !usesOwnKey(request, model)
+  ) {
     return { ok: false, status: 403, error: CLAUDE_CODE_REQUIRED, reason: 'claude_code_required' };
   }
   // Once any model is turned off for a role, that role may only use models from the menu, so another

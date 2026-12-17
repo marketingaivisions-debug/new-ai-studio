@@ -15,6 +15,7 @@
  * Safe in the browser: no secrets here.
  */
 import { isApiModelId, parseApiModelId } from './api-providers';
+import { isFreeModel } from './free-ai';
 
 export const OTHER_PROVIDERS_ON = (process.env.NEXT_PUBLIC_AI_STUDIO_OTHER_PROVIDERS || '').trim().toLowerCase() === 'on';
 
@@ -26,9 +27,14 @@ export function isClaudeModelId(modelId: unknown): boolean {
   return /^(anthropic|claude-code)\/[a-z0-9][a-z0-9.-]*$/i.test(modelId);
 }
 
+/** Codex on the person's own ChatGPT account: "codex/default" or "codex/<model>" */
+export const isCodexModelId = (modelId: unknown): boolean => typeof modelId === 'string' && /^codex\/[a-z0-9][a-z0-9.-]*$/i.test(modelId);
+
 /** Whether this model may be used under the current setting. `ownKeys`: the providers this person has their own key for. */
 export function providerAllowed(modelId: unknown, ownKeys?: ReadonlySet<string>): boolean {
-  if (OTHER_PROVIDERS_ON || isClaudeModelId(modelId)) return true;
+  // Free AI: the company's OpenRouter key, turned on by an admin (checked with the database before use)
+  // Codex: the person's own ChatGPT account, like their own Claude plan
+  if (OTHER_PROVIDERS_ON || isClaudeModelId(modelId) || isFreeModel(modelId) || isCodexModelId(modelId)) return true;
   const ref = ownKeys?.size ? parseApiModelId(modelId) : null;
   return !!ref && ownKeys!.has(ref.provider.id);
 }

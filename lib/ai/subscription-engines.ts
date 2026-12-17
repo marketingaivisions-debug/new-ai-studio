@@ -14,14 +14,23 @@
  * With AI_STUDIO_PLAN_SIGN_IN=server, each person instead connects their own plan inside
  * AI Studio (plan-sign-in.ts) and the program runs with `home`: that person's private
  * folder on this server (plan-homes.ts), which Anthropic permits for a person signing in
- * to the unmodified program with their own subscription. Codex stays computer-only.
+ * to the unmodified program with their own subscription. Codex works the same way: each person connects their own ChatGPT account (codex-sign-in.ts).
  */
 import { spawn } from 'child_process';
 import { existsSync, promises as fs, readdirSync, readFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import { PROVIDER_KEY_ENV_NAMES } from './api-providers';
-import { planConfigDir, plansOnServer } from './plan-homes';
+import { planConfigDir, planDataRoot, plansOnServer } from './plan-homes';
+
+/**
+ * Codex on this server: each person's sign-in in its own folder, apart from their AI plan's folder (so
+ * disconnecting one never signs out the other). `planHome` is their AI plan folder (plan-homes.ts).
+ */
+export function codexRoot(planHome: string): string {
+  return path.join(planDataRoot(), 'codex-plans', path.basename(planHome));
+}
+export const codexHomeDir = (planHome: string) => path.join(codexRoot(planHome), '.codex');
 
 export type SubscriptionEngine = 'claude-code' | 'codex';
 
@@ -59,9 +68,8 @@ export function subscriptionsAllowed(
     return { ok: false, reason: 'Subscription sign-in is turned off on this server (LUMEN_SUBSCRIPTIONS=off).' };
   }
   if (plansOnServer()) {
-    return engine === 'codex'
-      ? { ok: false, reason: 'Codex only works when AI Studio runs on your own computer. Choose a model from your AI plan instead.' }
-      : { ok: true };
+    // Each person connects their own plan (Claude) or ChatGPT account (Codex) in their own folder
+    return { ok: true };
   }
   if (process.env.VERCEL) {
     return { ok: false, reason: 'Your own AI plan and Codex only work when AI Studio runs on your own computer.' };
@@ -208,6 +216,18 @@ function subscriptionEnv(engine: SubscriptionEngine, home?: string | null): Node
   // Make sure `node` is reachable for npm-installed programs
   const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
   env[pathKey] = [path.dirname(process.execPath), env[pathKey]].filter(Boolean).join(path.delimiter);
+  if (home && engine === 'codex') {
+    const root = codexRoot(home);
+    // The official Codex program keeps this person's ChatGPT sign-in here, and nowhere else
+    env.CODEX_HOME = codexHomeDir(home);
+    if (!isWin) {
+      env.HOME = root;
+      env.XDG_CONFIG_HOME = path.join(root, '.config');
+      env.XDG_CACHE_HOME = path.join(root, '.cache');
+      env.XDG_DATA_HOME = path.join(root, '.local', 'share');
+      env.XDG_STATE_HOME = path.join(root, '.local', 'state');
+    }
+  }
   if (home && engine === 'claude-code') {
     env.CLAUDE_CONFIG_DIR = planConfigDir(home);
     // The published program stays as installed: no self-updates into each person's folder
@@ -367,14 +387,20 @@ const NOT_INSTALLED: Record<SubscriptionEngine, string> = {
 };
 
 /** AI plans on this server: the program comes with AI Studio, so only an admin can fix a missing one. */
+export const CODEX_NOT_ON_SERVER = 'Codex is not installed on the AI Studio server yet, so ChatGPT accounts can’t connect. Ask your admin.';
+
 export const NOT_INSTALLED_ON_SERVER =
   'The program for AI plans is not installed on the AI Studio server yet, so AI plans can’t connect. Ask your admin.';
 
 const CONNECT_AGAIN = 'Open More, then AI, and connect your AI plan again';
+const CONNECT_CODEX_AGAIN = 'Open More, then AI, and connect your ChatGPT account (Codex) again';
 
 function authHint(engine: SubscriptionEngine, message: string, onServer = false) {
   const signInTrouble = /auth|login|log in|sign in|credential|unauthori[sz]ed|401|403|subscription/i.test(message);
-  if (onServer) return signInTrouble && !message.includes(CONNECT_AGAIN) ? `${message}\n${CONNECT_AGAIN}, then try again.` : message;
+  if (onServer) {
+    const again = engine === 'codex' ? CONNECT_CODEX_AGAIN : CONNECT_AGAIN;
+    return signInTrouble && !message.includes(again) ? `${message}\n${again}, then try again.` : message;
+  }
   const login = engine === 'claude-code' ? 'claude auth login' : 'codex login';
   if (message.includes('Sign in by running')) return message;
   return signInTrouble ? `${message}\nSign in by running "${login}" in a terminal on this computer, then try again.` : message;
@@ -393,10 +419,9 @@ export async function* streamWithSubscription(opts: {
   timeoutMs?: number;
   home?: string | null;
 }): AsyncGenerator<string> {
-  const home = opts.engine === 'claude-code' ? opts.home ?? null : null;
-  if (opts.engine === 'codex' && opts.home) throw new SubscriptionError('Codex only works when AI Studio runs on your own computer.');
+  const home = opts.home ?? null;
   const launch = findProgram(opts.engine === 'claude-code' ? 'claude' : 'codex');
-  if (!launch) throw new SubscriptionError(home ? NOT_INSTALLED_ON_SERVER : NOT_INSTALLED[opts.engine]);
+  if (!launch) throw new SubscriptionError(home ? (opts.engine === 'codex' ? CODEX_NOT_ON_SERVER : NOT_INSTALLED_ON_SERVER) : NOT_INSTALLED[opts.engine]);
   const timeoutMs = opts.timeoutMs ?? 15 * 60_000;
   const work = await emptyWorkdir();
 
@@ -470,10 +495,11 @@ export async function* streamWithSubscription(opts: {
           wrote = true;
         } else if (obj.type === 'turn.failed' || obj.type === 'error') {
           const msg = obj.error?.message || obj.message || 'Codex reported an error';
-          throw new SubscriptionError(authHint('codex', String(msg)));
+          throw new SubscriptionError(authHint('codex', String(msg), !!home));
         }
       },
-      timeoutMs
+      timeoutMs,
+      home
     );
   } catch (e) {
     if (e instanceof SubscriptionError) throw new SubscriptionError(authHint(opts.engine, e.message, !!home));
@@ -507,13 +533,25 @@ export interface EngineStatus {
  * person's own folder, and never reports the server's file paths or raw output.
  */
 export async function engineStatus(engine: SubscriptionEngine, home?: string | null): Promise<EngineStatus> {
-  const own = engine === 'claude-code' ? home ?? null : null;
+  const own = home ?? null;
   const launch = findProgram(engine === 'claude-code' ? 'claude' : 'codex');
-  if (!launch) return { installed: false, path: null, signedIn: false, detail: own ? NOT_INSTALLED_ON_SERVER : NOT_INSTALLED[engine] };
+  if (!launch) {
+    return { installed: false, path: null, signedIn: false, detail: own ? (engine === 'codex' ? CODEX_NOT_ON_SERVER : NOT_INSTALLED_ON_SERVER) : NOT_INSTALLED[engine] };
+  }
 
   if (engine === 'codex') {
     // Documented: exits with 0 when logged in
-    const { code, out } = await runOnce(launch, ['login', 'status'], 'codex');
+    const { code, out } = await runOnce(launch, ['login', 'status'], 'codex', 20_000, own);
+    if (own) {
+      // Never the server's paths or raw output; a ChatGPT sign-in only (an API key would bill someone's API account)
+      const apiKeyLogin = /api key/i.test(out) && !/chatgpt/i.test(out);
+      return {
+        installed: true,
+        path: null,
+        signedIn: code === 0 && !apiKeyLogin,
+        detail: code === 0 ? (apiKeyLogin ? 'Signed in with an API key, not a ChatGPT account. Disconnect, then connect your ChatGPT account.' : 'Connected') : 'Not connected yet.',
+      };
+    }
     const apiKey = /api key/i.test(out) && !/chatgpt/i.test(out);
     return {
       installed: true,
@@ -588,6 +626,25 @@ export function spawnPlanProgram(args: string[], home: string, extraEnv: Record<
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
+}
+
+/** Starts the official Codex program for one person's Codex folder, with pipes, for its own sign-in. Null when it isn't installed. */
+export function spawnCodexProgram(args: string[], home: string) {
+  const launch = findProgram('codex');
+  if (!launch) return null;
+  return spawn(launch.cmd, [...launch.prefix, ...args], {
+    env: subscriptionEnv('codex', home),
+    cwd: codexRoot(home),
+    shell: false,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+/** Runs one Codex command (such as its own sign-out) in a person's Codex folder. Null when Codex isn't installed. */
+export async function runCodexCommand(args: string[], home: string, timeoutMs = 30_000) {
+  const launch = findProgram('codex');
+  return launch ? runOnce(launch, args, 'codex', timeoutMs, home) : null;
 }
 
 /** Runs one program command (such as its own sign-out) in a person's folder. Null when the program isn't installed. */

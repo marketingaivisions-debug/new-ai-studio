@@ -3,6 +3,7 @@
 
 import { apiModelDisplayName, isApiModelId, parseApiModelId } from '@/lib/ai/api-providers';
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
+import { isFreeModel, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
 
 /**
  * Every current model AI Studio can build with. `id` is the exact API model id (keep it in step
@@ -265,8 +266,10 @@ export function normalizeModel(modelId: string | null | undefined): string | nul
   // (More, AI). Whether they may use it (their own key, or the server's with other providers on) is checked
   // on the server before the model is used (checkAiAccess and providerAllowed).
   if (isApiModelId(modelId)) return parseApiModelId(modelId) ? modelId : null;
+  // Free AI (lib/ai/free-ai.ts): whether it's open to this person is checked with the database
+  if (isFreeModel(modelId)) return modelId;
   // Claude only (the default): a saved or linked choice of another provider falls back to Claude
-  if (!OTHER_PROVIDERS_ON && !/^(anthropic|claude-code)\//.test(LEGACY_MODEL_IDS[modelId] || modelId)) return null;
+  if (!OTHER_PROVIDERS_ON && !/^(anthropic|claude-code|codex)\//.test(LEGACY_MODEL_IDS[modelId] || modelId)) return null;
   const id = LEGACY_MODEL_IDS[modelId] || modelId;
   return appConfig.ai.availableModels.includes(id) ? id : null;
 }
@@ -285,11 +288,13 @@ export function modelAccessKey(modelId: string): string {
 
 /** A readable name for a model access key: "Fable 5.2", "GPT-5". */
 export function modelAccessName(key: string): string {
+  if (isFreeModel(key)) return FREE_MODEL_NAME;
   return STUDIO_MODELS.find((m) => m.id === key)?.name || appConfig.ai.modelDisplayNames[key] || apiModelDisplayName(key) || key;
 }
 
 /** The name people see for a model id: "Opus 5.5", "GPT-5", "anthropic/claude-sonnet-4.5 (OpenRouter)". */
 export function modelDisplayName(modelId: string): string {
+  if (isFreeModel(modelId)) return FREE_MODEL_NAME;
   return appConfig.ai.modelDisplayNames[modelId] || apiModelDisplayName(modelId) || modelId;
 }
 

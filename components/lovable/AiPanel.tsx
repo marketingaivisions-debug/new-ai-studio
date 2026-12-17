@@ -4,6 +4,9 @@ import { Bot, Cpu, PauseCircle, Sparkles } from 'lucide-react';
 import { modelDisplayName } from '@/config/app.config';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import ApiKeySettings, { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
+import CodexCard from './CodexCard';
+import FreeAiCard from './FreeAiCard';
+import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
 import ModelGrid from './ModelGrid';
 import ProviderKeys from './ProviderKeys';
 import SubscriptionSettings from './SubscriptionSettings';
@@ -69,12 +72,14 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             </p>
           </div>
           {pausedCard}
+          <FreeAiCard model={model} onModelChange={onModelChange} />
           {workspace && (
             <WorkspaceAiCard access={access}>
               <ModelGrid source="anthropic" value={model} onChange={onModelChange} />
             </WorkspaceAiCard>
           )}
           <SubscriptionSettings model={model} onModelChange={onModelChange} onlyClaude />
+          <CodexCard model={model} onModelChange={onModelChange} />
           {/* Or their own API key: their own account, so the own-plan rule allows it */}
           {!workspace && (
             <div className="lm-card p-20">
@@ -122,6 +127,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
         </div>
 
         {pausedCard}
+        <FreeAiCard model={model} onModelChange={onModelChange} />
 
         {/* Active engine */}
         <div className="lm-card p-20">
@@ -138,8 +144,10 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
                     ? `Billed to: ${claudeSource}`
                     : model.startsWith('claude-code/')
                       ? 'Uses your own AI plan'
-                      : model.startsWith('codex/')
-                        ? 'Uses your ChatGPT plan through Codex on this computer'
+                      : model === FREE_MODEL_ID
+                        ? 'Free models on your workspace, rotated automatically'
+                        : model.startsWith('codex/')
+                        ? 'Uses your own ChatGPT plan through Codex'
                         : apiProvider?.kind === 'local'
                           ? `Runs on ${apiProvider.label}, set up by the app owner`
                           : apiProvider?.kind === 'custom'
@@ -161,6 +169,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
         {workspace && <WorkspaceAiCard access={access} ownKeyFirst={!!userKey} />}
 
         <SubscriptionSettings model={model} onModelChange={onModelChange} />
+        <CodexCard model={model} onModelChange={onModelChange} />
 
         {/* API-key models */}
         <div className="lm-card p-20">

@@ -14,6 +14,7 @@ import { createOpenAI, type OpenAIProvider } from '@ai-sdk/openai';
 import { APICallError, RetryError } from 'ai';
 import {
   API_PROVIDERS,
+  apiProviderById,
   apiProviderSettings,
   chatModelsFromList,
   parseApiModelId,
@@ -158,14 +159,18 @@ function providerFetch(provider: ApiProvider, settings: ApiProviderSettings): ty
 }
 
 /** A provider's client. Calling it, or languageModel(), makes a Chat Completions model, never a Responses API one. */
-function chatClient(provider: ApiProvider, settings: ApiProviderSettings): OpenAIProvider {
+function chatClient(provider: ApiProvider, settings: ApiProviderSettings, rewrite?: (body: string) => string): OpenAIProvider {
+  const base = providerFetch(provider, settings);
   const openai = createOpenAI({
     name: provider.id,
     baseURL: settings.baseURL,
     // Always a string: left out, the AI SDK would use OPENAI_API_KEY instead. A provider with no key gets no
     // Authorization header at all (providerFetch removes it).
     apiKey: settings.apiKey ?? 'none',
-    fetch: providerFetch(provider, settings),
+    fetch: rewrite
+      ? (((input: RequestInfo | URL, init?: RequestInit) =>
+          base(input, typeof init?.body === 'string' ? { ...init, body: rewrite(init.body) } : init)) as typeof fetch)
+      : base,
   });
   const chat = (modelId: string) => openai.chat(modelId);
   return Object.assign(chat, openai, { languageModel: chat });
@@ -214,6 +219,37 @@ export function apiChatModel(id: string, env: ServerEnv = process.env): ApiChatM
     client,
     model: client.chat(ref.model),
     explain: (error) => describeApiError(error, ref.provider, settings),
+  };
+}
+
+/**
+ * OpenRouter with a list of models it tries in order (its own fallback routing: "models"), whatever model a
+ * request names. Used by Free AI (lib/ai/free-ai-server.ts): if one free model is busy or down, OpenRouter
+ * moves to the next one.
+ */
+export function openRouterFallbackModel(apiKey: string, models: string[], label: string): ApiChatModelReady {
+  const provider = apiProviderById('openrouter')!;
+  if (provider.kind !== 'cloud' || !models.length) throw new Error('OpenRouter fallback needs at least one model.');
+  const settings: ApiProviderSettings = { baseURL: provider.baseURL, apiKey, label };
+  const rewrite = (body: string) => {
+    try {
+      const json = JSON.parse(body);
+      if (!json || typeof json !== 'object' || !Array.isArray(json.messages)) return body;
+      json.model = models[0];
+      if (models.length > 1) json.models = models;
+      return JSON.stringify(json);
+    } catch {
+      return body;
+    }
+  };
+  const client = chatClient(provider, settings, rewrite);
+  return {
+    ok: true,
+    ref: { id: `api:openrouter/${models[0]}`, provider, model: models[0] },
+    label,
+    client,
+    model: client.chat(models[0]),
+    explain: (error) => describeApiError(error, provider, settings),
   };
 }
 
