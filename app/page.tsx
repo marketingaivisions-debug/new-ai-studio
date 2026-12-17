@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowRight, Check, Copy, Globe, Loader2, MessagesSquare, Palette, PenLine, Plug, Plus, Settings, Wand2, X, Zap, type LucideIcon } from "lucide-react";
@@ -8,11 +8,13 @@ import { appConfig } from "@/config/app.config";
 import { brand } from "@/config/brand";
 import Logo from "@/components/lovable/Logo";
 import PromptComposer from "@/components/lovable/PromptComposer";
+import type { PromptImage } from "@/lib/ai/prompt-images";
 import SettingsDialog from "@/components/lovable/SettingsDialog";
 import AccountMenu from "@/components/lovable/AccountMenu";
 import ProjectsGallery from "@/components/lovable/ProjectsGallery";
 import HomeTemplates from "@/components/lovable/HomeTemplates";
 import Typewriter from "@/components/lovable/Typewriter";
+import { UPDATES, WhatsNewDialog } from "@/components/lovable/WhatsNew";
 import { useLumenUser } from "@/lib/auth/browser";
 import { useStoredAnthropicKey } from "@/components/lovable/ApiKeySettings";
 import { fitModelToAccess, rememberModel, rememberedModel, useAiAccess } from "@/components/lovable/useAiConfig";
@@ -128,6 +130,8 @@ export default function HomePage() {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("build");
   const [input, setInput] = useState("");
+  // Pictures attached to the prompt (a screenshot, sketch or design); they go to the builder with it
+  const [images, setImages] = useState<PromptImage[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>(appConfig.ai.defaultModel);
   // Lumen: start with the model picked last time, and remember new picks
   useEffect(() => {
@@ -152,6 +156,8 @@ export default function HomePage() {
   const [isSearching, setIsSearching] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const closeWhatsNew = useCallback(() => setWhatsNewOpen(false), []);
   const userKey = useStoredAnthropicKey();
   const user = useLumenUser();
 
@@ -164,6 +170,12 @@ export default function HomePage() {
   const startFromPrompt = (prompt: string) => {
     sessionStorage.setItem("initialPrompt", prompt);
     sessionStorage.setItem("selectedModel", selectedModel);
+    try {
+      if (images.length) sessionStorage.setItem("initialImages", JSON.stringify(images));
+      else sessionStorage.removeItem("initialImages");
+    } catch {
+      toast.error("The pictures were too large to bring along. Attach them again in the chat.");
+    }
     go();
   };
 
@@ -291,17 +303,14 @@ export default function HomePage() {
         <main className="relative z-10">
           {/* Hero. Sits above the sections after it, so its menus open over them. */}
           <section className="relative z-20 max-w-[820px] mx-auto px-20 pt-44 sm:pt-76 pb-36 text-center">
-            <a href="#lm-how" className="lm-pill">
+            <button type="button" className="lm-pill" onClick={() => setWhatsNewOpen(true)} aria-haspopup="dialog">
               <span className="lm-new">New</span>
               <span className="min-w-0">
-                <span className="font-medium">Connectors:</span>{" "}
-                <span className="text-[var(--lm-ink-2)]">
-                  <span className="sm:hidden">plug in the tools you use</span>
-                  <span className="hidden sm:inline">plug Gmail, Slack, Stripe and more into your app</span>
-                </span>
+                <span className="font-medium">{UPDATES[0].title}</span>
+                <span className="hidden sm:inline text-[var(--lm-ink-2)]">: {UPDATES[0].pill}</span>
               </span>
               <ArrowRight className="w-14 h-14 text-[var(--lm-ink-2)]" />
-            </a>
+            </button>
 
             {/* Read aloud as the tagline; the typed line on screen keeps changing */}
             <h1 className="lm-hero-title mt-24" aria-label={brand.tagline}>
@@ -325,6 +334,8 @@ export default function HomePage() {
                 onModelChange={pickModel}
                 placeholder={mode === "build" ? "Describe the page or app you want to build…" : "Paste a URL (stripe.com) or search for a site to clone…"}
                 leftSlot={<StartMenu mode={mode} onMode={changeMode} />}
+                images={mode === "build" ? images : undefined}
+                onImagesChange={mode === "build" ? setImages : undefined}
               />
 
               {/* Clone options */}
@@ -443,6 +454,7 @@ export default function HomePage() {
       {/* The settings dialog, in the same dark look as the rest of the app */}
       <div className="lm-app">
         <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        <WhatsNewDialog open={whatsNewOpen} onClose={closeWhatsNew} />
       </div>
     </>
   );

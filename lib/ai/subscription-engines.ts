@@ -16,6 +16,7 @@
  * folder on this server (plan-homes.ts), which Anthropic permits for a person signing in
  * to the unmodified program with their own subscription. Codex works the same way: each person connects their own ChatGPT account (codex-sign-in.ts).
  */
+import { imageFileExtension, type PromptImage } from './prompt-images';
 import { spawn } from 'child_process';
 import { existsSync, promises as fs, readdirSync, readFileSync } from 'fs';
 import os from 'os';
@@ -416,9 +417,12 @@ export async function* streamWithSubscription(opts: {
   model: string | null;
   system: string;
   prompt: string;
+  /** Pictures attached to the prompt: Claude Code gets them in its message, Codex as image files */
+  images?: PromptImage[];
   timeoutMs?: number;
   home?: string | null;
 }): AsyncGenerator<string> {
+  const images = opts.images ?? [];
   const home = opts.home ?? null;
   const launch = findProgram(opts.engine === 'claude-code' ? 'claude' : 'codex');
   if (!launch) throw new SubscriptionError(home ? (opts.engine === 'codex' ? CODEX_NOT_ON_SERVER : NOT_INSTALLED_ON_SERVER) : NOT_INSTALLED[opts.engine]);
@@ -430,9 +434,10 @@ export async function* streamWithSubscription(opts: {
       // Long instructions go in a file: Windows limits command lines to ~32K characters
       const systemFile = path.join(work.dir, 'system-prompt.md');
       await fs.writeFile(systemFile, opts.system);
+      // With pictures, the message goes in as Claude Code's own JSON message (text and images together)
       const args = [
         '-p',
-        'Follow the request provided on standard input. Reply only with the requested output.',
+        ...(images.length ? ['--input-format', 'stream-json'] : ['Follow the request provided on standard input. Reply only with the requested output.']),
         '--output-format', 'stream-json',
         '--verbose',
         '--include-partial-messages',
@@ -452,7 +457,18 @@ export async function* streamWithSubscription(opts: {
         args,
         'claude-code',
         work.dir,
-        opts.prompt,
+        images.length
+          ? JSON.stringify({
+              type: 'user',
+              message: {
+                role: 'user',
+                content: [
+                  ...images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } })),
+                  { type: 'text', text: `${opts.prompt}\n\nReply only with the requested output.` },
+                ],
+              },
+            }) + '\n'
+          : opts.prompt,
         (obj, emit) => {
           if (obj.type === 'stream_event' && obj.event?.delta?.type === 'text_delta' && typeof obj.event.delta.text === 'string') {
             streamed = true;
@@ -480,6 +496,12 @@ export async function* streamWithSubscription(opts: {
     // Codex: read-only sandbox in an empty folder, nothing saved, prompt on stdin
     const args = ['exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '-C', work.dir];
     if (opts.model) args.push('-m', opts.model);
+    // Pictures: saved in the empty work folder and attached with Codex's own image option
+    for (const [i, img] of images.entries()) {
+      const file = path.join(work.dir, `picture-${i + 1}.${imageFileExtension(img)}`);
+      await fs.writeFile(file, Buffer.from(img.data, 'base64'));
+      args.push('-i', file);
+    }
     args.push('-');
     const input = `${opts.system}\n\n---\n\n${opts.prompt}\n\nDo not run commands or read files. Reply only with the requested output.`;
     let wrote = false;

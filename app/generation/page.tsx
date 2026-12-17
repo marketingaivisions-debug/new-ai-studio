@@ -21,6 +21,7 @@ import { setAddress, useWorkspaceView } from '@/components/lovable/more/useWorks
 import CodeExplorer from '@/components/lovable/CodeExplorer';
 import { BuildSummary, LiveBuildSteps, partName, PreviewBuildStage } from '@/components/lovable/BuildSteps';
 import { bringPublicValues, hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
+import { imageDataUrl, type PromptImage } from '@/lib/ai/prompt-images';
 import { linkProjectSite, lookUpProject, nameFromPrompt, notifyProjectsChanged, peekProject, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
 import ProjectMenu from '@/components/lovable/ProjectMenu';
 import OpeningProject, { type OpenStep } from '@/components/lovable/OpeningProject';
@@ -62,6 +63,8 @@ interface ChatMessage {
     scrapedContent?: any;
     generatedCode?: string;
     appliedFiles?: string[];
+    /** Pictures the person attached to this message */
+    images?: PromptImage[];
     /** The files came from an edit, not a new build */
     isEdit?: boolean;
     commandType?: 'input' | 'output' | 'error' | 'success';
@@ -111,6 +114,8 @@ function AISandboxPage() {
   const [promptInput, setPromptInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => [welcomeMessage()]);
   const [aiChatInput, setAiChatInput] = useState('');
+  // Pictures attached to the next message (a screenshot, sketch or design)
+  const [chatImages, setChatImages] = useState<PromptImage[]>([]);
   const [aiEnabled] = useState(true);
   const searchParams = useSearchParams();
   // Lumen: every build is saved to the person's projects (listed on the home page) and can be reopened
@@ -667,6 +672,11 @@ function AISandboxPage() {
         setHasInitialSubmission(true);
         setShowHomeScreen(false);
         setAiChatInput(initialPrompt);
+        try {
+          const pictures = JSON.parse(sessionStorage.getItem('initialImages') || '[]');
+          if (Array.isArray(pictures) && pictures.length) setChatImages(pictures);
+        } catch {}
+        sessionStorage.removeItem('initialImages');
         setPendingInitialPrompt(true);
       }
       
@@ -2363,8 +2373,10 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       return;
     }
 
-    addChatMessage(message, 'user');
+    const images = chatImages;
+    addChatMessage(message, 'user', images.length ? { images } : undefined);
     setAiChatInput('');
+    setChatImages([]);
     
     // Check for special commands
     const lowerMessage = message.toLowerCase().trim();
@@ -2443,7 +2455,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
           context: fullContext,
           isEdit: conversationContext.appliedCode.length > 0,
           connectors: siteConnectors,
-          lumenCloud
+          lumenCloud,
+          images: images.length ? images : undefined
         })
       });
       
@@ -4236,7 +4249,20 @@ Focus on the key sections and content, making it clean and modern.`;
 
               if (msg.type === 'user') {
                 return (
-                  <div key={idx} className="flex justify-end">
+                  <div key={idx} className="flex flex-col items-end gap-6">
+                    {!!msg.metadata?.images?.length && (
+                      <div className="flex flex-wrap justify-end gap-6 max-w-[85%]">
+                        {msg.metadata.images.map((img, i) => (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            key={i}
+                            src={imageDataUrl(img)}
+                            alt={img.name || `Picture ${i + 1}`}
+                            className="w-72 h-72 rounded-10 object-cover border border-[var(--lm-line-2)]"
+                          />
+                        ))}
+                      </div>
+                    )}
                     <div className="lm-bubble-user px-14 py-10 text-[14px] leading-[21px] max-w-[85%] whitespace-pre-wrap">{msg.content}</div>
                   </div>
                 );
@@ -4392,6 +4418,8 @@ Focus on the key sections and content, making it clean and modern.`;
               placeholder={conversationContext.appliedCode.length > 0 || projectId ? 'Ask AI Studio to change something…' : 'Describe the app you want…'}
               model={aiModel}
               onModelChange={changeModel}
+              images={chatImages}
+              onImagesChange={setChatImages}
             />
           </div>
         </aside>

@@ -24,6 +24,7 @@ import { parseSubscriptionModel, streamWithSubscription, subscriptionsAllowed } 
 import { checkAiAccess, recordClaudeBuild } from '@/lib/auth/server';
 import { checkAiAccount, planHomeForRequest } from '@/lib/auth/ai-account';
 import { checkCodexAccount } from '@/lib/ai/codex-account';
+import { readPromptImages } from '@/lib/ai/prompt-images';
 
 // Tags whose content is code/instructions, never chat text
 const CODE_TAGS = 'file|package|packages|explanation|command|structure|template|migration';
@@ -120,7 +121,11 @@ They live in <head> of index.html at the project's root (path "index.html"). For
 
 export async function POST(request: NextRequest) {
   try {
-    const { prompt, model = 'openai/gpt-oss-20b', context, isEdit = false, connectors = [], lumenCloud = null } = await request.json();
+    const { prompt, model = 'openai/gpt-oss-20b', context, isEdit = false, connectors = [], lumenCloud = null, images: rawImages = null } = await request.json();
+    // Pictures attached to the prompt (lib/ai/prompt-images.ts), checked before anything else
+    const pictures = readPromptImages(rawImages);
+    if ('error' in pictures) return NextResponse.json({ success: false, error: pictures.error, reason: 'bad_images' }, { status: 400 });
+    const images = pictures.images;
     // Studio Cloud: whether the app has a backend, what its owner turned on, and which connected-app actions they allowed
     const lumenBackend =
       lumenCloud && typeof lumenCloud === 'object' && lumenCloud.enabled === true
@@ -163,6 +168,13 @@ export async function POST(request: NextRequest) {
     if (model.startsWith('codex/') && access.access) {
       const codex = await checkCodexAccount(request);
       if (!codex.ok) return NextResponse.json({ success: false, error: codex.error, reason: codex.reason }, { status: 403 });
+    }
+    // Free models can't look at pictures: say so before a free build is counted
+    if (images.length && isFreeModel(model)) {
+      return NextResponse.json(
+        { success: false, error: 'Free AI can\'t look at pictures. Remove the picture, or choose your own AI plan or key in the model menu.', reason: 'images_not_supported' },
+        { status: 400 }
+      );
     }
     // Before anything is counted as a build
     if (!prompt) {
@@ -1507,6 +1519,19 @@ It's better to have 3 complete files than 10 incomplete files.`
           };
         }
         
+        // The person's pictures go with their message: parts the AI can look at (API models), or the same
+        // pictures handed to their own AI program (streamWithSubscription)
+        const userText: string = streamOptions.messages[1].content;
+        if (images.length && !subscription) {
+          streamOptions.messages[1] = {
+            role: 'user',
+            content: [
+              ...images.map((img) => ({ type: 'image', image: img.data, mediaType: img.mediaType })),
+              { type: 'text', text: userText },
+            ],
+          };
+        }
+
         let result;
         let retryCount = 0;
         const maxRetries = 2;
@@ -1524,7 +1549,8 @@ It's better to have 3 complete files than 10 incomplete files.`
               engine: subscription.engine,
               model: subscription.model,
               system: streamOptions.messages[0].content,
-              prompt: streamOptions.messages[1].content,
+              prompt: userText,
+              images,
               home: planHome,
             }),
           };
