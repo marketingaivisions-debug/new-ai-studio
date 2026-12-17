@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { LayoutGrid, List, Plug, Plus, RefreshCw, Server, Sparkles, Trash2, Unplug } from 'lucide-react';
 import { notifyBackendChanged, ownerCall, useBackendInfo, useComposioReady, type Toolkit } from '@/lib/cloud/backend-client';
-import { CATEGORY_LABELS, CONNECTORS, type ConnectorDef } from '@/lib/cloud/connectors';
+import { CATEGORY_LABELS, connectorById, CONNECTORS, type ConnectorDef } from '@/lib/cloud/connectors';
 import { dateTime, num, prettyName, useOwner, useSettled, type Activity, type McpServer, type RunStatus } from '@/lib/cloud/more-client';
 import { confirmDialog } from '@/lib/ui/confirm';
 import { ACCESS, AllowDialog, AppsNotice, CONNECTION_STATUS, Logo, useConnections } from './connections';
@@ -118,6 +118,13 @@ function Connections({ servers }: { servers: ReturnType<typeof useOwner<{ server
   const [allow, setAllow] = useState<{ toolkit: string; name: string; tools?: McpServer['tools'] } | null>(null);
   const [service, setService] = useState<ConnectorDef | null>(null);
   const [busy, setBusy] = useState('');
+  // A Connect button in the chat opens that service's form here (view "connect:<id>")
+  useEffect(() => {
+    if (!view?.startsWith('connect:')) return;
+    const def = connectorById(view.slice('connect:'.length));
+    go('connectors', '');
+    if (def) setService(def);
+  }, [view, go]);
   const { known, learn } = catalog;
 
   useEffect(() => {

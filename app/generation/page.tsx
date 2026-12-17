@@ -8,6 +8,8 @@ import SidebarInput from '@/components/app/generation/SidebarInput';
 import Link from 'next/link';
 import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
+import { ConnectCard, MessageActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
+import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
 import { buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
@@ -70,6 +72,15 @@ interface ChatMessage {
     commandType?: 'input' | 'output' | 'error' | 'success';
     brandingData?: any;
     sourceUrl?: string;
+    /** The AI asked before building (lib/ai/chat-extras.ts); answered holds the reply once given */
+    question?: ChatQuestion;
+    answered?: string;
+    /** Next steps to send with one click */
+    suggestions?: string[];
+    /** Services the app needs, with a Connect button */
+    connects?: ChatConnect[];
+    /** The website went live at this address */
+    published?: string;
   };
 }
 
@@ -2191,6 +2202,9 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                 onAsk={askNow}
                 onTextEdit={writeTextEdit}
                 disabled={generationProgress.isGenerating || (!!codeApplicationState.stage && codeApplicationState.stage !== 'complete')}
+                selectOn={visualOn}
+                onSelectChange={setVisualOn}
+                onPickedChange={setVisualPicked}
               />
             )}
             
@@ -2314,6 +2328,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
   const sendChatMessage = async () => {
     const message = aiChatInput.trim();
     if (!message) return;
+
 
     // Lumen: an admin paused AI for this account
     const latestAccess = await loadAiAccess(true);
@@ -2466,7 +2481,9 @@ Tip: I automatically detect and install npm packages from your code imports (lik
           isEdit: conversationContext.appliedCode.length > 0,
           connectors: siteConnectors,
           lumenCloud,
-          images: images.length ? images : undefined
+          images: images.length ? images : undefined,
+          // The AI may ask one question, but not twice in a row
+          mayAsk: !chatMessages.slice(-3).some((m) => m.metadata?.question)
         })
       });
       
@@ -2479,6 +2496,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       const decoder = new TextDecoder();
       let generatedCode = '';
       let explanation = '';
+      let extras: ChatExtras | null = null;
       let buffer = ''; // Buffer for incomplete lines
       
       if (reader) {
@@ -2650,6 +2668,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                 } else if (data.type === 'complete') {
                   generatedCode = data.generatedCode;
                   explanation = data.explanation;
+                  extras = data.extras || null;
                   
                   // Save the last generated code
                   setConversationContext(prev => ({
@@ -2724,22 +2743,36 @@ Tip: I automatically detect and install npm packages from your code imports (lik
           generatedFiles.push(match[1]);
         }
         
+        const shown = explanation && explanation !== 'Code generated successfully!' ? explanation : '';
+        const extraMeta = {
+          ...(extras?.suggestions.length ? { suggestions: extras.suggestions } : {}),
+          ...(extras?.connects.length ? { connects: extras.connects } : {}),
+        };
+        // The AI asked a question (or only asked for a connection) instead of writing code
+        if (generatedFiles.length === 0 && !/<package/.test(generatedCode)) {
+          if (extras?.question) addChatMessage(extras.question.text, 'ai', { question: extras.question, ...extraMeta });
+          else addChatMessage(shown || 'I didn’t change any code this time. Tell me a bit more about what you want.', 'ai', extraMeta);
+          setGenerationProgress((prev) => ({ ...prev, isGenerating: false, isStreaming: false, isThinking: false, thinkingText: undefined, thinkingDuration: undefined }));
+          return;
+        }
         // Show appropriate message based on edit mode
         if (isEdit && generatedFiles.length > 0) {
           // For edits, show which file(s) were edited
           const editedParts = [...new Set(generatedFiles.map((f) => partName(f)))].join(', ');
           addChatMessage(
-            explanation || `Updated the ${editedParts}.`,
+            shown || `Updated the ${editedParts}.`,
             'ai',
             {
               appliedFiles: generatedFiles,
-              isEdit: true
+              isEdit: true,
+              ...extraMeta
             }
           );
         } else {
           // For new generation, show all files
-          addChatMessage(explanation || 'Code generated!', 'ai', {
-            appliedFiles: generatedFiles
+          addChatMessage(shown || 'Code generated!', 'ai', {
+            appliedFiles: generatedFiles,
+            ...extraMeta
           });
         }
         
@@ -4000,6 +4033,111 @@ Focus on the key sections and content, making it clean and modern.`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiChatInput]);
 
+  // ---------- Chat extras: queue, Visual edits, Site published, questions, Connect (components/lovable/ChatExtras.tsx) ----------
+  const busyNow = generationProgress.isGenerating || sendWhenOpen || (!!codeApplicationState.stage && codeApplicationState.stage !== 'complete');
+  const [queue, setQueue] = useState<QueuedPrompt[]>([]);
+  const [flushing, setFlushing] = useState(false);
+  const draftRef = useRef<{ text: string; images: PromptImage[] } | null>(null);
+  const queueMessage = (text = aiChatInput, images = chatImages) => {
+    const clean = text.trim();
+    if (!clean) return;
+    const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now() + Math.random());
+    setQueue((q) => [...q, { id, text: clean, images }]);
+    if (text === aiChatInput) {
+      setAiChatInput('');
+      setChatImages([]);
+    }
+  };
+  /** Puts a queued message in the box and sends it; what was being typed comes back afterwards */
+  const sendQueued = (item: QueuedPrompt) => {
+    setQueue((q) => q.filter((x) => x.id !== item.id));
+    if (aiChatInput.trim() || chatImages.length) draftRef.current = { text: aiChatInput, images: chatImages };
+    setFlushing(true);
+    pendingSendRef.current = item.text;
+    setChatImages(item.images);
+    setAiChatInput(item.text);
+  };
+  // The next queued message goes out once AI Studio is done
+  useEffect(() => {
+    if (busyNow || opening || flushing || !queue.length) return;
+    const t = setTimeout(() => sendQueued(queue[0]), 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busyNow, opening, flushing, queue]);
+  useEffect(() => {
+    if (!flushing) return;
+    if (busyNow) {
+      setFlushing(false);
+      return;
+    }
+    // A message that couldn't go out (for example AI is paused) stops the queue instead of looping
+    const t = setTimeout(() => setFlushing(false), 12_000);
+    return () => clearTimeout(t);
+  }, [flushing, busyNow]);
+  // Give back what was being typed once the queued message has left the box
+  useEffect(() => {
+    if (draftRef.current && !pendingSendRef.current && aiChatInput === '' && busyNow) {
+      const d = draftRef.current;
+      draftRef.current = null;
+      setAiChatInput(d.text);
+      setChatImages(d.images);
+    }
+  }, [aiChatInput, busyNow]);
+  const editQueued = (id: string) => {
+    const item = queue.find((x) => x.id === id);
+    if (!item) return;
+    setQueue((q) => q.filter((x) => x.id !== id));
+    setAiChatInput((now) => (now.trim() ? `${now.trimEnd()}\n${item.text}` : item.text));
+    if (item.images.length) setChatImages((now) => [...now, ...item.images].slice(0, 4));
+  };
+  /** Send now, or queue it while AI Studio is working */
+  const sendOrQueue = (text: string) => {
+    if (busyNow) queueMessage(text, []);
+    else askNow(text);
+  };
+
+  // Visual edits: the chat's button and the preview's Select tool
+  const [visualOn, setVisualOn] = useState(false);
+  const [visualPicked, setVisualPicked] = useState<string | null>(null);
+
+  // The website went live: a Site published card in the chat
+  useEffect(() => {
+    const onLive = (e: Event) => {
+      const d = (e as CustomEvent<{ url?: string; sandboxId?: string | null }>).detail;
+      if (!d?.url) return;
+      setChatMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last?.metadata?.published === d.url) return prev;
+        return [...prev, { content: `Site published at ${d.url}`, type: 'system', timestamp: new Date(), metadata: { published: d.url } }];
+      });
+    };
+    window.addEventListener('ai-studio:published', onLive);
+    return () => window.removeEventListener('ai-studio:published', onLive);
+  }, []);
+
+  /** A reply's Undo: back to the version before that change */
+  const versionBefore = (msg: ChatMessage) => {
+    if (!msg.metadata?.appliedFiles?.length) return null;
+    const at = msg.timestamp.getTime();
+    const idx = versions.findIndex((v) => v.at >= at);
+    return idx > 0 ? versions[idx - 1] : null;
+  };
+  const connectService = (c: ChatConnect) => {
+    setMobilePane('chat');
+    if (c.service === 'cloud' || c.service === 'supabase') openMore('overview');
+    else openMore('connectors', `connect:${c.service}`);
+  };
+  const isConnected = (c: ChatConnect) =>
+    c.service === 'cloud' || c.service === 'supabase' ? !!backendId : siteConnectors.some((x: { connector: string }) => x.connector === c.service);
+  const answerQuestion = (idx: number, answer: string) => {
+    setChatMessages((prev) => prev.map((m, i) => (i === idx ? { ...m, metadata: { ...m.metadata, answered: answer } } : m)));
+    sendOrQueue(answer);
+  };
+  const lastUserIdx = chatMessages.map((m) => m.type).lastIndexOf('user');
+  const lastAiIdx = chatMessages.map((m) => m.type).lastIndexOf('ai');
+  const nextSteps = !busyNow && lastAiIdx > lastUserIdx ? chatMessages[lastAiIdx]?.metadata?.suggestions ?? [] : [];
+  const mediaLibrary = chatMessages.flatMap((m) => (m.type === 'user' ? m.metadata?.images ?? [] : []));
+
   /** A text change from the edit toolbar, written straight into the one file that has that text */
   const writeTextEdit = useCallback(
     async (before: string, after: string) => {
@@ -4493,8 +4631,9 @@ Focus on the key sections and content, making it clean and modern.`;
             </div>
           )}
 
-          {/* Messages */}
-          <div className="flex-1 overflow-y-auto lm-scroll px-16 py-16 flex flex-col gap-14" ref={chatMessagesRef}>
+          {/* Messages, or the Visual edits panel while it is on */}
+          {visualOn && <VisualEditsPanel picked={visualPicked} onClose={() => setVisualOn(false)} />}
+          <div className={`flex-1 overflow-y-auto lm-scroll px-16 py-16 flex flex-col gap-14 ${visualOn ? '!hidden' : ''}`} ref={chatMessagesRef}>
             {chatMessages.map((msg, idx) => {
               const isGenerationComplete =
                 msg.content.includes('Successfully recreated') || msg.content.includes('AI recreation generated!') || msg.content.includes('Code generated!');
@@ -4540,16 +4679,37 @@ Focus on the key sections and content, making it clean and modern.`;
                 );
               }
 
+              if (msg.metadata?.published) {
+                return (
+                  <div key={idx} className="flex gap-10">
+                    <div className="mt-2 shrink-0">
+                      <LogoMark size={22} />
+                    </div>
+                    <PublishedCard url={msg.metadata.published} />
+                  </div>
+                );
+              }
+
               // ai, system, file-update: assistant voice
+              const undoTo = msg.type === 'ai' ? versionBefore(msg) : null;
+              const prevUser = chatMessages.slice(0, idx).map((m) => m.type).lastIndexOf('user');
+              // One row of reply buttons per turn: on the AI's last reply before the person writes again
+              const laterReply = chatMessages.slice(idx + 1).find((m) => m.type === 'user' || m.type === 'ai');
+              const endsTurn = msg.type === 'ai' && laterReply?.type !== 'ai';
               return (
                 <div key={idx} className="flex gap-10">
                   <div className="mt-2 shrink-0">
                     <LogoMark size={22} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className={`text-[14px] leading-[22px] whitespace-pre-wrap ${msg.type === 'system' ? 'text-[var(--lm-ink-2)]' : 'text-[var(--lm-ink)]'}`}>
-                      {msg.content}
-                    </div>
+                    {!msg.metadata?.question && (
+                      <div className={`text-[14px] leading-[22px] whitespace-pre-wrap ${msg.type === 'system' ? 'text-[var(--lm-ink-2)]' : 'text-[var(--lm-ink)]'}`}>
+                        {msg.content}
+                      </div>
+                    )}
+                    {msg.metadata?.question && (
+                      <QuestionCard question={msg.metadata.question} answered={msg.metadata.answered} onAnswer={(a) => answerQuestion(idx, a)} />
+                    )}
 
                     {/* Brand guidelines extracted from a site */}
                     {msg.metadata?.brandingData && (
@@ -4595,6 +4755,20 @@ Focus on the key sections and content, making it clean and modern.`;
                       !chatMessages.some((m) => m.metadata?.appliedFiles) && (
                         <BuildSummary files={generationProgress.files.map((f) => f.path)} />
                       )}
+
+                    {msg.metadata?.connects?.map((c) => (
+                      <ConnectCard key={c.service} connect={c} connected={isConnected(c)} onConnect={() => connectService(c)} />
+                    ))}
+
+                    {endsTurn && !msg.metadata?.question && !(busyNow && laterReply === undefined) && (
+                      <MessageActions
+                        id={`${projectId || 'new'}:${msg.timestamp.getTime()}`}
+                        text={msg.content}
+                        onUndo={undoTo ? () => void restoreVersion(undoTo.files) : undefined}
+                        onRetry={prevUser >= 0 ? () => sendOrQueue(chatMessages[prevUser].content) : undefined}
+                        onHistory={versions.length ? () => setHistoryOpen(true) : undefined}
+                      />
+                    )}
                   </div>
                 </div>
               );
@@ -4662,11 +4836,38 @@ Focus on the key sections and content, making it clean and modern.`;
                 )}
               </div>
             )}
+            <QueueList
+              items={queue}
+              canSendNow={!busyNow && !opening}
+              onRemove={(id) => setQueue((q) => q.filter((x) => x.id !== id))}
+              onEdit={editQueued}
+              onSendNow={(id) => {
+                const item = queue.find((x) => x.id === id);
+                if (item) sendQueued(item);
+              }}
+            />
+            {!queue.length && !visualOn && <SuggestionChips items={nextSteps} onPick={sendOrQueue} />}
             <PromptComposer
               value={aiChatInput}
               onChange={setAiChatInput}
               onSubmit={sendChatMessage}
-              busy={generationProgress.isGenerating || sendWhenOpen}
+              onQueue={() => queueMessage()}
+              library={mediaLibrary}
+              voice
+              visual={{
+                on: visualOn,
+                disabled: !sandboxData || opening,
+                toggle: () => {
+                  if (!visualOn) {
+                    setWorkspaceView('app');
+                    setActiveTab('preview');
+                    // On a phone the page is on its own tab: go there to pick things
+                    if (window.matchMedia('(max-width: 767px)').matches) setMobilePane('app');
+                  }
+                  setVisualOn((v) => !v);
+                },
+              }}
+              busy={busyNow}
               placeholder={conversationContext.appliedCode.length > 0 || projectId ? 'Ask AI Studio to change something…' : 'Describe the app you want…'}
               model={aiModel}
               onModelChange={changeModel}

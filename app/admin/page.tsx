@@ -323,6 +323,12 @@ function AdminDashboard() {
   const refresh = () => setRefreshKey((k) => k + 1);
   const can = (p: string) => perms.has(p);
 
+  // A customer never sees this page, even when their role changes while it is open
+  const notAdmin = !!profile && profile.role === "customer";
+  useEffect(() => {
+    if (notAdmin) router.replace("/");
+  }, [notAdmin, router]);
+
   const nav: { id: Tab; label: string; icon: React.ReactNode; badge?: number; show: boolean }[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="w-16 h-16" />, show: true },
     { id: "users", label: "User management", icon: <Users className="w-16 h-16" />, badge: stats?.pending || 0, show: can("users.view") },
@@ -330,6 +336,8 @@ function AdminDashboard() {
     { id: "audit", label: "Security & audit log", icon: <ScrollText className="w-16 h-16" />, show: can("audit.view") },
     { id: "settings", label: "Settings", icon: <Settings className="w-16 h-16" />, show: can("settings.manage") },
   ];
+
+  if (notAdmin) return null;
 
   return (
     <div className="lm-app min-h-screen flex flex-col">

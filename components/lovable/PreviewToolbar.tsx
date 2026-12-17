@@ -80,6 +80,9 @@ export default function PreviewToolbar({
   onAsk,
   onTextEdit,
   disabled = false,
+  selectOn,
+  onSelectChange,
+  onPickedChange,
 }: {
   frame: RefObject<HTMLIFrameElement | null>;
   /** Sends a request to the AI in the chat */
@@ -87,6 +90,11 @@ export default function PreviewToolbar({
   /** Writes a text change straight into the code; false when the text couldn't be found */
   onTextEdit: (before: string, after: string) => Promise<boolean>;
   disabled?: boolean;
+  /** The chat's Visual edits button turns the Select tool on and off */
+  selectOn?: boolean;
+  onSelectChange?: (on: boolean) => void;
+  /** The name of the part picked with the Select tool, for the Visual edits panel */
+  onPickedChange?: (name: string | null) => void;
 }) {
   const [mode, setMode] = useState<Mode>(null);
   const [prefs, setPrefs] = useState(loadPrefs);
@@ -96,6 +104,25 @@ export default function PreviewToolbar({
   const [comment, setComment] = useState<{ el: PickedElement; x: number; y: number } | null>(null);
   const modeRef = useRef<Mode>(null);
   modeRef.current = mode;
+
+  // Visual edits in the chat and the Select tool here stay in step
+  useEffect(() => {
+    if (selectOn === undefined) return;
+    if (selectOn && modeRef.current !== 'select') setMode('select');
+    if (!selectOn && modeRef.current === 'select') setMode(null);
+  }, [selectOn]);
+  const selectChange = useRef(onSelectChange);
+  selectChange.current = onSelectChange;
+  // Only real changes are reported, so opening the toolbar never switches Visual edits off
+  const lastSelect = useRef<boolean | null>(null);
+  useEffect(() => {
+    const on = mode === 'select';
+    if (lastSelect.current !== null && lastSelect.current !== on) selectChange.current?.(on);
+    lastSelect.current = on;
+  }, [mode]);
+  const pickedChange = useRef(onPickedChange);
+  pickedChange.current = onPickedChange;
+  useEffect(() => pickedChange.current?.(picked ? picked.name : null), [picked]);
 
   const post = useCallback(
     (msg: Record<string, unknown>) => {

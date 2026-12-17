@@ -1159,3 +1159,94 @@ html:has(.lm-night) body {
 .lm-night select option:disabled {
   color: var(--lm-ink-3);
 }
+
+/* Chat: suggested next steps (components/lovable/ChatExtras.tsx) */
+.lm-suggest-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+.lm-suggest-row::-webkit-scrollbar {
+  display: none;
+}
+.lm-suggest {
+  flex-shrink: 0;
+  max-width: 320px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--lm-line);
+  background: var(--lm-surface);
+  color: var(--lm-ink-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.lm-suggest:hover:not(:disabled) {
+  border-color: var(--lm-line-2);
+  color: var(--lm-ink);
+  background: var(--lm-chip);
+}
+.lm-suggest:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.lm-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--lm-line-2);
+  background: var(--lm-chip);
+  font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--lm-ink-2);
+}
+/* Composer: round tool buttons and the menu that opens upwards */
+.lm-composer-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 8px;
+  border-radius: 10px;
+  color: var(--lm-ink-2);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.lm-composer-tool:hover:not(:disabled) {
+  background: var(--lm-chip);
+  color: var(--lm-ink);
+}
+.lm-composer-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.lm-composer-tool[aria-pressed='true'],
+.lm-composer-tool[aria-pressed='true']:hover:not(:disabled) {
+  background: #6d4aff;
+  border-color: #6d4aff;
+  color: #fff;
+}
+.lm-composer-tool.lm-outlined {
+  border: 1px solid var(--lm-line);
+}
+.lm-listening {
+  color: var(--lm-brand) !important;
+  animation: lm-listen 1.2s ease-in-out infinite;
+}
+@keyframes lm-listen {
+  50% {
+    opacity: 0.45;
+  }
+}

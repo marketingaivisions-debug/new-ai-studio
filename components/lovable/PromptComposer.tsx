@@ -1,10 +1,16 @@
 'use client';
 
 import { ClipboardEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
-import { ArrowUp, ImagePlus, Loader2, Square, X } from 'lucide-react';
+import { ArrowUp, ChevronRight, ImagePlus, Images, Link2, ListPlus, Loader2, MousePointerClick, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { imageDataUrl, IMAGE_TYPES, MAX_PROMPT_IMAGES, shrinkImage, type PromptImage } from '@/lib/ai/prompt-images';
 import ModelPicker from './ModelPicker';
+
+type Recognition = { start: () => void; stop: () => void; abort: () => void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; lang: string; continuous: boolean; interimResults: boolean };
+const speechApi = (): (new () => Recognition) | null =>
+  typeof window === 'undefined' ? null : ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null);
+
+const REFERENCE_NOTE = 'Use the attached picture as a design reference.';
 
 export default function PromptComposer({
   value,
@@ -20,6 +26,10 @@ export default function PromptComposer({
   autoFocus = false,
   images,
   onImagesChange,
+  onQueue,
+  library,
+  visual,
+  voice = false,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -32,15 +42,41 @@ export default function PromptComposer({
   size?: 'hero' | 'chat';
   leftSlot?: ReactNode;
   autoFocus?: boolean;
-  /** Pictures attached to this prompt; give both to show the picture button */
+  /** Pictures attached to this prompt; give both to show the + menu */
   images?: PromptImage[];
   onImagesChange?: (images: PromptImage[]) => void;
+  /** While the AI is working, Enter puts the message in the queue instead */
+  onQueue?: () => void;
+  /** Pictures used earlier in this project, offered under Media library */
+  library?: PromptImage[];
+  /** The Visual edits button */
+  visual?: { on: boolean; toggle: () => void; disabled?: boolean };
+  /** The voice button: speak the request instead of typing it */
+  voice?: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const referenceRef = useRef(false);
   const [adding, setAdding] = useState(false);
+  const [menu, setMenu] = useState<null | 'main' | 'media'>(null);
+  const [linking, setLinking] = useState(false);
+  const [link, setLink] = useState('');
+  const [listening, setListening] = useState(false);
+  const [canSpeak, setCanSpeak] = useState(false);
+  const recognitionRef = useRef<Recognition | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const canAttach = !!images && !!onImagesChange;
 
-  const addFiles = async (files: File[]) => {
+  useEffect(() => setCanSpeak(voice && !!speechApi()), [voice]);
+
+  const addNote = (note: string) => {
+    const now = valueRef.current;
+    if (now.includes(note)) return;
+    onChange(now.trim() ? `${now.trimEnd()}\n${note}` : note);
+  };
+
+  const addFiles = async (files: File[], reference = false) => {
     if (!images || !onImagesChange) return;
     const pictures = files.filter((f) => f.type.startsWith('image/'));
     if (!pictures.length) return;
@@ -57,7 +93,18 @@ export default function PromptComposer({
       }
     }
     setAdding(false);
-    if (added.length) onImagesChange([...images, ...added]);
+    if (added.length) {
+      onImagesChange([...images, ...added]);
+      if (reference) addNote(REFERENCE_NOTE);
+    }
+  };
+
+  const reuse = (img: PromptImage) => {
+    if (!images || !onImagesChange) return;
+    setMenu(null);
+    if (images.some((i) => i.data === img.data)) return;
+    if (images.length >= MAX_PROMPT_IMAGES) return void toast.error(`Attach up to ${MAX_PROMPT_IMAGES} pictures at a time.`);
+    onImagesChange([...images, img]);
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -84,14 +131,94 @@ export default function PromptComposer({
     if (autoFocus) ref.current?.focus();
   }, [autoFocus]);
 
-  const canSend = !!value.trim() && !disabled && !busy && !adding;
+  // The + menu closes on a click elsewhere or Escape
+  useEffect(() => {
+    if (!menu) return;
+    const down = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(null);
+    };
+    const key = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(null);
+    };
+    document.addEventListener('mousedown', down);
+    window.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('mousedown', down);
+      window.removeEventListener('keydown', key);
+    };
+  }, [menu]);
+
+  // Stop listening when the box goes away
+  useEffect(() => () => recognitionRef.current?.abort(), []);
+
+  const toggleVoice = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const Api = speechApi();
+    if (!Api) return;
+    const rec = new Api();
+    rec.lang = navigator.language || 'en-US';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (e) => {
+      let said = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) said += e.results[i][0].transcript;
+      said = said.trim();
+      if (said) {
+        const now = valueRef.current;
+        onChange(now.trim() ? `${now.trimEnd()} ${said}` : said.charAt(0).toUpperCase() + said.slice(1));
+      }
+    };
+    rec.onerror = (e) => {
+      if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') toast.error('Allow the microphone for this site to speak your request.');
+      else if (e?.error && e.error !== 'aborted' && e.error !== 'no-speech') toast.error('Voice input stopped. Try again.');
+    };
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const hasText = !!value.trim();
+  const queueing = busy && !!onQueue;
+  const canSend = hasText && !disabled && !busy && !adding;
+  const canQueue = hasText && !disabled && queueing && !adding;
+
+  const go = () => {
+    if (listening) recognitionRef.current?.stop();
+    if (canSend) onSubmit();
+    else if (canQueue) onQueue!();
+  };
 
   const handleKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (canSend) onSubmit();
+      go();
     }
   };
+
+  const addLink = () => {
+    let url = link.trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    try {
+      new URL(url);
+    } catch {
+      return void toast.error('That doesn’t look like a web address.');
+    }
+    addNote(`Reference: ${url}`);
+    setLink('');
+    setLinking(false);
+    ref.current?.focus();
+  };
+
+  const pastPictures = (library ?? []).filter((p) => !images?.some((i) => i.data === p.data)).slice(-8).reverse();
 
   return (
     <div
@@ -123,13 +250,44 @@ export default function PromptComposer({
           ))}
         </div>
       )}
+      {linking && (
+        <form
+          className="flex items-center gap-6 px-4 pb-8"
+          onSubmit={(e) => {
+            e.preventDefault();
+            addLink();
+          }}
+        >
+          <Link2 className="w-14 h-14 text-[var(--lm-ink-3)] shrink-0" aria-hidden />
+          <input
+            autoFocus
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setLinking(false);
+              }
+            }}
+            placeholder="Paste a link to a site or design you like"
+            aria-label="Link"
+            className="flex-1 min-w-0 h-30 bg-transparent text-[13px] text-[var(--lm-ink)] outline-none border-b border-[var(--lm-line)] focus:border-[var(--lm-brand)]"
+          />
+          <button type="submit" className="lm-btn lm-btn-outline !h-28 !px-10 !text-[12px]" disabled={!link.trim()}>
+            Add
+          </button>
+          <button type="button" className="lm-composer-tool !h-28 !min-w-28 !px-0" onClick={() => setLinking(false)} aria-label="Cancel">
+            <X className="w-14 h-14" />
+          </button>
+        </form>
+      )}
       <textarea
         ref={ref}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKey}
         onPaste={handlePaste}
-        placeholder={placeholder}
+        placeholder={listening ? 'Listening… speak your request' : placeholder}
         rows={1}
         disabled={disabled}
         className={`px-6 ${size === 'hero' ? 'text-[16px] leading-[24px] pt-4' : 'text-[14px] leading-[22px] pt-2'} text-[var(--lm-ink)]`}
@@ -139,7 +297,7 @@ export default function PromptComposer({
         <div className="flex items-center gap-4 min-w-0">
           {leftSlot}
           {canAttach && (
-            <>
+            <div className="relative" ref={menuRef}>
               <input
                 ref={fileRef}
                 type="file"
@@ -149,32 +307,139 @@ export default function PromptComposer({
                 onChange={(e) => {
                   const files = Array.from(e.target.files || []);
                   e.target.value = '';
-                  void addFiles(files);
+                  void addFiles(files, referenceRef.current);
                 }}
               />
               <button
                 type="button"
-                className="lm-btn lm-btn-ghost !h-30 !w-30 !px-0 justify-center"
-                onClick={() => fileRef.current?.click()}
-                disabled={disabled || adding || images!.length >= MAX_PROMPT_IMAGES}
-                aria-label="Attach a picture"
-                title="Attach a picture: a screenshot, sketch or design (or paste one)"
+                className="lm-composer-tool"
+                onClick={() => setMenu((m) => (m ? null : 'main'))}
+                disabled={disabled || adding}
+                aria-haspopup="menu"
+                aria-expanded={!!menu}
+                aria-label="Add pictures and links"
+                title="Add pictures and links"
               >
-                {adding ? <Loader2 className="w-15 h-15 animate-spin" /> : <ImagePlus className="w-15 h-15" />}
+                {adding ? <Loader2 className="w-16 h-16 animate-spin" /> : <Plus className="w-17 h-17" />}
               </button>
-            </>
+              {menu && (
+                <div className="absolute bottom-[calc(100%+8px)] left-0 z-40 flex items-end gap-6">
+                  <div role="menu" aria-label="Add" className="lm-menu lm-pop-in w-[210px]">
+                    <button
+                      role="menuitem"
+                      type="button"
+                      className="lm-menu-item"
+                      disabled={images!.length >= MAX_PROMPT_IMAGES}
+                      onClick={() => {
+                        setMenu(null);
+                        referenceRef.current = false;
+                        fileRef.current?.click();
+                      }}
+                    >
+                      <Paperclip /> Upload image
+                    </button>
+                    <button
+                      role="menuitem"
+                      type="button"
+                      className={`lm-menu-item ${menu === 'media' ? '!bg-[var(--lm-chip)]' : ''}`}
+                      aria-haspopup="menu"
+                      aria-expanded={menu === 'media'}
+                      onMouseEnter={() => setMenu('media')}
+                      onClick={() => setMenu((m) => (m === 'media' ? 'main' : 'media'))}
+                    >
+                      <Images /> <span className="flex-1">Media library</span> <ChevronRight className="!w-13 !h-13" />
+                    </button>
+                  </div>
+                  {menu === 'media' && (
+                    <div role="menu" aria-label="Media library" className="lm-menu lm-pop-in w-[230px]">
+                      <button
+                        role="menuitem"
+                        type="button"
+                        className="lm-menu-item"
+                        onClick={() => {
+                          setMenu(null);
+                          setLinking(true);
+                        }}
+                      >
+                        <Link2 /> Insert link
+                      </button>
+                      <button
+                        role="menuitem"
+                        type="button"
+                        className="lm-menu-item"
+                        disabled={images!.length >= MAX_PROMPT_IMAGES}
+                        onClick={() => {
+                          setMenu(null);
+                          referenceRef.current = true;
+                          fileRef.current?.click();
+                        }}
+                      >
+                        <ImagePlus /> Add reference image
+                      </button>
+                      {pastPictures.length > 0 && (
+                        <>
+                          <div className="lm-menu-sep" />
+                          <div className="px-8 pt-2 pb-6 text-[11px] font-medium text-[var(--lm-ink-3)]">Used in this project</div>
+                          <div className="grid grid-cols-4 gap-6 px-6 pb-4">
+                            {pastPictures.map((p, i) => (
+                              <button
+                                key={i}
+                                type="button"
+                                role="menuitem"
+                                onClick={() => reuse(p)}
+                                className="aspect-square rounded-8 overflow-hidden border-1 border-solid border-[var(--lm-line)] hover:border-[var(--lm-brand)] cursor-pointer"
+                                title={`Attach ${p.name || 'this picture'} again`}
+                                aria-label={`Attach ${p.name || `picture ${i + 1}`} again`}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={imageDataUrl(p)} alt="" className="w-full h-full object-cover" />
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
           {model && onModelChange && <ModelPicker value={model} onChange={onModelChange} />}
+          {visual && (
+            <button
+              type="button"
+              className="lm-composer-tool lm-outlined"
+              aria-pressed={visual.on}
+              onClick={visual.toggle}
+              disabled={visual.disabled}
+              aria-label="Visual edits"
+              title={visual.on ? 'Close visual edits' : 'Visual edits: click anything on the page to change it'}
+            >
+              <MousePointerClick className="w-15 h-15" />
+            </button>
+          )}
+          {canSpeak && (
+            <button
+              type="button"
+              className={`lm-composer-tool ${listening ? 'lm-listening' : ''}`}
+              onClick={toggleVoice}
+              disabled={disabled}
+              aria-label={listening ? 'Stop listening' : 'Speak your request'}
+              title={listening ? 'Stop listening' : 'Speak your request'}
+            >
+              <Volume2 className="w-16 h-16" />
+            </button>
+          )}
         </div>
         <button
           type="button"
           className="lm-btn-send"
-          onClick={onSubmit}
-          disabled={!canSend}
-          aria-label={busy ? 'Working' : 'Send'}
-          title={busy ? 'AI Studio is working…' : 'Send (Enter)'}
+          onClick={go}
+          disabled={!canSend && !canQueue}
+          aria-label={canQueue ? 'Add to queue' : busy ? 'Working' : 'Send'}
+          title={canQueue ? 'Add to the queue: sent when AI Studio is done (Enter)' : busy ? 'AI Studio is working… type your next message to queue it' : 'Send (Enter)'}
         >
-          {busy ? <Square className="w-12 h-12 fill-current" /> : <ArrowUp className="w-16 h-16" strokeWidth={2.5} />}
+          {canQueue ? <ListPlus className="w-16 h-16" strokeWidth={2.25} /> : busy ? <Square className="w-12 h-12 fill-current" /> : <ArrowUp className="w-16 h-16" strokeWidth={2.5} />}
         </button>
       </div>
     </div>

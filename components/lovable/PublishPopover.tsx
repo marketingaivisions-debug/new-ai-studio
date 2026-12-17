@@ -9,7 +9,6 @@ import type { SiteSeo } from '@/lib/cloud/seo';
 import { addressOf, cloudCall, everPublished, hostOf, labelOf, labelProblem, primaryUrl, saveSeo, slugLabel, suffixOfAddress, useCloudStatus, useSandboxSite } from '@/lib/cloud/sites-client';
 import { usePublishCheck } from '@/lib/cloud/publish-check';
 import { clearPublishError, clearPublishLive, startPublish, usePublishRun, useShowsPublish, watchPublish } from '@/lib/cloud/publish-run';
-import { confirmDialog } from '@/lib/ui/confirm';
 import { ADDRESS_CODES, AddressField, CloudUnreachable, HostingSetup, useAddressCheck, type AddressState } from './Hosting';
 import { AddressForm } from './PublishDialog';
 import { presetRange } from './more/ui';
@@ -97,6 +96,8 @@ export default function PublishPopover({
   const [typed, setTyped] = useState(false);
   const [after, setAfter] = useState('');
   const [unpublishing, setUnpublishing] = useState(false);
+  /** Unpublish asks first, inside the panel */
+  const [confirmOff, setConfirmOff] = useState(false);
   /** Search settings chosen before the app has a site to keep them with */
   const [early, setEarly] = useState<SiteSeo>({});
 
@@ -136,11 +137,28 @@ export default function PublishPopover({
   const leaveLive = () => {
     if (sandboxId) clearPublishLive(sandboxId);
   };
+  // Tell the chat each time the website goes live, so it can show a Site published card
+  const announceLive = useRef(false);
+  useEffect(() => {
+    if (run.phase === 'live') announceLive.current = true;
+  }, [run.phase]);
+  useEffect(() => {
+    if (run.phase !== 'live') {
+      announceLive.current = false;
+      return;
+    }
+    if (announceLive.current && online && liveUrl) {
+      announceLive.current = false;
+      window.dispatchEvent(new CustomEvent('ai-studio:published', { detail: { url: liveUrl, sandboxId } }));
+    }
+  }, [run.phase, online, liveUrl, sandboxId]);
+
   const onClosing = useRef(() => {});
   onClosing.current = () => {
     if (celebrating) leaveLive();
     setView('main');
     setEditing(false);
+    setConfirmOff(false);
   };
   useEffect(() => {
     if (!open) return;
@@ -191,13 +209,7 @@ export default function PublishPopover({
 
   async function unpublish() {
     if (!site) return;
-    const sure = await confirmDialog({
-      title: 'Unpublish this website?',
-      message: `People who open ${hostOf(liveUrl) || 'it'} won’t see your app any more. Its address, domains and settings are kept, and publishing again brings it back.`,
-      confirmLabel: 'Unpublish',
-      danger: true,
-    });
-    if (!sure) return;
+    setConfirmOff(false);
     setUnpublishing(true);
     try {
       await cloudCall('unpublish', { siteId: site.id });
@@ -296,6 +308,18 @@ export default function PublishPopover({
                       <Eye className="w-14 h-14" /> {visits.data ? visits.data.sessions.toLocaleString('en-US') : visits.error ? '–' : '…'}
                     </button>
                   )}
+                  {online && !publishing && !unpublishing && (
+                    <button
+                      type="button"
+                      className={`lm-btn lm-btn-ghost !h-28 !w-28 !px-0 justify-center ${confirmOff ? '!bg-[var(--lm-chip)]' : ''}`}
+                      onClick={() => setConfirmOff((c) => !c)}
+                      aria-expanded={confirmOff}
+                      aria-label="Unpublish"
+                      title="Unpublish: take the website offline"
+                    >
+                      <CloudOff className="w-16 h-16" />
+                    </button>
+                  )}
                   <Menu label="More options" className="lm-btn lm-btn-ghost !h-28 !w-28 !px-0 justify-center" button={<MoreVertical className="w-16 h-16" />}>
                     {(close) => (
                       <>
@@ -316,7 +340,7 @@ export default function PublishPopover({
                               danger
                               onClick={() => {
                                 close();
-                                void unpublish();
+                                setConfirmOff(true);
                               }}
                             >
                               Unpublish
@@ -333,6 +357,22 @@ export default function PublishPopover({
                   </p>
                 )}
               </div>
+
+              {confirmOff && online && (
+                <div role="alertdialog" aria-label="Unpublish this website?" className="rounded-14 border-1 border-solid border-[var(--lm-danger-line)] bg-[var(--lm-danger-bg)] p-12 lm-pop-in">
+                  <p className="text-[13px] leading-[19px] text-[var(--lm-ink)]">
+                    This will take your site offline. {hostOf(liveUrl) || 'Its address'}{domains.length ? ' and your custom domain' + (domains.length > 1 ? 's' : '') : ''} will stop working until you publish again.
+                  </p>
+                  <div className="mt-10 flex justify-end gap-8">
+                    <button type="button" autoFocus className="lm-btn lm-btn-outline !h-32 !px-12" onClick={() => setConfirmOff(false)}>
+                      Cancel
+                    </button>
+                    <button type="button" className="lm-btn !h-32 !px-12 !bg-[#b42318] hover:!bg-[#9b1c13] !text-white !border-transparent" onClick={() => void unpublish()}>
+                      Unpublish
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {cloud === null ? <CloudUnreachable /> : cloud && !cloud.configured ? <HostingSetup compact canManage={cloud.canManage} onUseOwn={() => full('hosting')} /> : null}
 
@@ -461,18 +501,38 @@ export default function PublishPopover({
                 <ChevronRight className="w-14 h-14 text-[var(--lm-ink-3)]" aria-hidden />
               </button>
 
-              <div className="flex justify-end">
+              <div className="flex">
                 <button
                   type="button"
-                  className="lm-btn lm-btn-accent !h-36 !px-16"
+                  className="lm-btn lm-btn-accent w-full justify-center !h-38 !px-16 disabled:!opacity-60"
                   onClick={publish}
                   disabled={publishing || unpublishing || !ready || !sandboxId || editing || nothingNew || (fresh && !naming.ok)}
                   title={!sandboxId ? 'Open the app’s preview first' : nothingNew ? 'There is nothing new to publish' : undefined}
                 >
                   {publishing && <Loader2 className="w-14 h-14 animate-spin" />}
-                  {publishing ? 'Publishing…' : online ? 'Publish changes' : 'Publish'}
+                  {nothingNew && !publishing && <Check className="w-15 h-15" />}
+                  {publishing ? 'Publishing…' : nothingNew ? 'Up to date' : online ? 'Publish changes' : 'Publish'}
                 </button>
               </div>
+
+              {online && (
+                <div>
+                  <div className="text-[13px] font-medium mb-6">Preview</div>
+                  <a
+                    href={liveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block rounded-14 border-1 border-solid border-[var(--lm-line)] p-12 hover:bg-[var(--lm-chip)] transition-colors"
+                    title="How your website looks in search results and when shared"
+                  >
+                    <div className="text-[14px] leading-[20px] font-medium text-[#8ab4f8] truncate">{seo.title || details?.title || name}</div>
+                    <div className="text-[12px] leading-[18px] text-[#81c995] truncate">{hostOf(liveUrl)}</div>
+                    {(seo.description || details?.description) && (
+                      <div className="mt-2 text-[12px] leading-[17px] text-[var(--lm-ink-3)] line-clamp-2">{seo.description || details?.description}</div>
+                    )}
+                  </a>
+                </div>
+              )}
             </>
           )}
         </div>

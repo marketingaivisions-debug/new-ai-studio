@@ -18,7 +18,8 @@ import { hideProviderNames } from '@/lib/ai/brand';
 import { cleanBrief, DESIGN_QUALITY_RULES, POLISH_SYSTEM, shouldPolish, withBrief } from '@/lib/ai/prompt-polish';
 import { freeChatModel } from '@/lib/ai/free-ai-server';
 import { getSupabaseContext, listTables, supabaseSystemPrompt, type TableInfo } from '@/lib/cloud/supabase';
-import { connectorsSystemPrompt } from '@/lib/cloud/connectors';
+import { CONNECTORS, connectorsSystemPrompt } from '@/lib/cloud/connectors';
+import { chatExtrasPrompt, parseChatExtras } from '@/lib/ai/chat-extras';
 import { cleanFeatures, lumenCloudSystemPrompt } from '@/lib/cloud/lumen-sdk';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
@@ -30,7 +31,7 @@ import { checkAntigravityAccount } from '@/lib/ai/antigravity-account';
 import { readPromptImages } from '@/lib/ai/prompt-images';
 
 // Tags whose content is code/instructions, never chat text
-const CODE_TAGS = 'file|package|packages|explanation|command|structure|template|migration';
+const CODE_TAGS = 'file|package|packages|explanation|command|structure|template|migration|question|suggestions|connect';
 const COMPLETE_TAG_BLOCK = new RegExp(`<(${CODE_TAGS})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, 'g');
 const OPEN_TAG_AT_END = {
   test: (s: string) => new RegExp(`<(${CODE_TAGS})\\b`).test(s.replace(COMPLETE_TAG_BLOCK, '')),
@@ -124,7 +125,7 @@ They live in <head> of index.html at the project's root (path "index.html"). For
 
 export async function POST(request: NextRequest) {
   try {
-    const { prompt, model = 'openai/gpt-oss-20b', context, isEdit = false, connectors = [], lumenCloud = null, images: rawImages = null } = await request.json();
+    const { prompt, model = 'openai/gpt-oss-20b', context, isEdit = false, connectors = [], lumenCloud = null, images: rawImages = null, mayAsk = true } = await request.json();
     // Pictures attached to the prompt (lib/ai/prompt-images.ts), checked before anything else
     const pictures = readPromptImages(rawImages);
     if ('error' in pictures) return NextResponse.json({ success: false, error: pictures.error, reason: 'bad_images' }, { status: 400 });
@@ -592,7 +593,7 @@ Before writing ANY code, you MUST follow these steps:
 - 99% of the original code should remain untouched
 - NO refactoring, reformatting, or "improvements" unless requested
 
-**NO CONVERSATION:** Your output must contain ONLY the code. No explanations or apologies.
+**NO CONVERSATION:** Outside the code, write only the short tagged parts described under AFTER THE CODE (<explanation>, <suggestions>, <connect>). No other explanations or apologies.
 
 ## EXAMPLES:
 
@@ -1115,6 +1116,13 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
         systemPrompt += START_PAGE_PROMPT;
         // New apps: the design rules every polished build follows (lib/ai/prompt-polish.ts)
         if (!isEdit) systemPrompt += DESIGN_QUALITY_RULES;
+        // Questions, next-step suggestions and Connect buttons in the chat (lib/ai/chat-extras.ts)
+        systemPrompt += chatExtrasPrompt({
+          mayAsk: mayAsk !== false,
+          isEdit,
+          services: CONNECTORS.map((c) => ({ id: c.id, name: c.name })),
+          connected: [...connectorList.map((c: { connector: string }) => c.connector), ...(lumenBackend ? ['cloud'] : [])],
+        });
 
         // Build full prompt with context
         let fullPrompt = prompt;
@@ -2128,6 +2136,7 @@ Provide the complete file content without any truncation. Include all necessary 
           type: 'complete', 
           generatedCode,
           explanation,
+          extras: parseChatExtras(generatedCode),
           files: files.length,
           components: componentCount,
           model,
