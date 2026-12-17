@@ -57,3 +57,6 @@ e2b-template-*
 repomix-output.txt
 bun.lockb
 .env*.local
+
+# Google Antigravity, installed on the server while it builds
+vendor/antigravity

@@ -113,6 +113,7 @@ export async function checkAiAccess(
     access.require_claude_code &&
     !model.startsWith('claude-code/') &&
     !model.startsWith('codex/') &&
+    !model.startsWith('antigravity/') &&
     !isFreeModel(model) &&
     !usesWorkspaceKey(access, model) &&
     !usesOwnKey(request, model)

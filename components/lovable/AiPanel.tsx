@@ -5,6 +5,7 @@ import { modelDisplayName } from '@/config/app.config';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import ApiKeySettings, { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import CodexCard from './CodexCard';
+import AntigravityCard from './AntigravityCard';
 import FreeAiCard from './FreeAiCard';
 import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
 import ModelGrid from './ModelGrid';
@@ -80,6 +81,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
           )}
           <SubscriptionSettings model={model} onModelChange={onModelChange} onlyClaude />
           <CodexCard model={model} onModelChange={onModelChange} />
+          <AntigravityCard model={model} onModelChange={onModelChange} />
           {/* Or their own API key: their own account, so the own-plan rule allows it */}
           {!workspace && (
             <div className="lm-card p-20">
@@ -162,7 +164,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             {apiProvider && (config || ownProviderKeys[apiProvider.id]) && (
               <StatusPill on={!!ownProviderKeys[apiProvider.id] || !!config?.ai.apiProviders?.[apiProvider.id]} onText="Ready" offText="Add your key" />
             )}
-            {(model.startsWith('claude-code/') || model.startsWith('codex/')) && <StatusPill on onText="Your plan" />}
+            {(model.startsWith('claude-code/') || model.startsWith('codex/') || model.startsWith('antigravity/')) && <StatusPill on onText="Your plan" />}
           </div>
         </div>
 
@@ -170,6 +172,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
 
         <SubscriptionSettings model={model} onModelChange={onModelChange} />
         <CodexCard model={model} onModelChange={onModelChange} />
+          <AntigravityCard model={model} onModelChange={onModelChange} />
 
         {/* API-key models */}
         <div className="lm-card p-20">

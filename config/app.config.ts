@@ -124,6 +124,7 @@ export const appConfig = {
       ...STUDIO_MODELS.map((m) => `anthropic/${m.id}`),
       ...STUDIO_MODELS.map((m) => `claude-code/${m.id}`),
       'codex/default',
+      'antigravity/default',
       'openai/gpt-5',
       'moonshotai/kimi-k2-instruct-0905',
       'google/gemini-3-pro-preview'
@@ -135,6 +136,7 @@ export const appConfig = {
       ...Object.fromEntries(STUDIO_MODELS.map((m) => [`claude-code/${m.id}`, `${m.name} (your plan)`])),
       ...Object.fromEntries(Object.entries(LEGACY_MODEL_IDS).map(([old, now]) => [old, `${studioModel(now)?.name} (your plan)`])),
       'codex/default': 'Codex (your ChatGPT plan)',
+      'antigravity/default': 'Antigravity (your Google account)',
       'openai/gpt-5': 'GPT-5',
       'moonshotai/kimi-k2-instruct-0905': 'Kimi K2 (Groq)',
       'google/gemini-3-pro-preview': 'Gemini 3 Pro (Preview)'
@@ -269,7 +271,7 @@ export function normalizeModel(modelId: string | null | undefined): string | nul
   // Free AI (lib/ai/free-ai.ts): whether it's open to this person is checked with the database
   if (isFreeModel(modelId)) return modelId;
   // Claude only (the default): a saved or linked choice of another provider falls back to Claude
-  if (!OTHER_PROVIDERS_ON && !/^(anthropic|claude-code|codex)\//.test(LEGACY_MODEL_IDS[modelId] || modelId)) return null;
+  if (!OTHER_PROVIDERS_ON && !/^(anthropic|claude-code|codex|antigravity)\//.test(LEGACY_MODEL_IDS[modelId] || modelId)) return null;
   const id = LEGACY_MODEL_IDS[modelId] || modelId;
   return appConfig.ai.availableModels.includes(id) ? id : null;
 }

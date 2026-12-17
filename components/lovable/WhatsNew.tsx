@@ -20,6 +20,16 @@ export interface ProductUpdate {
 export const UPDATES: ProductUpdate[] = [
   {
     date: 'Dec 17, 2026',
+    title: 'Google Antigravity on your own Google account',
+    pill: 'connect Google Antigravity',
+    intro: 'Connect your own Google account and build with Google Antigravity, like Codex and your AI plan.',
+    points: [
+      { title: 'Your own account', text: 'Open More, then AI, and connect your Google account on Google\'s own page. Free accounts get a weekly allowance; Google AI Pro and Ultra get more.' },
+      { title: 'Text only', text: 'Antigravity can\'t look at pictures here. For pictures, use your AI plan, Codex or your own key.' },
+    ],
+  },
+  {
+    date: 'Dec 17, 2026',
     title: 'Show AI Studio a picture',
     pill: 'attach pictures to your prompt',
     intro: 'Attach a screenshot, a sketch or a design you like, and AI Studio builds from it.',

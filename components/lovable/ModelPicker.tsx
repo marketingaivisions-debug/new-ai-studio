@@ -20,7 +20,7 @@ const TABS: { key: Tab; label: string; note: string }[] = [
 ];
 
 const tabOf = (id: string): Tab =>
-  id.startsWith('claude-code/') || (id.startsWith('codex/') && !OTHER_PROVIDERS_ON) ? 'claude-code' : isFreeModel(id) ? 'free' : id.startsWith('anthropic/') ? 'anthropic' : 'other';
+  id.startsWith('claude-code/') || id.startsWith('antigravity/') || (id.startsWith('codex/') && !OTHER_PROVIDERS_ON) ? 'claude-code' : isFreeModel(id) ? 'free' : id.startsWith('anthropic/') ? 'anthropic' : 'other';
 
 /** The most models one provider shows at once; searching finds the rest */
 const MAX_SHOWN = 100;
@@ -45,17 +45,22 @@ export default function ModelPicker({
   const { free, reload: reloadFree } = useFreeAi();
   // Codex on this person's own ChatGPT account, when they connected it under More, in AI (AI plans on the server)
   const [codexReady, setCodexReady] = useState(false);
+  const [agyReady, setAgyReady] = useState(false);
   useEffect(() => {
     if (!open || OTHER_PROVIDERS_ON) return;
     let alive = true;
     fetch('/api/codex-plan', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => alive && setCodexReady(!!d?.connected), () => {});
+    fetch('/api/antigravity-plan', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => alive && setAgyReady(!!d?.connected), () => {});
     return () => {
       alive = false;
     };
   }, [open]);
   const codexRow = codexReady && modelAllowed(access, 'codex/default');
+  const agyRow = agyReady && modelAllowed(access, 'antigravity/default');
   // Free AI: when an admin turned it on and this person's role may use it
   const freeOpen = !!free?.available && modelAllowed(access, FREE_MODEL_ID);
   const ownAnthropicKey = useStoredAnthropicKey(); // re-render when this browser's own key is saved or removed
@@ -347,6 +352,7 @@ export default function ModelPicker({
                   .filter((m) => m.latest || showAll)
                   .map((m) => row(`${activeTab}/${m.id}`, m.name, m.blurb, m.id === DEFAULT_STUDIO_MODEL))}
                 {activeTab === 'claude-code' && codexRow && row('codex/default', 'Codex', 'Your own ChatGPT plan')}
+                {activeTab === 'claude-code' && agyRow && row('antigravity/default', 'Antigravity', 'Your own Google account')}
                 {hasLatest && earlierCount > 0 && (
                   <button
                     type="button"

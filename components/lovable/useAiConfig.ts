@@ -26,7 +26,7 @@ export function rememberedModel(): string | null {
   }
 }
 
-export const isSubscriptionModel = (m: string) => m.startsWith('claude-code/') || m.startsWith('codex/');
+export const isSubscriptionModel = (m: string) => m.startsWith('claude-code/') || m.startsWith('codex/') || m.startsWith('antigravity/');
 
 // ---------------------------------------------------------------------------
 // What the signed-in person may use (set by admins; the server enforces the same rules)
@@ -167,6 +167,7 @@ export function fitModelToAccess(a: AiAccessInfo | null, model: string): string 
     claudeCodeOnly(a) &&
     !model.startsWith('claude-code/') &&
     !model.startsWith('codex/') &&
+    !model.startsWith('antigravity/') &&
     !isFreeModel(model) &&
     !(model.startsWith('anthropic/') && workspaceAiReady(a)) &&
     !ownKeyFor(model);

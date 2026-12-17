@@ -30,11 +30,14 @@ export function isClaudeModelId(modelId: unknown): boolean {
 /** Codex on the person's own ChatGPT account: "codex/default" or "codex/<model>" */
 export const isCodexModelId = (modelId: unknown): boolean => typeof modelId === 'string' && /^codex\/[a-z0-9][a-z0-9.-]*$/i.test(modelId);
 
+/** Google Antigravity on the person's own Google account */
+export const isAntigravityModelId = (modelId: unknown): boolean => modelId === 'antigravity/default';
+
 /** Whether this model may be used under the current setting. `ownKeys`: the providers this person has their own key for. */
 export function providerAllowed(modelId: unknown, ownKeys?: ReadonlySet<string>): boolean {
   // Free AI: the company's OpenRouter key, turned on by an admin (checked with the database before use)
   // Codex: the person's own ChatGPT account, like their own Claude plan
-  if (OTHER_PROVIDERS_ON || isClaudeModelId(modelId) || isFreeModel(modelId) || isCodexModelId(modelId)) return true;
+  if (OTHER_PROVIDERS_ON || isClaudeModelId(modelId) || isFreeModel(modelId) || isCodexModelId(modelId) || isAntigravityModelId(modelId)) return true;
   const ref = ownKeys?.size ? parseApiModelId(modelId) : null;
   return !!ref && ownKeys!.has(ref.provider.id);
 }

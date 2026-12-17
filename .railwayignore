@@ -28,3 +28,6 @@ bun.lockb
 *.tar.gz
 e2b-template-*
 repomix-output.txt
+
+# Google Antigravity, installed on the server while it builds
+vendor/antigravity

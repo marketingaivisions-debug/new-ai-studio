@@ -23,6 +23,7 @@ import os from 'os';
 import path from 'path';
 import { PROVIDER_KEY_ENV_NAMES } from './api-providers';
 import { planConfigDir, planDataRoot, plansOnServer } from './plan-homes';
+import { ANTIGRAVITY_NOT_ON_SERVER, antigravityStatus, streamWithAntigravity } from './antigravity';
 
 /**
  * Codex on this server: each person's sign-in in its own folder, apart from their AI plan's folder (so
@@ -33,7 +34,7 @@ export function codexRoot(planHome: string): string {
 }
 export const codexHomeDir = (planHome: string) => path.join(codexRoot(planHome), '.codex');
 
-export type SubscriptionEngine = 'claude-code' | 'codex';
+export type SubscriptionEngine = 'claude-code' | 'codex' | 'antigravity';
 
 export interface SubscriptionModel {
   engine: SubscriptionEngine;
@@ -51,6 +52,8 @@ export function parseSubscriptionModel(id: string): SubscriptionModel | null {
     const m = id.slice('codex/'.length);
     return { engine: 'codex', model: m && m !== 'default' ? m : null };
   }
+  // Google Antigravity on the person's own Google account (antigravity.ts): the program's default model
+  if (id === 'antigravity/default') return { engine: 'antigravity', model: null };
   return null;
 }
 
@@ -67,6 +70,10 @@ export function subscriptionsAllowed(
 ): { ok: true } | { ok: false; reason: string } {
   if ((process.env.LUMEN_SUBSCRIPTIONS || '').toLowerCase() === 'off') {
     return { ok: false, reason: 'Subscription sign-in is turned off on this server (LUMEN_SUBSCRIPTIONS=off).' };
+  }
+  // Google Antigravity connects only on the AI Studio server, in each person's own folder
+  if (engine === 'antigravity' && !plansOnServer()) {
+    return { ok: false, reason: 'Google Antigravity connects only on the AI Studio server.' };
   }
   if (plansOnServer()) {
     // Each person connects their own plan (Claude) or ChatGPT account (Codex) in their own folder
@@ -385,6 +392,7 @@ const NOT_INSTALLED: Record<SubscriptionEngine, string> = {
   'claude-code':
     'The program for your AI plan is not installed on this computer. Install it (Windows PowerShell: irm https://claude.ai/install.ps1 | iex), run "claude auth login", then try again.',
   codex: 'Codex is not installed on this computer. Install it with "npm install -g @openai/codex", run "codex login", then try again.',
+  antigravity: 'Google Antigravity connects only on the AI Studio server.',
 };
 
 /** AI plans on this server: the program comes with AI Studio, so only an admin can fix a missing one. */
@@ -424,6 +432,16 @@ export async function* streamWithSubscription(opts: {
 }): AsyncGenerator<string> {
   const images = opts.images ?? [];
   const home = opts.home ?? null;
+  if (opts.engine === 'antigravity') {
+    // Its headless mode takes text only
+    if (images.length) throw new SubscriptionError('Antigravity can\'t look at pictures here. Remove the picture, or choose another model.');
+    try {
+      yield* streamWithAntigravity({ system: opts.system, prompt: opts.prompt, home, timeoutMs: opts.timeoutMs });
+    } catch (e) {
+      throw new SubscriptionError(e instanceof Error ? e.message : 'Antigravity reported an error');
+    }
+    return;
+  }
   const launch = findProgram(opts.engine === 'claude-code' ? 'claude' : 'codex');
   if (!launch) throw new SubscriptionError(home ? (opts.engine === 'codex' ? CODEX_NOT_ON_SERVER : NOT_INSTALLED_ON_SERVER) : NOT_INSTALLED[opts.engine]);
   const timeoutMs = opts.timeoutMs ?? 15 * 60_000;
@@ -556,6 +574,11 @@ export interface EngineStatus {
  */
 export async function engineStatus(engine: SubscriptionEngine, home?: string | null): Promise<EngineStatus> {
   const own = home ?? null;
+  if (engine === 'antigravity') {
+    if (!own) return { installed: false, path: null, signedIn: false, detail: NOT_INSTALLED.antigravity };
+    const s = await antigravityStatus(own);
+    return { installed: s.installed, path: null, signedIn: s.signedIn, detail: s.installed ? s.detail : ANTIGRAVITY_NOT_ON_SERVER };
+  }
   const launch = findProgram(engine === 'claude-code' ? 'claude' : 'codex');
   if (!launch) {
     return { installed: false, path: null, signedIn: false, detail: own ? (engine === 'codex' ? CODEX_NOT_ON_SERVER : NOT_INSTALLED_ON_SERVER) : NOT_INSTALLED[engine] };

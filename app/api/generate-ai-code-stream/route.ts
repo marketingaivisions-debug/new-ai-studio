@@ -24,6 +24,7 @@ import { parseSubscriptionModel, streamWithSubscription, subscriptionsAllowed } 
 import { checkAiAccess, recordClaudeBuild } from '@/lib/auth/server';
 import { checkAiAccount, planHomeForRequest } from '@/lib/auth/ai-account';
 import { checkCodexAccount } from '@/lib/ai/codex-account';
+import { checkAntigravityAccount } from '@/lib/ai/antigravity-account';
 import { readPromptImages } from '@/lib/ai/prompt-images';
 
 // Tags whose content is code/instructions, never chat text
@@ -168,6 +169,19 @@ export async function POST(request: NextRequest) {
     if (model.startsWith('codex/') && access.access) {
       const codex = await checkCodexAccount(request);
       if (!codex.ok) return NextResponse.json({ success: false, error: codex.error, reason: codex.reason }, { status: 403 });
+    }
+    // With their own Google account (Antigravity): it must be theirs, and it takes text only
+    if (model.startsWith('antigravity/')) {
+      if (images.length) {
+        return NextResponse.json(
+          { success: false, error: 'Antigravity can\'t look at pictures here. Remove the picture, or choose your AI plan, Codex or your own key in the model menu.', reason: 'images_not_supported' },
+          { status: 400 }
+        );
+      }
+      if (access.access) {
+        const agy = await checkAntigravityAccount(request);
+        if (!agy.ok) return NextResponse.json({ success: false, error: agy.error, reason: agy.reason }, { status: 403 });
+      }
     }
     // Free models can't look at pictures: say so before a free build is counted
     if (images.length && isFreeModel(model)) {
@@ -1542,7 +1556,9 @@ It's better to have 3 complete files than 10 incomplete files.`
             message:
               subscription.engine === 'claude-code'
                 ? `${appConfig.ai.modelDisplayNames[model] || 'Your AI plan'} is writing your app...`
-                : 'Codex (your plan) is writing your app...',
+                : subscription.engine === 'antigravity'
+                  ? 'Antigravity (your Google account) is writing your app...'
+                  : 'Codex (your plan) is writing your app...',
           });
           result = {
             textStream: streamWithSubscription({
