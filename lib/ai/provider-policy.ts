@@ -9,9 +9,12 @@
  * To offer the other providers again, set NEXT_PUBLIC_AI_STUDIO_OTHER_PROVIDERS=on on the server and
  * rebuild (the browser reads it at build time, the server on every request).
  *
+ * A person who saved their own key for one of the OpenAI-compatible providers (More, AI) may use that provider's
+ * models whatever this setting says: it is their key and their bill.
+ *
  * Safe in the browser: no secrets here.
  */
-import { isApiModelId } from './api-providers';
+import { isApiModelId, parseApiModelId } from './api-providers';
 
 export const OTHER_PROVIDERS_ON = (process.env.NEXT_PUBLIC_AI_STUDIO_OTHER_PROVIDERS || '').trim().toLowerCase() === 'on';
 
@@ -23,7 +26,9 @@ export function isClaudeModelId(modelId: unknown): boolean {
   return /^(anthropic|claude-code)\/[a-z0-9][a-z0-9.-]*$/i.test(modelId);
 }
 
-/** Whether this model may be used under the current setting. */
-export function providerAllowed(modelId: unknown): boolean {
-  return OTHER_PROVIDERS_ON || isClaudeModelId(modelId);
+/** Whether this model may be used under the current setting. `ownKeys`: the providers this person has their own key for. */
+export function providerAllowed(modelId: unknown, ownKeys?: ReadonlySet<string>): boolean {
+  if (OTHER_PROVIDERS_ON || isClaudeModelId(modelId)) return true;
+  const ref = ownKeys?.size ? parseApiModelId(modelId) : null;
+  return !!ref && ownKeys!.has(ref.provider.id);
 }

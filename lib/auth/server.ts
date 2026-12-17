@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import type { NextRequest } from 'next/server';
 import { modelAccessKey, modelAccessName, normalizeModel } from '@/config/app.config';
 import { CLAUDE_ONLY_MESSAGE, providerAllowed } from '@/lib/ai/provider-policy';
+import { getUserProviderKeys } from '@/lib/ai/request-keys';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, type LumenRole } from './config';
 
 /**
@@ -69,8 +70,9 @@ export async function checkAiAccess(
   request: NextRequest,
   model: string
 ): Promise<{ ok: true; access: AiAccess | null } | { ok: false; status: number; error: string; reason: string }> {
-  // Claude only, unless the server owner turned the other providers on (lib/ai/provider-policy.ts)
-  if (!providerAllowed(model)) return { ok: false, status: 403, error: CLAUDE_ONLY_MESSAGE, reason: 'claude_only' };
+  // Claude only, unless the server owner turned the other providers on, or the person brought their own key
+  // for this provider (lib/ai/provider-policy.ts)
+  if (!providerAllowed(model, new Set(Object.keys(getUserProviderKeys(request))))) return { ok: false, status: 403, error: CLAUDE_ONLY_MESSAGE, reason: 'claude_only' };
   const sb = authForRequest(request);
   if (!sb) return { ok: true, access: null };
   const { data, error } = await sb.rpc('my_ai_access');

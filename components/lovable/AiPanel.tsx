@@ -1,10 +1,11 @@
 'use client';
 
-import { Bot, Cpu, PauseCircle, Plug, Sparkles } from 'lucide-react';
+import { Bot, Cpu, PauseCircle, Sparkles } from 'lucide-react';
 import { modelDisplayName } from '@/config/app.config';
-import { API_PROVIDERS, apiProviderSetupVar, parseApiModelId } from '@/lib/ai/api-providers';
+import { parseApiModelId } from '@/lib/ai/api-providers';
 import ApiKeySettings, { useStoredAnthropicKey } from './ApiKeySettings';
 import ModelGrid from './ModelGrid';
+import ProviderKeys from './ProviderKeys';
 import SubscriptionSettings from './SubscriptionSettings';
 import WorkspaceAiCard from './WorkspaceAiCard';
 import { claudeCodeOnly, pausedMessage, useAiAccess, useAiConfig, workspaceAiReady, workspaceBuildsLeft } from './useAiConfig';
@@ -179,31 +180,8 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
           </div>
         </div>
 
-        {/* OpenAI-compatible providers (lib/ai/api-providers.ts) */}
-        <div className="lm-card p-20">
-          <div className="flex items-center gap-12 mb-12">
-            <div className="w-36 h-36 rounded-10 bg-[var(--lm-chip)] flex items-center justify-center">
-              <Plug className="w-18 h-18" />
-            </div>
-            <div>
-              <div className="text-[15px] font-semibold">More AI providers</div>
-              <div className="text-[13px] text-[var(--lm-ink-2)]">
-                Set by the app owner on the server. Their models are in the model menu, under Other.
-              </div>
-            </div>
-          </div>
-          <div className="divide-y divide-[var(--lm-line)]">
-            {API_PROVIDERS.map((p) => (
-              <div key={p.id} className="flex items-center justify-between py-10">
-                <div>
-                  <div className="text-[14px]">{p.label}</div>
-                  <div className="text-[12px] font-mono text-[var(--lm-ink-3)]">{apiProviderSetupVar(p)}</div>
-                </div>
-                <StatusPill on={!!config?.ai.apiProviders?.[p.id]} onText="Set up" offText="Not set up" />
-              </div>
-            ))}
-          </div>
-        </div>
+        {/* OpenAI-compatible providers (lib/ai/api-providers.ts): each person may add their own key */}
+        <ProviderKeys serverReady={config?.ai.apiProviders} />
       </div>
     </div>
   );

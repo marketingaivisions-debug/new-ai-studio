@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect } from 'react';
-import { getStoredAnthropicKey, USER_ANTHROPIC_KEY_HEADER } from '@/lib/ai/client-keys';
+import { getStoredAnthropicKey, providerKeysHeader, USER_ANTHROPIC_KEY_HEADER, USER_PROVIDER_KEYS_HEADER } from '@/lib/ai/client-keys';
 import { getSupabaseConnection, supabaseHeaders } from '@/lib/cloud/client-supabase';
 
 /**
- * Attaches the user's own credentials (Anthropic key, Supabase connection) to every
+ * Attaches the user's own credentials (Anthropic key, other providers' keys, Supabase connection) to every
  * request this app makes to its own /api/* routes. Requests to any other origin are
  * untouched, so these only ever go to this app's server.
  */
@@ -22,8 +22,9 @@ export default function ApiKeyBridge() {
 
     window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const key = getStoredAnthropicKey();
+      const providerKeys = providerKeysHeader();
       const conn = getSupabaseConnection();
-      if (!key && !conn) return originalFetch(input, init);
+      if (!key && !providerKeys && !conn) return originalFetch(input, init);
 
       const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       let url: URL;
@@ -38,6 +39,7 @@ export default function ApiKeyBridge() {
 
       const extra: Record<string, string> = {};
       if (key) extra[USER_ANTHROPIC_KEY_HEADER] = key;
+      if (providerKeys) extra[USER_PROVIDER_KEYS_HEADER] = providerKeys;
       if (conn && SUPABASE_ROUTES.some((p) => url.pathname.startsWith(p))) Object.assign(extra, supabaseHeaders(conn));
 
       const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));

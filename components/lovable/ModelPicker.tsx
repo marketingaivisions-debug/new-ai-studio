@@ -5,7 +5,7 @@ import { Check, ChevronDown, Sparkles } from 'lucide-react';
 import { appConfig, DEFAULT_STUDIO_MODEL, modelDisplayName, OTHER_MODELS, STUDIO_MODELS, studioModel } from '@/config/app.config';
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
-import { useStoredAnthropicKey } from './ApiKeySettings';
+import { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import { buildsWithWorkspaceKey, claudeCodeOnly, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
 
 /** How the model is paid for: the person's own plan, an API key, or another provider */
@@ -40,12 +40,15 @@ export default function ModelPicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { access, reload } = useAiAccess();
   useStoredAnthropicKey(); // re-render when this browser's own key is saved or removed
+  // Providers this person added their own key for (More, AI): theirs to use even when the server offers Claude only
+  const ownProviderKeys = Object.keys(useStoredProviderKeys()).length > 0;
   // Customers who must build with their own plan only see those models, and the workspace AI key's
   // models when an admin lets them use it
   const ownPlanOnly = claudeCodeOnly(access);
   const workspace = buildsWithWorkspaceKey(access);
-  // The Other tab only when the server offers other providers (Claude only is the default)
-  const tabs = TABS.filter((t) => t.key !== 'other' || OTHER_PROVIDERS_ON).filter((t) => !ownPlanOnly || t.key === 'claude-code' || (t.key === 'anthropic' && workspaceAiReady(access))).map((t) =>
+  // The Other tab only when the server offers other providers (Claude only is the default), or this person
+  // added their own key for one
+  const tabs = TABS.filter((t) => t.key !== 'other' || OTHER_PROVIDERS_ON || ownProviderKeys).filter((t) => !ownPlanOnly || t.key === 'claude-code' || (t.key === 'anthropic' && workspaceAiReady(access))).map((t) =>
     t.key === 'anthropic' && workspace
       ? {
           ...t,
@@ -135,7 +138,8 @@ export default function ModelPicker({
   const label = studioModel(value)?.name || apiModelShortName(value) || fullName;
 
   // Only the models this person's role may use (admins turn models off per role)
-  const others = OTHER_MODELS.filter((m) => modelAllowed(access, m.id));
+  // The server's own other models only when the server offers other providers; own keys only open their own provider
+  const others = OTHER_PROVIDERS_ON ? OTHER_MODELS.filter((m) => modelAllowed(access, m.id)) : [];
   const apiGroups: ApiModelGroup[] = (api.groups ?? []).map((g) => ({ ...g, models: g.models.filter((m) => modelAllowed(access, m.id)) }));
   const apiHere = apiGroups.length > 0 || api.loading || api.failed;
   const studio = activeTab === 'other' ? [] : STUDIO_MODELS.filter((m) => modelAllowed(access, `${activeTab}/${m.id}`));
@@ -143,7 +147,7 @@ export default function ModelPicker({
   const earlierCount = studio.filter((m) => !m.latest).length;
   // With every latest model turned off, the earlier versions are all there is: show them
   const showAll = showEarlier || !hasLatest;
-  const someTurnedOff = activeTab === 'other' ? others.length < OTHER_MODELS.length : studio.length < STUDIO_MODELS.length;
+  const someTurnedOff = activeTab === 'other' ? OTHER_PROVIDERS_ON && others.length < OTHER_MODELS.length : studio.length < STUDIO_MODELS.length;
   const noneHere = activeTab === 'other' ? others.length === 0 && !apiHere : studio.length === 0;
 
   const pick = (id: string) => {

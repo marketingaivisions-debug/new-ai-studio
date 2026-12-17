@@ -11,7 +11,7 @@ import type { ConversationMessage, ConversationEdit } from '@/types/conversation
 import { appConfig } from '@/config/app.config';
 import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
 import { anthropicForBuild } from '@/lib/ai/workspace-key';
-import { apiChatModel } from '@/lib/ai/api-provider-server';
+import { apiChatModel, apiEnvForRequest } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { getSupabaseContext, listTables, supabaseSystemPrompt, type TableInfo } from '@/lib/cloud/supabase';
 import { connectorsSystemPrompt } from '@/lib/cloud/connectors';
@@ -180,7 +180,7 @@ export async function POST(request: NextRequest) {
     }
     // Lumen: a model of one of the OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts),
     // checked before anything streams. It never takes the Anthropic, workspace-key or AI plan paths.
-    const apiModel = isApiModelId(model) ? apiChatModel(model) : null;
+    const apiModel = isApiModelId(model) ? apiChatModel(model, apiEnvForRequest(request).env) : null;
     if (apiModel && !apiModel.ok) {
       return NextResponse.json({ success: false, error: apiModel.error, reason: apiModel.reason }, { status: apiModel.status });
     }

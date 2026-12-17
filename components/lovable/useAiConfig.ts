@@ -225,6 +225,13 @@ export interface ApiModelGroup {
 const API_MODELS_FRESH_MS = 5 * 60_000;
 let apiModelsRequest: { at: number; groups: Promise<ApiModelGroup[] | null> } | null = null;
 
+// A key added or removed in this browser changes which providers there are: ask again next time
+if (typeof window !== 'undefined') {
+  window.addEventListener('lumen:api-key-changed', () => {
+    apiModelsRequest = null;
+  });
+}
+
 /** The models of the providers the server has set up; null when they couldn't be loaded. Kept for a few minutes. */
 export function loadApiModels(force = false): Promise<ApiModelGroup[] | null> {
   if (!force && apiModelsRequest && Date.now() - apiModelsRequest.at < API_MODELS_FRESH_MS) return apiModelsRequest.groups;

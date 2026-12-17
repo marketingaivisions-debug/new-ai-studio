@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { API_PROVIDERS } from './api-providers';
 
 /**
  * Bring-your-own-key support.
@@ -14,6 +15,32 @@ export function getUserAnthropicKey(request: Request): string | undefined {
   const raw = request.headers.get(USER_ANTHROPIC_KEY_HEADER)?.trim();
   if (!raw || raw.length > 400 || /\s/.test(raw)) return undefined;
   return raw;
+}
+
+/**
+ * The person's own keys for the other AI providers (lib/ai/api-providers.ts), sent by their browser as a JSON
+ * object of provider id to key. Only hosted providers count (a person can't point the server at an address),
+ * and only keys of a sane shape. Never logged or kept on the server.
+ */
+export const USER_PROVIDER_KEYS_HEADER = 'x-user-provider-keys';
+const PROVIDER_KEY_SHAPE = /^[\x21-\x7e]{8,400}$/;
+const OWN_KEY_PROVIDERS = new Set(API_PROVIDERS.filter((p) => p.kind === 'cloud').map((p) => p.id));
+
+export function getUserProviderKeys(request: Request): Record<string, string> {
+  const raw = request.headers.get(USER_PROVIDER_KEYS_HEADER);
+  if (!raw || raw.length > 16_000) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const keys: Record<string, string> = {};
+  for (const [id, key] of Object.entries(parsed as Record<string, unknown>)) {
+    if (OWN_KEY_PROVIDERS.has(id) && typeof key === 'string' && PROVIDER_KEY_SHAPE.test(key)) keys[id] = key;
+  }
+  return keys;
 }
 
 /**
@@ -44,6 +71,8 @@ export function forwardUserKeyHeaders(request: Request): Record<string, string> 
   const headers: Record<string, string> = {};
   const userKey = getUserAnthropicKey(request);
   if (userKey) headers[USER_ANTHROPIC_KEY_HEADER] = userKey;
+  const providerKeys = getUserProviderKeys(request);
+  if (Object.keys(providerKeys).length) headers[USER_PROVIDER_KEYS_HEADER] = JSON.stringify(providerKeys);
   // Lumen sign-in: pass the person's session along so the internal call is signed in too
   const cookie = request.headers.get('cookie');
   if (cookie) headers.cookie = cookie;

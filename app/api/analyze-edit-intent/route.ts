@@ -4,7 +4,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { APICallError, generateObject, generateText, NoObjectGeneratedError, type LanguageModel, type ModelMessage } from 'ai';
-import { apiChatModel, type ApiChatModelReady } from '@/lib/ai/api-provider-server';
+import { apiChatModel, apiEnvForRequest, type ApiChatModelReady } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { isInternalCall } from '@/lib/ai/request-keys';
 import { anthropicForBuild } from '@/lib/ai/workspace-key';
@@ -134,7 +134,7 @@ export async function POST(request: NextRequest) {
     }
     // Lumen: a model of one of the OpenAI-compatible providers ("api:<provider>/<model>"), checked before it is
     // used. It never takes the Anthropic, workspace-key or AI plan paths below.
-    const apiModel = isApiModelId(model) ? apiChatModel(model) : null;
+    const apiModel = isApiModelId(model) ? apiChatModel(model, apiEnvForRequest(request).env) : null;
     if (apiModel && !apiModel.ok) {
       return NextResponse.json({ success: false, error: apiModel.error, reason: apiModel.reason }, { status: apiModel.status });
     }

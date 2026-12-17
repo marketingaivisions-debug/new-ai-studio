@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, KeyRound, Loader2, Trash2, XCircle } from 'lucide-react';
 import {
   getStoredAnthropicKey,
+  getStoredProviderKeys,
   maskKey,
   onAnthropicKeyChange,
   setStoredAnthropicKey,
@@ -11,6 +12,16 @@ import {
 } from '@/lib/ai/client-keys';
 
 type Status = { state: 'idle' | 'checking' | 'valid' | 'invalid'; message?: string };
+
+/** This browser's own keys for the other AI providers, by provider id; re-renders when one is saved or removed */
+export function useStoredProviderKeys() {
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setKeys(getStoredProviderKeys());
+    return onAnthropicKeyChange(() => setKeys(getStoredProviderKeys()));
+  }, []);
+  return keys;
+}
 
 export function useStoredAnthropicKey() {
   const [key, setKey] = useState('');

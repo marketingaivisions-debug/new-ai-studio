@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { configuredApiProviders, providerModels } from '@/lib/ai/api-provider-server';
+import { apiEnvForRequest, configuredApiProviders, providerModels } from '@/lib/ai/api-provider-server';
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { authForRequest, CLAUDE_CODE_REQUIRED, type AiAccess } from '@/lib/auth/server';
 
@@ -15,8 +15,10 @@ const answer = (body: object, status = 200) => NextResponse.json(body, { status,
  * the person's role (blocked_models, by exact id) are left out.
  */
 export async function GET(request: NextRequest) {
-  // Claude only (the default): no other provider's models are offered (lib/ai/provider-policy.ts)
-  if (!OTHER_PROVIDERS_ON) return answer({ providers: [] });
+  // Claude only (the default): no other provider's models are offered, except the providers this person
+  // brought their own key for (lib/ai/provider-policy.ts)
+  const { env, own } = apiEnvForRequest(request);
+  if (!OTHER_PROVIDERS_ON && own.size === 0) return answer({ providers: [] });
   let blocked: string[] = [];
   const sb = authForRequest(request);
   if (sb) {
@@ -31,7 +33,9 @@ export async function GET(request: NextRequest) {
   }
 
   const providers = await Promise.all(
-    configuredApiProviders().map(async ({ provider, settings }) => {
+    configuredApiProviders(env)
+      .filter(({ provider }) => OTHER_PROVIDERS_ON || own.has(provider.id))
+      .map(async ({ provider, settings }) => {
       const list = await providerModels(provider, settings);
       return {
         id: provider.id,

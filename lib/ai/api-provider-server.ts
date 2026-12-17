@@ -9,6 +9,7 @@
  *   request is sent once more without a limit.
  * - Keys are never returned, logged or put in an error message.
  */
+import { createHash } from 'node:crypto';
 import { createOpenAI, type OpenAIProvider } from '@ai-sdk/openai';
 import { APICallError, RetryError } from 'ai';
 import {
@@ -22,10 +23,25 @@ import {
   type ApiProviderSettings,
   type ServerEnv,
 } from './api-providers';
+import { getUserProviderKeys } from './request-keys';
 
 type ChatModel = ReturnType<OpenAIProvider['chat']>;
 
 /** The providers the app owner set up on this server, with how to reach each */
+/**
+ * The provider settings for one request: the server's variables, with the person's own key (when they saved one
+ * in their browser) in place of the server's for that provider. `own` lists the providers they have their own
+ * key for. Their keys go only into this object, never into process.env, so nothing else can read them.
+ */
+export function apiEnvForRequest(request: Request): { env: ServerEnv; own: ReadonlySet<string> } {
+  const keys = getUserProviderKeys(request);
+  const env: ServerEnv = { ...process.env };
+  for (const provider of API_PROVIDERS) {
+    if (provider.kind === 'cloud' && keys[provider.id]) env[provider.keyEnv] = keys[provider.id];
+  }
+  return { env, own: new Set(Object.keys(keys)) };
+}
+
 export function configuredApiProviders(env: ServerEnv = process.env): { provider: ApiProvider; settings: ApiProviderSettings }[] {
   return API_PROVIDERS.flatMap((provider) => {
     const settings = apiProviderSettings(provider, env);
@@ -256,7 +272,11 @@ const lists = new Map<string, { at: number; failed: boolean; list: Promise<Provi
  * 10 minutes per provider. Requests that arrive while one is on its way share it.
  */
 export function providerModels(provider: ApiProvider, settings: ApiProviderSettings): Promise<ProviderModelList> {
-  const key = `${provider.id} ${settings.baseURL}`;
+  // Per key as well: one person's key may see other models than another's, or be refused
+  const key = `${provider.id} ${settings.baseURL} ${settings.apiKey ? createHash('sha256').update(settings.apiKey).digest('hex').slice(0, 16) : '-'}`;
+  if (lists.size > 500) {
+    for (const [k, v] of lists) if (Date.now() - v.at >= LIST_FRESH_MS) lists.delete(k);
+  }
   const hit = lists.get(key);
   if (hit && Date.now() - hit.at < (hit.failed ? FAILED_LIST_FRESH_MS : LIST_FRESH_MS)) return hit.list;
   const entry = {
