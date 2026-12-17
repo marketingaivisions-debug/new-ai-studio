@@ -25,7 +25,7 @@ const fail = (status: number, error: string, extra: Record<string, unknown> = {}
 
 const SIGNED_OUT: EngineStatus = { installed: true, path: null, signedIn: false, detail: 'Not connected yet.' };
 
-type Verdict = { verdict: 'ok' | 'taken' };
+type Verdict = { verdict: 'ok' | 'taken' | 'wrong'; assigned?: string | null };
 
 /** Where AI plans connect here (for wording in the AI tab and Admin), and whether sign-ins outlast a restart. */
 export async function GET() {
@@ -99,6 +99,14 @@ export async function POST(request: NextRequest) {
         `${email} is already connected to another AI Studio account, and each AI account can belong to one person. It was disconnected here. Connect your own account. If it is yours, disconnect it on the other AI Studio account first.`,
         { reason: 'ai_account_taken' }
       );
+    }
+
+    if (verdict?.verdict === 'wrong') {
+      // The Owner assigned them another AI account: only that one may be connected
+      await signOutPlan(home).catch(() => {});
+      forgetPlanStatus(home);
+      await reportPlanConnection(request, SIGNED_OUT).catch(() => false);
+      return fail(403, `The Owner of this workspace assigned you the AI account ${verdict.assigned}, so you can only connect that one. You signed in with ${email}, which was disconnected here. Press Connect your AI plan and sign in with ${verdict.assigned}.`, { reason: 'ai_account_wrong' });
     }
 
     return NextResponse.json({

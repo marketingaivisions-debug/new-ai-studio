@@ -39,6 +39,7 @@ import {
 import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
 import PermissionsCard from "@/components/lovable/admin/PermissionsCard";
+import AssignAiAccount from "@/components/lovable/admin/AssignAiAccount";
 import HostingCard from "@/components/lovable/HostingCard";
 import { usePlanMode } from "@/components/lovable/usePlanMode";
 import { Dialog, ErrorNote, PasswordChecklist, TextInput } from "@/components/auth/AuthUI";
@@ -178,6 +179,8 @@ const AUDIT_LABEL: Record<string, string> = {
   "user.ai_account_assigned": "Assigned AI account",
   "user.ai_account_linked": "Connected their own AI account",
   "user.ai_account_released": "Freed AI account",
+  "user.ai_account_moved": "Moved their AI account to someone else",
+  "user.ai_account_unassigned": "Took an assigned AI account away",
   "user.ai_plan_signed_out": "Signed out AI plan on the server",
   "settings.ai_account_removed": "Removed a saved AI account",
   "user.workspace_ai": "Changed workspace AI key access",
@@ -1150,6 +1153,9 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
             {user.claude_state === "api_key" && (
               <p className="mt-8 text-[12px] text-[var(--lm-warn-ink)]">Their AI program is signed in with an API key, not a subscription plan.</p>
             )}
+            {myRole === "owner" && (
+              <AssignAiAccount userId={user.id} userEmail={user.email} approved={user.status === "approved"} onChanged={onChanged} />
+            )}
             {can("ai.manage") && canTouch && plansOnServer && planSignedIn && (
               <div className="mt-12 rounded-10 bg-[var(--lm-chip)] px-12 py-10 text-[12px] leading-[18px] text-[var(--lm-ink-2)]">
                 {confirmPlanOut ? (
@@ -1174,8 +1180,8 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                 ) : (
                   <div className="flex items-center justify-between gap-8">
                     <span>
-                      Their AI plan is connected on this server. You can sign it out, which also frees their AI account; only they can connect
-                      it again.
+                      Their AI plan is connected on this server. You can sign it out, which also frees their AI account unless the Owner assigned
+                      it to them; only they can connect it again.
                     </span>
                     <button className="lm-btn lm-btn-outline !h-30 !px-10 shrink-0" disabled={!!busy} onClick={() => setConfirmPlanOut(true)}>
                       <LogOut className="w-14 h-14" /> Sign out AI plan
@@ -1359,6 +1365,10 @@ function auditDetails(a: AuditRow) {
     if (d.auto) parts.push("Linked automatically when they connected it");
   } else if (a.action === "user.ai_account_released") {
     if (d.from) parts.push(`${String(d.from)} is free to connect again`);
+  } else if (a.action === "user.ai_account_moved") {
+    if (d.account) parts.push(`${String(d.account)} → ${d.to ? String(d.to) : "someone else"}`);
+  } else if (a.action === "user.ai_account_unassigned") {
+    if (d.from) parts.push(String(d.from));
   } else if (a.action === "settings.ai_accounts_self_service") {
     parts.push("Admins no longer assign AI accounts. Each AI account belongs to the one person who connected it.");
   } else if (a.action === "user.ai_plan_signed_out") {

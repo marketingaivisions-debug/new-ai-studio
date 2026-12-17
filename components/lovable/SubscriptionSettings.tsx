@@ -26,7 +26,10 @@ type Status =
  * own, and it is "taken" when another AI Studio account already has it (one person per AI account).
  */
 interface AccountCheck {
-  verdict: 'ok' | 'taken';
+  verdict: 'ok' | 'taken' | 'wrong';
+  /** The AI account linked to them; reserved: the Owner assigned it, so it's the only one they can connect */
+  assigned?: string | null;
+  reserved?: boolean;
 }
 
 const ENGINES = [
@@ -335,6 +338,23 @@ function ServerPlan({
         </div>
       )}
 
+      {check?.reserved && check.assigned && check.verdict !== 'wrong' && !connected && (
+        <div role="status" className="mt-10 rounded-10 bg-[var(--lm-chip)] px-12 py-10 text-[13px] text-[var(--lm-ink-2)]">
+          The Owner of this workspace assigned you the AI account <b className="text-[var(--lm-ink)] break-all">{check.assigned}</b>. Press
+          Connect your AI plan and sign in with that account.
+        </div>
+      )}
+      {connected && check?.verdict === 'wrong' && (
+        <div role="alert" className="mt-10 rounded-10 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-12 py-10 text-[13px] text-[var(--lm-ink-2)]">
+          <div className="flex items-start gap-8">
+            <AlertTriangle className="w-16 h-16 text-[var(--lm-warn-ink)] shrink-0 mt-2" aria-hidden />
+            <div className="min-w-0 break-words">
+              The Owner of this workspace assigned you <b className="text-[var(--lm-ink)]">{check.assigned}</b>, but you&apos;re connected with{' '}
+              <b className="text-[var(--lm-ink)]">{signedInEmail}</b>. Disconnect, then connect {check.assigned}.
+            </div>
+          </div>
+        </div>
+      )}
       {connected && check?.verdict === 'taken' && (
         <div role="alert" className="mt-10 rounded-10 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-12 py-10 text-[13px] text-[var(--lm-ink-2)]">
           <div className="flex items-start gap-8">
@@ -493,6 +513,18 @@ export default function SubscriptionSettings({
                   <div className="mt-6 text-[12px] text-[var(--lm-ok)]">Linked to your AI Studio account</div>
                 )}
 
+                {e.key === 'claudeCode' && s.installed && check?.verdict === 'wrong' && (
+                  <div role="alert" className="mt-10 rounded-10 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-12 py-10 text-[13px] text-[var(--lm-ink-2)]">
+                    <div className="flex items-start gap-8">
+                      <AlertTriangle className="w-16 h-16 text-[var(--lm-warn-ink)] shrink-0 mt-2" aria-hidden />
+                      <div className="min-w-0 break-words">
+                        The Owner of this workspace assigned you <b className="text-[var(--lm-ink)]">{check.assigned}</b>, but this computer is signed
+                        in with <b className="text-[var(--lm-ink)]">{signedInEmail}</b>. Sign in with {check.assigned}, then press Check again:
+                        <Cmd>{s.path && /\.exe$/i.test(s.path) ? `& '${s.path}' auth login` : e.login}</Cmd>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {e.key === 'claudeCode' && s.installed && check?.verdict === 'taken' && (
                   <div role="alert" className="mt-10 rounded-10 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-12 py-10 text-[13px] text-[var(--lm-ink-2)]">
                     <div className="flex items-start gap-8">
