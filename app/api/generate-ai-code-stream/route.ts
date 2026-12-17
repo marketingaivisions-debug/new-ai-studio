@@ -14,6 +14,7 @@ import { anthropicForBuild } from '@/lib/ai/workspace-key';
 import { apiChatModel, apiEnvForRequest } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
+import { hideProviderNames } from '@/lib/ai/brand';
 import { freeChatModel } from '@/lib/ai/free-ai-server';
 import { getSupabaseContext, listTables, supabaseSystemPrompt, type TableInfo } from '@/lib/cloud/supabase';
 import { connectorsSystemPrompt } from '@/lib/cloud/connectors';
@@ -158,6 +159,8 @@ export async function POST(request: NextRequest) {
     if (!access.ok) {
       return NextResponse.json({ success: false, error: access.error, reason: access.reason }, { status: access.status });
     }
+    // Customers building on the workspace's keys see AI Studio's names only, also in error messages (lib/ai/brand.ts)
+    const hideNames = access.access?.role === 'customer' && (model.startsWith('anthropic/') || isFreeModel(model));
     // With their own AI plan: the AI account they connected must not be someone else's (one account per person)
     if (model.startsWith('claude-code/') && access.access) {
       const account = await checkAiAccount(request);
@@ -299,6 +302,11 @@ export async function POST(request: NextRequest) {
     
     // Function to send progress updates with flushing
     const sendProgress = async (data: any) => {
+      if (hideNames && (data?.type === 'error' || data?.type === 'warning' || data?.type === 'info')) {
+        data = { ...data };
+        if (typeof data.message === 'string') data.message = hideProviderNames(data.message);
+        if (typeof data.error === 'string') data.error = hideProviderNames(data.error);
+      }
       const message = `data: ${JSON.stringify(data)}\n\n`;
       try {
         await writer.write(encoder.encode(message));
@@ -715,7 +723,7 @@ Remember: You are a SURGEON making a precise incision, not an artist repainting 
         }
         
         // Build system prompt with conversation awareness
-        let systemPrompt = `You are an expert React developer with perfect memory of the conversation. You maintain context across messages and remember scraped websites, generated components, and applied code. Generate clean, modern React code for Vite applications.
+        let systemPrompt = `${hideNames ? 'You are AI Studio. If asked which AI model or company you are, say you are AI Studio and do not name any model or company.\n\n' : ''}You are an expert React developer with perfect memory of the conversation. You maintain context across messages and remember scraped websites, generated components, and applied code. Generate clean, modern React code for Vite applications.
 ${conversationContext}
 
 🚨 CRITICAL RULES - YOUR MOST IMPORTANT INSTRUCTIONS:

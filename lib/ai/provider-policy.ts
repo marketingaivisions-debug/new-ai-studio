@@ -19,7 +19,7 @@ import { isFreeModel } from './free-ai';
 
 export const OTHER_PROVIDERS_ON = (process.env.NEXT_PUBLIC_AI_STUDIO_OTHER_PROVIDERS || '').trim().toLowerCase() === 'on';
 
-export const CLAUDE_ONLY_MESSAGE = 'AI Studio builds with Claude only. Pick a Claude model from the model menu.';
+export const CLAUDE_ONLY_MESSAGE = "This model isn't available here. Pick one from the model menu.";
 
 /** A Claude model: "anthropic/<id>" (API key) or "claude-code/<id>" (the person's own Claude plan). */
 export function isClaudeModelId(modelId: unknown): boolean {

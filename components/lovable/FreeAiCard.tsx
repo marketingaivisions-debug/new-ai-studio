@@ -21,7 +21,7 @@ export default function FreeAiCard({ model, onModelChange }: { model: string; on
             <Gift className="w-18 h-18" aria-hidden />
           </div>
           <div className="min-w-0">
-            <div className="text-[15px] font-semibold">Free AI</div>
+            <div className="text-[15px] font-semibold">AI Studio Free</div>
             <div className="text-[13px] text-[var(--lm-ink-2)] mt-2">
               Build for free with free AI models, picked and rotated automatically. No key or plan needed.
             </div>
@@ -34,7 +34,7 @@ export default function FreeAiCard({ model, onModelChange }: { model: string; on
           disabled={chosen || left === 0}
           className={`lm-btn ${chosen ? 'lm-btn-ghost' : 'lm-btn-primary'} !h-30 !px-12 !text-[13px] shrink-0`}
         >
-          {chosen ? 'In use' : 'Use Free AI'}
+          {chosen ? 'In use' : 'Use AI Studio Free'}
         </button>
       </div>
       <p className="mt-12 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">

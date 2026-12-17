@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { DEFAULT_STUDIO_MODEL, STUDIO_MODELS, studioModel } from '@/config/app.config';
+import { brandedStudioName } from '@/lib/ai/brand';
 import { modelAllowed, useAiAccess } from './useAiConfig';
 
 /** "anthropic" = billed to an API key, "claude-code" = the person's own AI plan on this computer */
@@ -24,6 +25,8 @@ export default function ModelGrid({
   disabled?: boolean;
 }) {
   const { access } = useAiAccess();
+  // Admins and the owner see the real model under AI Studio's own name
+  const team = !access || access.role !== 'customer';
   const current = value.startsWith(`${source}/`) ? studioModel(value) : undefined;
   const [showEarlier, setShowEarlier] = useState(!!current && !current.latest);
   const allowed = STUDIO_MODELS.filter((m) => modelAllowed(access, `${source}/${m.id}`));
@@ -54,14 +57,14 @@ export default function ModelGrid({
               }`}
             >
               <span className="flex items-center justify-between gap-6">
-                <span className="text-[13px] font-semibold">{m.name}</span>
+                <span className="text-[13px] font-semibold">{source === 'anthropic' ? brandedStudioName(m.id, !!m.latest) : m.name}</span>
                 {active ? (
                   <Check className="w-14 h-14 shrink-0" aria-hidden />
                 ) : m.id === DEFAULT_STUDIO_MODEL ? (
                   <span className="text-[11px] font-medium text-[var(--lm-brand)]">Recommended</span>
                 ) : null}
               </span>
-              <span className="block text-[12px] text-[var(--lm-ink-3)] mt-2">{m.blurb}</span>
+              <span className="block text-[12px] text-[var(--lm-ink-3)] mt-2">{source === 'anthropic' && team ? `${m.name} · ${m.blurb}` : m.blurb}</span>
             </button>
           );
         })}

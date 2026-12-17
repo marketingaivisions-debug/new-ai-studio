@@ -7,6 +7,7 @@ import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import { isFreeModel, FREE_MODEL_ID, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
+import { brandedStudioName } from '@/lib/ai/brand';
 import { buildsWithWorkspaceKey, claudeCodeOnly, freeUsageText, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
 
 /** How the model is paid for: the person's own plan, an API key, or another provider */
@@ -72,6 +73,8 @@ export default function ModelPicker({
   const workspace = buildsWithWorkspaceKey(access);
   // The Other tab only when the server offers other providers (Claude only is the default), or this person
   // added their own key for one
+  // Admins and the owner see the real model under AI Studio's own name; customers see only AI Studio's names
+  const team = !access || access.role !== 'customer';
   const tabs = TABS.filter((t) => (t.key !== 'other' || OTHER_PROVIDERS_ON || ownProviderKeys) && (t.key !== 'free' || freeOpen))
     .filter(
       (t) =>
@@ -83,15 +86,17 @@ export default function ModelPicker({
     )
     .map((t) =>
     t.key === 'free'
-      ? { ...t, note: `Free models, picked and rotated automatically. ${freeUsageText(free)}` }
+      ? { ...t, note: `Free builds every day on your workspace. ${freeUsageText(free)}` }
       : t.key === 'anthropic' && workspace
       ? {
           ...t,
-          label: 'Workspace key',
+          label: team ? 'Workspace key' : 'AI Studio',
           note:
             workspaceBuildsLeft(access) === 0
-              ? "Uses the AI key your admin connected. You've used all your builds with it this month."
-              : `Uses the AI key your admin connected. ${workspaceUsageText(access)}`,
+              ? team
+                ? "Uses the AI key your admin connected. You've used all your builds with it this month."
+                : "Included with your workspace. You've used all your builds this month."
+              : `${team ? 'Uses the AI key your admin connected.' : 'Included with your workspace.'} ${workspaceUsageText(access)}`,
         }
       : t
   );
@@ -173,19 +178,24 @@ export default function ModelPicker({
   }, [open]);
 
   const fullName = modelDisplayName(value);
-  const label = studioModel(value)?.name || apiModelShortName(value) || fullName;
+  const branded = value.startsWith('anthropic/');
+  const label = (branded ? null : studioModel(value)?.name) || apiModelShortName(value) || fullName;
 
   // Only the models this person's role may use (admins turn models off per role)
   // The server's own other models only when the server offers other providers; own keys only open their own provider
   const others = OTHER_PROVIDERS_ON ? OTHER_MODELS.filter((m) => modelAllowed(access, m.id)) : [];
   const apiGroups: ApiModelGroup[] = (api.groups ?? []).map((g) => ({ ...g, models: g.models.filter((m) => modelAllowed(access, m.id)) }));
   const apiHere = apiGroups.length > 0 || api.loading || api.failed;
-  const studio = activeTab === 'other' || activeTab === 'free' ? [] : STUDIO_MODELS.filter((m) => modelAllowed(access, `${activeTab}/${m.id}`));
+  // On the workspace's key, customers get the latest of each kind only, under AI Studio's names
+  const studio =
+    activeTab === 'other' || activeTab === 'free'
+      ? []
+      : STUDIO_MODELS.filter((m) => modelAllowed(access, `${activeTab}/${m.id}`) && (activeTab !== 'anthropic' || team || m.latest));
   const hasLatest = studio.some((m) => m.latest);
   const earlierCount = studio.filter((m) => !m.latest).length;
   // With every latest model turned off, the earlier versions are all there is: show them
   const showAll = showEarlier || !hasLatest;
-  const someTurnedOff = activeTab === 'free' ? false : activeTab === 'other' ? OTHER_PROVIDERS_ON && others.length < OTHER_MODELS.length : studio.length < STUDIO_MODELS.length;
+  const someTurnedOff = activeTab === 'free' ? false : activeTab === 'other' ? OTHER_PROVIDERS_ON && others.length < OTHER_MODELS.length : STUDIO_MODELS.some((m) => !modelAllowed(access, `${activeTab}/${m.id}`));
   const noneHere = activeTab === 'free' ? false : activeTab === 'other' ? others.length === 0 && !apiHere : studio.length === 0;
 
   const pick = (id: string) => {
@@ -326,7 +336,7 @@ export default function ModelPicker({
             {noneHere ? (
               <p className="px-10 py-12 text-[13px] text-[var(--lm-ink-2)]">Your admin has turned off every model here for your account.</p>
             ) : activeTab === 'free' ? (
-              row(FREE_MODEL_ID, FREE_MODEL_NAME, 'Free models that write code, rotated automatically')
+              row(FREE_MODEL_ID, FREE_MODEL_NAME, 'Free builds every day, on your workspace')
             ) : activeTab === 'other' ? (
               <>
                 {others.map((m) => row(m.id, appConfig.ai.modelDisplayNames[m.id] || m.id, m.note))}
@@ -350,7 +360,11 @@ export default function ModelPicker({
               <>
                 {studio
                   .filter((m) => m.latest || showAll)
-                  .map((m) => row(`${activeTab}/${m.id}`, m.name, m.blurb, m.id === DEFAULT_STUDIO_MODEL))}
+                  .map((m) =>
+                    activeTab === 'anthropic'
+                      ? row(`${activeTab}/${m.id}`, brandedStudioName(m.id, !!m.latest), team ? `${m.name} · ${m.blurb}` : m.blurb, m.id === DEFAULT_STUDIO_MODEL)
+                      : row(`${activeTab}/${m.id}`, m.name, m.blurb, m.id === DEFAULT_STUDIO_MODEL)
+                  )}
                 {activeTab === 'claude-code' && codexRow && row('codex/default', 'Codex', 'Your own ChatGPT plan')}
                 {activeTab === 'claude-code' && agyRow && row('antigravity/default', 'Antigravity', 'Your own Google account')}
                 {hasLatest && earlierCount > 0 && (

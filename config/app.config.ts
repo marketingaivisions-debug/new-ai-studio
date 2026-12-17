@@ -4,6 +4,7 @@
 import { apiModelDisplayName, isApiModelId, parseApiModelId } from '@/lib/ai/api-providers';
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { isFreeModel, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
+import { brandedStudioName } from '@/lib/ai/brand';
 
 /**
  * Every current model AI Studio can build with. `id` is the exact API model id (keep it in step
@@ -132,7 +133,8 @@ export const appConfig = {
 
     // Model display names
     modelDisplayNames: {
-      ...Object.fromEntries(STUDIO_MODELS.map((m) => [`anthropic/${m.id}`, m.name])),
+      // On the workspace's key: AI Studio's own names (lib/ai/brand.ts); admins see the real ones in admin pages
+      ...Object.fromEntries(STUDIO_MODELS.map((m) => [`anthropic/${m.id}`, brandedStudioName(m.id, !!m.latest)])),
       ...Object.fromEntries(STUDIO_MODELS.map((m) => [`claude-code/${m.id}`, `${m.name} (your plan)`])),
       ...Object.fromEntries(Object.entries(LEGACY_MODEL_IDS).map(([old, now]) => [old, `${studioModel(now)?.name} (your plan)`])),
       'codex/default': 'Codex (your ChatGPT plan)',
