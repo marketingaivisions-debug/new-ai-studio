@@ -38,18 +38,15 @@ import {
 } from "lucide-react";
 import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
-import PermissionsCard from "@/components/lovable/admin/PermissionsCard";
-import AssignAiAccount from "@/components/lovable/admin/AssignAiAccount";
 import HostingCard from "@/components/lovable/HostingCard";
 import { usePlanMode } from "@/components/lovable/usePlanMode";
 import { Dialog, ErrorNote, PasswordChecklist, TextInput } from "@/components/auth/AuthUI";
 import { appConfig, modelAccessName, OTHER_MODELS, STUDIO_MODELS } from "@/config/app.config";
 import { brand } from "@/config/brand";
-import { confirmDialog } from "@/lib/ui/confirm";
 import { useDialogFocus } from "@/lib/a11y/useDialogFocus";
 import { adminCall, generatePassword } from "@/lib/auth/admin-client";
-import { authClient, describeDevice, passwordIsStrong, timeAgo, useLumenProfile, useMyPermissions } from "@/lib/auth/browser";
-import { isClientRole, ROLE_LABEL, type LumenRole, type LumenStatus } from "@/lib/auth/config";
+import { authClient, describeDevice, passwordIsStrong, timeAgo, useLumenProfile } from "@/lib/auth/browser";
+import { ROLE_LABEL, type LumenRole, type LumenStatus } from "@/lib/auth/config";
 
 type Tab = "overview" | "users" | "audit" | "settings";
 type Stats = Record<
@@ -96,7 +93,7 @@ type AdminUser = {
   assigned_ai_email: string | null;
   /** How many other people have the same AI account connected */
   ai_shared: number;
-  /** An admin lets them build with the workspace AI key (the Owner always may, without this) */
+  /** An admin lets them build with the workspace AI key (Super Admins always may, without this) */
   workspace_ai: boolean;
   /** Their monthly build limit with the workspace AI key; null means no limit */
   workspace_ai_limit: number | null;
@@ -118,27 +115,6 @@ const CLAUDE_LABEL: Record<ClaudeState | "never", string> = {
 const planLabel = (p: string | null) => {
   const name = p?.replace(/^claude[\s_-]*/i, "").replace(/_/g, " ").trim();
   return name ? name.charAt(0).toUpperCase() + name.slice(1) : null;
-};
-/** What each role is for, shown where a role is chosen */
-const ROLE_HINT: Record<LumenRole, string> = {
-  owner: "Everything: people, roles, permissions and workspace settings.",
-  super_admin: "For clients: their own projects, sites and AI plan. No admin panel, no other people, no workspace settings.",
-  support_admin: "Sees people, approves sign-ups and helps customers sign in.",
-  finance_admin: "Sees people, changes nothing.",
-  customer: "Their own projects, sites and AI plan.",
-};
-const PERMISSION_LABEL: Record<string, string> = {
-  "sites.publish": "Publish apps",
-  "sites.domains": "Connect custom domains",
-  "users.view": "See other people",
-  "users.approve": "Approve sign-ups",
-  "users.create": "Add people",
-  "users.access": "Help people sign in",
-  "users.suspend": "Suspend accounts",
-  "users.delete": "Delete accounts",
-  "sessions.revoke": "Sign people out",
-  "ai.manage": "Manage AI access",
-  "audit.view": "See the audit log",
 };
 type AuditRow = { id: string; actor_email: string | null; action: string; target_email: string | null; details: Record<string, unknown>; created_at: string };
 type LoginRow = { event: string; ip: string | null; user_agent: string | null; created_at: string };
@@ -169,7 +145,6 @@ const AUDIT_LABEL: Record<string, string> = {
   "user.suspended": "Suspended account",
   "user.reactivated": "Reactivated account",
   "user.role_changed": "Changed role",
-  "user.permission_changed": "Changed a permission",
   "user.signed_out": "Signed user out",
   "user.deleted": "Deleted account",
   "user.password_set": "Set a temporary password",
@@ -179,8 +154,6 @@ const AUDIT_LABEL: Record<string, string> = {
   "user.ai_account_assigned": "Assigned AI account",
   "user.ai_account_linked": "Connected their own AI account",
   "user.ai_account_released": "Freed AI account",
-  "user.ai_account_moved": "Moved their AI account to someone else",
-  "user.ai_account_unassigned": "Took an assigned AI account away",
   "user.ai_plan_signed_out": "Signed out AI plan on the server",
   "settings.ai_account_removed": "Removed a saved AI account",
   "user.workspace_ai": "Changed workspace AI key access",
@@ -201,9 +174,9 @@ function rpcError(e: { message: string } | null) {
 
 // ---------------------------------------------------------------- workspace settings (app_settings)
 
-/** Roles whose models can be turned off. The Owner always keeps every model. */
-type ModelRole = "super_admin" | "customer" | "support_admin" | "finance_admin";
-const MODEL_ROLES: ModelRole[] = ["super_admin", "customer", "support_admin", "finance_admin"];
+/** Roles whose models can be turned off. Super Admins always keep every model. */
+type ModelRole = "customer" | "support_admin" | "finance_admin";
+const MODEL_ROLES: ModelRole[] = ["customer", "support_admin", "finance_admin"];
 /** Turned-off models per role, by modelAccessKey ("claude-fable-5-2", "openai/gpt-5") */
 type BlockedModels = Record<ModelRole, string[]>;
 type AppSettings = {
@@ -214,7 +187,7 @@ type AppSettings = {
 const toBlocked = (raw: unknown): BlockedModels => {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  return { super_admin: list(src.super_admin), customer: list(src.customer), support_admin: list(src.support_admin), finance_admin: list(src.finance_admin) };
+  return { customer: list(src.customer), support_admin: list(src.support_admin), finance_admin: list(src.finance_admin) };
 };
 
 let settingsRequest: Promise<AppSettings> | null = null;
@@ -254,7 +227,7 @@ type WorkspaceKeyStatus = {
   added_at: string | null;
   checked_at: string | null;
   check_ok: boolean | null;
-  /** People other than the Owner who may use it */
+  /** People other than Super Admins who may use it */
   members: number;
   builds_month: number;
   /** Members who have used all their builds this month */
@@ -307,35 +280,39 @@ function AdminDashboard() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const tab = (["overview", "users", "audit", "settings"].includes(params.get("tab") || "") ? params.get("tab") : "overview") as Tab;
   const { profile } = useLumenProfile();
-  const perms = useMyPermissions();
-  const can = useCallback((p: string) => !!perms?.includes(p), [perms]);
-  const asked = params.get("tab") || "";
-  // Someone who may only see the audit log starts there
-  const first: Tab = perms && !can("users.view") && can("audit.view") ? "audit" : "overview";
-  const tab = (["overview", "users", "audit", "settings"].includes(asked) ? asked : first) as Tab;
+  const [perms, setPerms] = useState<Set<string>>(new Set());
   const [stats, setStats] = useState<Stats | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const seesPeople = can("users.view");
   useEffect(() => {
-    if (!seesPeople) return;
+    if (!profile) return;
+    authClient()!
+      .from("role_permissions")
+      .select("permission")
+      .eq("role", profile.role)
+      .then(({ data }) => setPerms(new Set((data || []).map((r: { permission: string }) => r.permission))));
+  }, [profile]);
+
+  useEffect(() => {
     authClient()!
       .rpc("admin_stats")
       .then(({ data, error }) => {
         if (error) toast.error(rpcError(error));
         else setStats(data as Stats);
       });
-  }, [refreshKey, seesPeople]);
+  }, [refreshKey]);
 
   const go = (t: Tab, extra?: Record<string, string>) => {
     const q = new URLSearchParams({ tab: t, ...(extra || {}) });
     router.push(`${pathname}?${q.toString()}`);
   };
   const refresh = () => setRefreshKey((k) => k + 1);
+  const can = (p: string) => perms.has(p);
 
   const nav: { id: Tab; label: string; icon: React.ReactNode; badge?: number; show: boolean }[] = [
-    { id: "overview", label: "Overview", icon: <LayoutDashboard className="w-16 h-16" />, show: can("users.view") },
+    { id: "overview", label: "Overview", icon: <LayoutDashboard className="w-16 h-16" />, show: true },
     { id: "users", label: "User management", icon: <Users className="w-16 h-16" />, badge: stats?.pending || 0, show: can("users.view") },
     { id: "audit", label: "Security & audit log", icon: <ScrollText className="w-16 h-16" />, show: can("audit.view") },
     { id: "settings", label: "Settings", icon: <Settings className="w-16 h-16" />, show: can("settings.manage") },
@@ -388,7 +365,7 @@ function AdminDashboard() {
         </aside>
 
         <main className="flex-1 min-w-0 p-16 sm:p-28">
-          {tab === "overview" && can("users.view") && <Overview stats={stats} can={can} onChanged={refresh} go={go} />}
+          {tab === "overview" && <Overview stats={stats} can={can} onChanged={refresh} go={go} />}
           {tab === "users" && can("users.view") && (
             <UsersTab
               can={can}
@@ -403,9 +380,8 @@ function AdminDashboard() {
           )}
           {tab === "audit" && can("audit.view") && <AuditTab />}
           {tab === "settings" && can("settings.manage") && <SettingsTab go={go} />}
-          {perms === null && <ErrorNote>Couldn&apos;t check your permissions. Reload the page to try again.</ErrorNote>}
-          {perms && !nav.find((n) => n.id === tab)?.show && (
-            <EmptyState icon={<ShieldCheck className="w-20 h-20" />} title="Not available for your account" text="Ask the Owner if you need access to this section." />
+          {perms.size > 0 && tab !== "overview" && !nav.find((n) => n.id === tab)?.show && (
+            <EmptyState icon={<ShieldCheck className="w-20 h-20" />} title="Not available for your role" text="Ask a Super Admin if you need access to this section." />
           )}
         </main>
       </div>
@@ -443,7 +419,7 @@ function Overview({ stats, can, onChanged, go }: { stats: Stats | null; can: (p:
     { label: "New registrations", value: stats?.new_7d, icon: <UserPlus className="w-16 h-16" />, hint: "Last 7 days" },
     { label: "Sign-ins", value: stats?.logins_24h, icon: <LogOut className="w-16 h-16 rotate-180" />, hint: "Last 24 hours" },
     { label: "Suspended", value: stats?.suspended, icon: <UserX className="w-16 h-16" />, hint: "Blocked from signing in", onClick: () => go("users", { status: "suspended" }) },
-    { label: "Admins", value: stats?.admins, icon: <ShieldCheck className="w-16 h-16" />, hint: "Owner, Super, Support, Finance" },
+    { label: "Admins", value: stats?.admins, icon: <ShieldCheck className="w-16 h-16" />, hint: "Super, Support, Finance" },
     { label: "AI plan connected", value: stats?.claude_connected, icon: <Sparkles className="w-16 h-16" />, hint: "Using their own AI plan", onClick: () => go("users", { claude: "connected" }) },
     {
       label: "Shared AI accounts",
@@ -673,8 +649,8 @@ function UsersTab({
         ["AI plan", (u) => planLabel(u.claude_plan)],
         ["AI paused", (u) => (u.ai_paused ? "Yes" : "No")],
         ["Builds", (u) => u.claude_builds],
-        ["Workspace AI key", (u) => (u.role === "owner" ? "Always" : u.workspace_ai ? "Yes" : "No")],
-        ["Workspace key monthly limit", (u) => (u.workspace_ai && u.role !== "owner" ? u.workspace_ai_limit ?? "No limit" : "")],
+        ["Workspace AI key", (u) => (u.role === "super_admin" ? "Always" : u.workspace_ai ? "Yes" : "No")],
+        ["Workspace key monthly limit", (u) => (u.workspace_ai && u.role !== "super_admin" ? u.workspace_ai_limit ?? "No limit" : "")],
         ["Workspace key builds this month", (u) => u.workspace_ai_builds],
       ];
       const cell = (v: unknown) => {
@@ -858,7 +834,7 @@ function UsersTab({
                     <td className="px-12 whitespace-nowrap">
                       <span className="inline-flex items-center gap-6">
                         <ClaudeCell user={u} />
-                        {u.workspace_ai && u.role !== "owner" && <WorkspaceChip user={u} />}
+                        {u.workspace_ai && u.role !== "super_admin" && <WorkspaceChip user={u} />}
                       </span>
                     </td>
                     <td className="px-12 whitespace-nowrap">
@@ -898,7 +874,7 @@ function UsersTab({
       {selected && <UserPanel user={selected} me={me} myRole={myRole} can={can} onClose={() => setSelected(null)} onChanged={changed} />}
       <AddUserDialog
         open={adding}
-        canAssignRoles={can("users.roles")}
+        canAssignRoles={can("users.roles") && myRole === "super_admin"}
         onClose={() => setAdding(false)}
         onCreated={(email) => {
           setSearch(email);
@@ -918,7 +894,7 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
   const [dialog, setDialog] = useState<null | "reject" | "suspend" | "delete" | "pause" | "password">(null);
   const isMe = user.id === me;
   const adminTarget = user.role !== "customer";
-  const canTouch = !isMe && (!adminTarget || myRole === "owner");
+  const canTouch = !isMe && (!adminTarget || myRole === "super_admin");
   // AI plans connect inside AI Studio, each in a private folder on its server: admins can sign one out there
   const plansOnServer = usePlanMode()?.mode === "server";
   const planSignedIn = user.claude_state === "connected" || user.claude_state === "api_key";
@@ -999,20 +975,8 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                   className="lm-input !h-30 !text-[13px]"
                   value={user.role}
                   disabled={busy === "role"}
-                  onChange={async (e) => {
+                  onChange={(e) => {
                     const r = e.target.value;
-                    if (
-                      (r === "owner" || user.role === "owner") &&
-                      !(await confirmDialog({
-                        title: r === "owner" ? `Make ${user.email} an Owner?` : `Take the Owner role from ${user.email}?`,
-                        message:
-                          r === "owner"
-                            ? "An Owner can do everything you can: see everyone, change every role and permission (also yours), and change the workspace settings."
-                            : `They become ${ROLE_LABEL[r as LumenRole]} and lose the Owner's rights right away.`,
-                        confirmLabel: r === "owner" ? "Make Owner" : "Change role",
-                      }))
-                    )
-                      return;
                     run("role", () => sb.rpc("admin_set_role", { p_user: user.id, p_role: r }), `Role changed to ${ROLE_LABEL[r as LumenRole]}.`);
                   }}
                 >
@@ -1026,7 +990,6 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                 ROLE_LABEL[user.role]
               )}
             </Detail>
-            <p className="col-span-2 -mt-4 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">{ROLE_HINT[user.role]}</p>
             <Detail label="Email">{user.email_verified ? "Verified" : "Not verified"}</Detail>
             <Detail label="Joined">{new Date(user.created_at).toLocaleDateString()}</Detail>
             <Detail label="Approved">{user.approved_at ? new Date(user.approved_at).toLocaleDateString() : "—"}</Detail>
@@ -1073,17 +1036,15 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                   {busy === "signout" ? <Loader2 className="w-14 h-14 animate-spin" /> : <LogOut className="w-14 h-14" />} Sign out of device
                 </button>
               )}
-              {can("users.delete") && user.role !== "owner" && (
+              {can("users.delete") && user.role !== "super_admin" && (
                 <button className="lm-btn lm-btn-ghost !text-[var(--lm-danger-ink)]" disabled={!!busy} onClick={() => setDialog("delete")}>
                   <Trash2 className="w-14 h-14" /> Delete account
                 </button>
               )}
             </div>
           )}
-          {isMe && <p className="mt-16 text-[12px] text-[var(--lm-ink-3)]">This is your account. Another Owner has to change its status or role.</p>}
-          {!isMe && adminTarget && myRole !== "owner" && <p className="mt-16 text-[12px] text-[var(--lm-ink-3)]">Only the Owner can change another admin&apos;s account.</p>}
-
-          {can("users.roles") && !isMe && <PermissionsCard user={user} onChanged={onChanged} />}
+          {isMe && <p className="mt-16 text-[12px] text-[var(--lm-ink-3)]">This is your account. Another admin has to change its status or role.</p>}
+          {!isMe && adminTarget && myRole !== "super_admin" && <p className="mt-16 text-[12px] text-[var(--lm-ink-3)]">Only a Super Admin can change another admin&apos;s account.</p>}
 
           {can("users.access") && canTouch && (
             <>
@@ -1153,9 +1114,6 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
             {user.claude_state === "api_key" && (
               <p className="mt-8 text-[12px] text-[var(--lm-warn-ink)]">Their AI program is signed in with an API key, not a subscription plan.</p>
             )}
-            {myRole === "owner" && (
-              <AssignAiAccount userId={user.id} userEmail={user.email} approved={user.status === "approved"} onChanged={onChanged} />
-            )}
             {can("ai.manage") && canTouch && plansOnServer && planSignedIn && (
               <div className="mt-12 rounded-10 bg-[var(--lm-chip)] px-12 py-10 text-[12px] leading-[18px] text-[var(--lm-ink-2)]">
                 {confirmPlanOut ? (
@@ -1180,8 +1138,8 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
                 ) : (
                   <div className="flex items-center justify-between gap-8">
                     <span>
-                      Their AI plan is connected on this server. You can sign it out, which also frees their AI account unless the Owner assigned
-                      it to them; only they can connect it again.
+                      Their AI plan is connected on this server. You can sign it out, which also frees their AI account; only they can connect
+                      it again.
                     </span>
                     <button className="lm-btn lm-btn-outline !h-30 !px-10 shrink-0" disabled={!!busy} onClick={() => setConfirmPlanOut(true)}>
                       <LogOut className="w-14 h-14" /> Sign out AI plan
@@ -1211,8 +1169,8 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
 
           <WorkspaceAccess
             user={user}
-            editable={can("ai.manage") && canTouch && user.role !== "owner"}
-            viewerIsOwner={myRole === "owner"}
+            editable={can("ai.manage") && canTouch && user.role !== "super_admin"}
+            viewerIsSuperAdmin={myRole === "super_admin"}
             onChanged={onChanged}
           />
 
@@ -1365,10 +1323,6 @@ function auditDetails(a: AuditRow) {
     if (d.auto) parts.push("Linked automatically when they connected it");
   } else if (a.action === "user.ai_account_released") {
     if (d.from) parts.push(`${String(d.from)} is free to connect again`);
-  } else if (a.action === "user.ai_account_moved") {
-    if (d.account) parts.push(`${String(d.account)} → ${d.to ? String(d.to) : "someone else"}`);
-  } else if (a.action === "user.ai_account_unassigned") {
-    if (d.from) parts.push(String(d.from));
   } else if (a.action === "settings.ai_accounts_self_service") {
     parts.push("Admins no longer assign AI accounts. Each AI account belongs to the one person who connected it.");
   } else if (a.action === "user.ai_plan_signed_out") {
@@ -1399,8 +1353,6 @@ function auditDetails(a: AuditRow) {
     if (d.account) parts.push(`Vercel account: ${String(d.account)}`);
   } else if (a.action === "settings.sites_domain") {
     parts.push(`${d.from ? String(d.from) : "None"} → ${d.to ? String(d.to) : "None"}`);
-  } else if (a.action === "user.permission_changed") {
-    parts.push(`${PERMISSION_LABEL[String(d.permission)] || String(d.permission)}: ${d.allowed ? "on" : "off"}`);
   } else if ("from" in d && "to" in d) {
     const label = (v: unknown) =>
       typeof v === "boolean" || v === null ? (v ? "Required" : "Not required") : ROLE_LABEL[v as LumenRole] || STATUS_LABEL[v as LumenStatus] || String(v);
@@ -1441,7 +1393,7 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
     setSaving(null);
     if (error) return void toast.error(rpcError(error));
     update({ ...settings, require_claude_code: value });
-    toast.success(value ? "Customers and Super Admins now build with their own AI plan." : "Customers and Super Admins can use any AI option again.");
+    toast.success(value ? "Customers now build with their own AI plan." : "Customers can use any AI option again.");
   };
 
   return (
@@ -1461,17 +1413,17 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
         <div className="flex items-start justify-between gap-16">
           <div>
             <h2 id="set-own-plan" className="text-[15px] font-semibold">
-              Customers and Super Admins build with their own AI plan
+              Customers build with their own AI plan
             </h2>
             <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
-              When on, they can only build with their own AI plan,{" "}
+              When on, customers can only build with their own AI plan,{" "}
               {plansOnServer ? "connected under More, in AI, with their own account" : "signed in on their own computer"}. API keys and other AI
-              options are hidden from them and refused by the server. The Owner and the staff roles keep every option.
+              options are hidden from them and refused by the server. Admin roles keep every option.
             </p>
           </div>
           <ToggleSwitch
             checked={settings ? settings.require_claude_code : null}
-            label="Require customers and Super Admins to use their own AI plan"
+            label="Require customers to use their own AI plan"
             busy={saving === "claude"}
             onChange={saveOwnPlan}
           />
@@ -1760,8 +1712,8 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
         <div className="mt-14 flex flex-wrap items-center gap-x-10 gap-y-8 rounded-10 px-12 py-10 text-[13px] bg-[var(--lm-chip)] text-[var(--lm-ink-2)]">
           <span className="flex-1 min-w-[200px]">
             {status.members === 0
-              ? "Only the Owner can use it so far."
-              : `${status.members} ${status.members === 1 ? "person" : "people"} besides the Owner can use it.`}
+              ? "Only Super Admins can use it so far."
+              : `${status.members} ${status.members === 1 ? "person" : "people"} besides Super Admins can use it.`}
             {status.at_limit > 0 && ` ${status.at_limit} reached their monthly limit.`}
           </span>
           <button type="button" className="lm-btn lm-btn-outline !h-30" onClick={() => go("users", { claude: "workspace" })}>
@@ -1775,7 +1727,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
           <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
           <span>
             This server also has its own Anthropic key (ANTHROPIC_API_KEY or the AI Gateway). People you haven&apos;t allowed here can still
-            build with that key, except customers and Super Admins while they must use their own AI plan.
+            build with that key, except customers while they must use their own AI plan.
           </span>
         </p>
       )}
@@ -1785,7 +1737,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
           Remove the workspace AI key?
         </h2>
         <p className="mt-6 text-[14px] leading-[21px] text-[var(--lm-ink-2)]">
-          Nobody can build with it until the Owner connects a key again. Who may use it, and their limits, stay as they are. To stop the
+          Nobody can build with it until a Super Admin connects a key again. Who may use it, and their limits, stay as they are. To stop the
           key working everywhere, also delete it in the Anthropic Console.
         </p>
         {removeError && (
@@ -1910,11 +1862,11 @@ function ModelAccessCard({ saved, ownPlanOnly, onSaved }: { saved: BlockedModels
     setDraft((d) => ({ ...d, [r]: d[r].includes(key) ? d[r].filter((k) => k !== key) : [...d[r], key] }));
   const earlierOff = MODEL_ROLES.reduce((n, r) => n + draft[r].filter((k) => EARLIER_KEYS.includes(k)).length, 0);
 
-  // Roles left with nothing to build with (client roles on their own plan only use the Anthropic models)
+  // Roles left with nothing to build with (customers on their own plan only use the Anthropic models)
   const stuck = MODEL_ROLES.filter((r) => {
     const studioOn = STUDIO_MODELS.some((m) => !draft[r].includes(m.id));
     const otherOn = OTHER_MODELS.some((m) => !draft[r].includes(m.id));
-    return isClientRole(r) && ownPlanOnly ? !studioOn : !studioOn && !otherOn;
+    return r === "customer" && ownPlanOnly ? !studioOn : !studioOn && !otherOn;
   });
 
   const save = async () => {
@@ -1933,11 +1885,11 @@ function ModelAccessCard({ saved, ownPlanOnly, onSaved }: { saved: BlockedModels
       </h2>
       <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
         Choose which models each role can use. Turned-off models are hidden from their model menu and refused by the server, whether they
-        pay with their own AI plan or an API key. The Owner can always use every model.
+        pay with their own AI plan or an API key. Super Admins can always use every model.
       </p>
 
       <div className="mt-14 -mx-20 px-20 overflow-x-auto">
-        <table className="w-full min-w-[520px] text-[13px] border-collapse">
+        <table className="w-full min-w-[440px] text-[13px] border-collapse">
           <caption className="sr-only">Models each role can use. A checked box means the role can use that model.</caption>
           <thead>
             <tr className="text-[12px] text-[var(--lm-ink-3)]">
@@ -2003,7 +1955,7 @@ function ModelAccessCard({ saved, ownPlanOnly, onSaved }: { saved: BlockedModels
 
       {ownPlanOnly && (
         <p className="mt-12 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-          Customers and Super Admins build with their own AI plan right now, so the other providers don&apos;t apply to them.
+          Customers build with their own AI plan right now, so the other providers don&apos;t apply to them.
         </p>
       )}
       {stuck.length > 0 && (
@@ -2222,14 +2174,13 @@ function AddUserDialog({
             <label className="flex flex-col gap-6">
               <span className="text-[13px] font-medium">Role</span>
               <select className="lm-input" value={role} onChange={(e) => setRole(e.target.value as LumenRole)} disabled={!canAssignRoles}>
-                {(canAssignRoles ? (Object.keys(ROLE_LABEL) as LumenRole[]).filter((r) => r !== "owner") : (["customer"] as LumenRole[])).map((r) => (
+                {(canAssignRoles ? (Object.keys(ROLE_LABEL) as LumenRole[]) : (["customer"] as LumenRole[])).map((r) => (
                   <option key={r} value={r}>
                     {ROLE_LABEL[r]}
                   </option>
                 ))}
               </select>
-              {canAssignRoles && <span className="text-[12px] leading-[17px] text-[var(--lm-ink-3)]">{ROLE_HINT[role]}</span>}
-              {!canAssignRoles && <span className="text-[12px] text-[var(--lm-ink-3)]">Only the Owner can add another admin.</span>}
+              {!canAssignRoles && <span className="text-[12px] text-[var(--lm-ink-3)]">Only a Super Admin can add another admin.</span>}
             </label>
             <TempPasswordField value={password} onChange={setPassword} />
             <label className="flex items-start gap-8 text-[13px]">
@@ -2372,20 +2323,20 @@ function WorkspaceChip({ user }: { user: AdminUser }) {
 function WorkspaceAccess({
   user,
   editable,
-  viewerIsOwner,
+  viewerIsSuperAdmin,
   onChanged,
 }: {
   user: AdminUser;
   editable: boolean;
-  viewerIsOwner: boolean;
+  viewerIsSuperAdmin: boolean;
   onChanged: () => void;
 }) {
   const connected = useWorkspaceKeyConnected();
   const [busy, setBusy] = useState<"toggle" | "limit" | null>(null);
   const [limit, setLimit] = useState(user.workspace_ai_limit?.toString() || "");
   const [error, setError] = useState("");
-  const isOwner = user.role === "owner";
-  const allowed = isOwner || user.workspace_ai;
+  const superAdmin = user.role === "super_admin";
+  const allowed = superAdmin || user.workspace_ai;
   const limitId = `ws-limit-${user.id}`;
 
   useEffect(() => {
@@ -2422,22 +2373,22 @@ function WorkspaceAccess({
     save(true, n, "limit");
   };
   const limitChanged = limit.trim() !== (user.workspace_ai_limit?.toString() || "");
-  const usedUp = !isOwner && user.workspace_ai && user.workspace_ai_limit != null && user.workspace_ai_builds >= user.workspace_ai_limit;
+  const usedUp = !superAdmin && user.workspace_ai && user.workspace_ai_limit != null && user.workspace_ai_builds >= user.workspace_ai_limit;
   const warn = "mt-10 flex gap-6 text-[12px] leading-[18px] text-[var(--lm-warn-ink)]";
 
   return (
     <>
       <h3 className="mt-28 text-[13px] font-semibold">Workspace AI key</h3>
       <div className="mt-8 rounded-12 border border-[var(--lm-line)] p-12 text-[13px]">
-        {isOwner ? (
-          <p className="leading-[19px] text-[var(--lm-ink-2)]">The Owner can always build with the workspace AI key, with no monthly limit.</p>
+        {superAdmin ? (
+          <p className="leading-[19px] text-[var(--lm-ink-2)]">Super Admins can always build with the workspace AI key, with no monthly limit.</p>
         ) : (
           <div className="flex items-start justify-between gap-12">
             <div>
               <div className="font-medium">Can build with the workspace AI key</div>
               <p className="mt-2 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
                 Their builds with API-key models use the key connected in Settings
-                {isClientRole(user.role) ? ", even while they must use their own AI plan" : ""}.
+                {user.role === "customer" ? ", even while customers must use their own AI plan" : ""}.
               </p>
             </div>
             {editable ? (
@@ -2453,7 +2404,7 @@ function WorkspaceAccess({
           </div>
         )}
 
-        {user.workspace_ai && !isOwner && (
+        {user.workspace_ai && !superAdmin && (
           <div className="mt-12">
             <label htmlFor={limitId} className="text-[12px] text-[var(--lm-ink-3)]">
               Monthly build limit
@@ -2503,7 +2454,7 @@ function WorkspaceAccess({
           <dl className="mt-10 grid grid-cols-2 gap-x-12 gap-y-8">
             <Detail label="Builds this month">
               {user.workspace_ai_builds}
-              {!isOwner && user.workspace_ai_limit != null ? ` of ${user.workspace_ai_limit}` : ""}
+              {!superAdmin && user.workspace_ai_limit != null ? ` of ${user.workspace_ai_limit}` : ""}
             </Detail>
             <Detail label="Last build">{user.workspace_ai_last_build_at ? timeAgo(user.workspace_ai_last_build_at) : "—"}</Detail>
           </dl>
@@ -2520,7 +2471,7 @@ function WorkspaceAccess({
             <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
             <span>
               No workspace AI key is connected yet, so they can&apos;t build with it.{" "}
-              {viewerIsOwner ? "Connect one in Settings." : "The Owner connects it in Settings."}
+              {viewerIsSuperAdmin ? "Connect one in Settings." : "A Super Admin connects it in Settings."}
             </span>
           </p>
         )}

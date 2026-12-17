@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { configuredApiProviders, providerModels } from '@/lib/ai/api-provider-server';
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { authForRequest, CLAUDE_CODE_REQUIRED, type AiAccess } from '@/lib/auth/server';
-import { isClientRole } from '@/lib/auth/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +24,7 @@ export async function GET(request: NextRequest) {
     if (error || !data) return answer({ providers: [], error: 'Sign in to AI Studio to continue.', reason: 'signed_out' }, 401);
     const access = data as AiAccess;
     // As checkAiAccess in lib/auth/server.ts: the workspace AI key never covers these models
-    if (isClientRole(access.role) && access.require_claude_code) {
+    if (access.role === 'customer' && access.require_claude_code) {
       return answer({ providers: [], error: CLAUDE_CODE_REQUIRED, reason: 'claude_code_required' }, 403);
     }
     blocked = access.blocked_models ?? [];

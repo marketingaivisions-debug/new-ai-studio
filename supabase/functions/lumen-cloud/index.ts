@@ -296,17 +296,8 @@ async function caller(req: Request): Promise<Who> {
 }
 
 async function can(who: Who, permission: string) {
-  // The database decides: the role's permissions, with the Owner's changes for this person
-  const { data, error } = await db.rpc("actor_can", { p_actor: who.id, p_permission: permission });
-  if (error) {
-    console.error("actor_can:", error.message);
-    throw new Fail(503, "Couldn't check your permissions. Try again in a moment.");
-  }
-  return data === true;
-}
-
-async function mayPublish(who: Who) {
-  if (!(await can(who, "sites.publish"))) throw new Fail(403, "Publishing is turned off for your account. Ask the owner of this workspace to turn it on.", "publish_off");
+  const { data } = await db.from("role_permissions").select("permission").eq("role", who.role).eq("permission", permission).maybeSingle();
+  return !!data;
 }
 
 async function ownSite(userId: string, siteId: unknown) {
@@ -1041,7 +1032,7 @@ async function teamsFor(scope: Scope, token: string): Promise<{ open: Team[]; na
 }
 
 async function mayManage(who: Who) {
-  if (!(await can(who, "settings.manage"))) throw new Fail(403, "Only the Owner can change the workspace's hosting.", "forbidden");
+  if (!(await can(who, "settings.manage"))) throw new Fail(403, "Only an admin who manages settings can change the workspace's hosting.", "forbidden");
 }
 
 async function audit(who: Who, action: string, details: Record<string, unknown>) {
@@ -1052,13 +1043,7 @@ async function audit(who: Who, action: string, details: Record<string, unknown>)
 
 /** What every signed-in person may know: whether they can publish, and where their sites would go */
 async function status(who: Who) {
-  const [own, ws, manage, mayPublishNow, mayAddDomains] = await Promise.all([
-    account("own", who.id),
-    account("workspace"),
-    can(who, "settings.manage"),
-    can(who, "sites.publish"),
-    can(who, "sites.domains"),
-  ]);
+  const [own, ws, manage] = await Promise.all([account("own", who.id), account("workspace"), can(who, "settings.manage")]);
   const acct = usable(own) ?? usable(ws);
   return {
     configured: !!acct,
@@ -1066,8 +1051,6 @@ async function status(who: Who) {
     own: own?.token ? { name: own.name, hint: own.hint } : null,
     suffix: acct ? suffixOf(acct) : FREE,
     canManage: manage,
-    canPublish: mayPublishNow,
-    canDomains: mayAddDomains,
     limits: LIMITS,
   };
 }
@@ -1236,21 +1219,16 @@ Deno.serve(async (req) => {
       case "check_address":
         return json(await checkAddress(userId, body));
       case "create_site":
-        await mayPublish(who);
         return json(await createSite(userId, body.name, body.address));
       case "set_address":
         return json(await setAddress(userId, body));
       case "publish":
-        await mayPublish(who);
         return json(await publish(userId, body));
       case "unpublish":
         return json(await unpublish(userId, body));
       case "deployment_status":
         return json(await deploymentStatus(userId, body));
       case "add_domain":
-        if (!(await can(who, "sites.domains"))) {
-          throw new Fail(403, "Custom domains are turned off for your account. Ask the owner of this workspace to turn them on.", "domains_off");
-        }
         return json(await addDomain(userId, body));
       case "check_domain":
         return json(await checkDomain(userId, body));

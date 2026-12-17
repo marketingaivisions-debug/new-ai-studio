@@ -7,7 +7,6 @@ import {
   ALIVE_COOKIE,
   LUMEN_AUTH_KEY,
   LUMEN_AUTH_URL,
-  OWN_APP_PERMISSIONS,
   REMEMBER_COOKIE,
   authEnabled,
   type LumenRole,
@@ -73,45 +72,6 @@ export function useLumenProfile() {
   }, [user, version]);
   return { user, profile, reload: () => setVersion((v) => v + 1) };
 }
-
-let permissionsRequest: { user: string; answer: Promise<string[] | null> } | null = null;
-
-/**
- * What the signed-in person may do: their role's permissions, with the Owner's changes for them. Undefined
- * while loading, null when it couldn't be asked. Only for what to show: the database and the server check
- * every action themselves.
- */
-export function useMyPermissions() {
-  const user = useLumenUser();
-  const [list, setList] = useState<string[] | null | undefined>(undefined);
-  const id = user?.id;
-  useEffect(() => {
-    if (user === undefined) return;
-    if (!id) {
-      setList(null);
-      return;
-    }
-    if (permissionsRequest?.user !== id) {
-      const answer = Promise.resolve(authClient()!.rpc('my_permissions')).then(
-        ({ data, error }) => (error || !Array.isArray(data) ? null : (data as string[])),
-        () => null,
-      );
-      const mine = { user: id, answer };
-      permissionsRequest = mine;
-      // A failed question isn't remembered: the next view asks again
-      answer.then((a) => a === null && permissionsRequest === mine && (permissionsRequest = null));
-    }
-    let alive = true;
-    permissionsRequest.answer.then((a) => alive && setList(a));
-    return () => {
-      alive = false;
-    };
-  }, [user, id]);
-  return list;
-}
-
-/** Whether any part of the admin panel is open to someone with these permissions. */
-export const opensAdmin = (permissions: string[] | null | undefined) => !!permissions?.some((p) => !OWN_APP_PERMISSIONS.includes(p));
 
 export type ClaimResult =
   | { status: 'ok'; role: LumenRole; must_change_password?: boolean }

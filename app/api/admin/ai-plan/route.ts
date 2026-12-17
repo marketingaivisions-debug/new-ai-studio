@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
  * when they leave or connected the wrong account. It also frees their AI account, so its owner can connect
  * it again. POST { userId }.
  *
- * The database function checks the admin may manage AI accounts (and, for another admin, is the Owner),
+ * The database function checks the admin may manage AI accounts (and, for another admin, is a Super Admin),
  * marks the plan signed out and records it in the activity log; only then is the sign-in removed from the
  * server, with the program's own sign-out. Admins can sign a plan out, never in: each person connects
  * their own plan.

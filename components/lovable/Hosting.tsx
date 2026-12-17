@@ -531,18 +531,6 @@ export function HostingSettings({ site }: { site: Site | null }) {
 }
 
 /** When asking about hosting failed (offline, or the service is down): say so, and let them ask again */
-/** Shown where publishing would be, when the Owner switched it off for this person */
-export function PublishingOff({ live }: { live?: boolean }) {
-  return (
-    <div role="status" className="rounded-14 border border-[var(--lm-line)] bg-[var(--lm-chip)] p-14 text-[13px] text-[var(--lm-ink-2)]">
-      <div className="text-[14px] font-semibold text-[var(--lm-ink)]">Publishing is turned off for your account</div>
-      <p className="mt-4 leading-[19px]">
-        {live ? 'Your site stays online as it is. ' : 'Your app keeps working in the preview. '}Ask the owner of this workspace to turn publishing on.
-      </p>
-    </div>
-  );
-}
-
 export function CloudUnreachable() {
   return (
     <div role="alert" className="rounded-14 border border-[var(--lm-line)] bg-[var(--lm-bg)] p-16 text-[13px] text-[var(--lm-ink-2)]">

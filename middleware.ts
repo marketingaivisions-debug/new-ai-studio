@@ -16,11 +16,11 @@ import {
  *   - the session is valid,
  *   - the account is approved by an admin,
  *   - this session is the account's one active device (signing in elsewhere ends this one),
- *   - and, for /admin and its APIs, the account has admin rights (the Owner's, an admin role's, or given by the Owner).
+ *   - and, for /admin, the account has an admin role.
  * Otherwise pages go to /login with the reason, and APIs answer 401/403.
  */
 
-type SessionState = { status: string; role: string | null; active: boolean; admin?: boolean; must_change_password?: boolean };
+type SessionState = { status: string; role: string | null; active: boolean; must_change_password?: boolean };
 
 // Short cache of good answers so busy pages don't ask the database on every request.
 // Bad answers are never cached, so a sign-out or suspension takes effect within seconds.
@@ -117,11 +117,8 @@ export async function middleware(request: NextRequest) {
     return res;
   }
 
-  if (state.admin !== true) {
-    if (pathname.startsWith('/api/admin')) {
-      return NextResponse.json({ success: false, error: "Your account can't open the admin area." }, { status: 403 });
-    }
-    if (pathname === '/admin' || pathname.startsWith('/admin/')) return NextResponse.redirect(new URL('/', request.url));
+  if (pathname.startsWith('/admin') && (!state.role || state.role === 'customer')) {
+    return NextResponse.redirect(new URL('/', request.url));
   }
 
   return response;

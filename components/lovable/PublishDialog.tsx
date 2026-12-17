@@ -25,7 +25,7 @@ import {
   type SiteDomain,
 } from '@/lib/cloud/sites-client';
 import { clearPublishError, startPublish, usePublishRun, useShowsPublish, watchPublish } from '@/lib/cloud/publish-run';
-import { ADDRESS_CODES, AddressField, CloudUnreachable, HostingSettings, HostingSetup, PublishingOff, type AddressState } from './Hosting';
+import { ADDRESS_CODES, AddressField, CloudUnreachable, HostingSettings, HostingSetup, type AddressState } from './Hosting';
 
 type Tab = 'publish' | 'domains' | 'hosting';
 
@@ -209,8 +209,6 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
             <CloudUnreachable />
           ) : tab === 'hosting' ? (
             <HostingSettings site={site} />
-          ) : cloud.canPublish === false && tab === 'publish' ? (
-            <PublishingOff live={!!liveUrl} />
           ) : !cloud.configured ? (
             <HostingSetup canManage={cloud.canManage} onUseOwn={() => setTab('hosting')} />
           ) : tab === 'publish' ? (
@@ -542,9 +540,7 @@ export function DomainsSection({ site, onChange }: { site: Site | null; onChange
     <div className="flex flex-col gap-14">
       <AddressCard site={site} onChange={onChange} />
 
-      {cloud?.canDomains === false ? (
-        <p className="text-[13px] text-[var(--lm-ink-2)]">Connecting a domain of your own is turned off for your account. Ask the owner of this workspace to turn it on.</p>
-      ) : live ? (
+      {live ? (
         <div>
           <div className="text-[13px] font-medium">Your own domain</div>
           <form onSubmit={add} className="flex gap-8 mt-6">

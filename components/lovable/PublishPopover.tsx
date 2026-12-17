@@ -10,7 +10,7 @@ import { addressOf, cloudCall, everPublished, hostOf, labelOf, labelProblem, pri
 import { usePublishCheck } from '@/lib/cloud/publish-check';
 import { clearPublishError, clearPublishLive, startPublish, usePublishRun, useShowsPublish, watchPublish } from '@/lib/cloud/publish-run';
 import { confirmDialog } from '@/lib/ui/confirm';
-import { ADDRESS_CODES, AddressField, CloudUnreachable, HostingSetup, PublishingOff, useAddressCheck, type AddressState } from './Hosting';
+import { ADDRESS_CODES, AddressField, CloudUnreachable, HostingSetup, useAddressCheck, type AddressState } from './Hosting';
 import { AddressForm } from './PublishDialog';
 import { presetRange } from './more/ui';
 import LiveView from './publish/LiveView';
@@ -127,7 +127,7 @@ export default function PublishPopover({
   const offline = site?.status === 'offline';
   const online = !fresh && !offline && !!site?.production_url;
   const liveUrl = site ? primaryUrl(site) : '';
-  const ready = !!cloud?.configured && cloud.canPublish !== false;
+  const ready = !!cloud?.configured;
   const name = site?.name || defaultName;
   const suffix = (site && suffixOfAddress(site.address)) || cloud?.suffix || 'vercel.app';
 
@@ -334,7 +334,7 @@ export default function PublishPopover({
                 )}
               </div>
 
-              {cloud === null ? <CloudUnreachable /> : cloud?.canPublish === false ? <PublishingOff live={online} /> : cloud && !cloud.configured ? <HostingSetup compact canManage={cloud.canManage} onUseOwn={() => full('hosting')} /> : null}
+              {cloud === null ? <CloudUnreachable /> : cloud && !cloud.configured ? <HostingSetup compact canManage={cloud.canManage} onUseOwn={() => full('hosting')} /> : null}
 
               <div>
                 <div className="flex items-center justify-between mb-6">
@@ -343,8 +343,7 @@ export default function PublishPopover({
                     type="button"
                     className="text-[13px] font-medium text-[var(--lm-brand)] inline-flex items-center gap-4 hover:underline disabled:opacity-50 disabled:no-underline"
                     onClick={() => full('domains')}
-                    disabled={!ready || cloud?.canDomains === false}
-                    title={cloud?.canDomains === false ? 'Custom domains are turned off for your account' : undefined}
+                    disabled={!ready}
                   >
                     <Plus className="w-13 h-13" /> Add domain
                   </button>

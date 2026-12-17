@@ -278,11 +278,8 @@ export interface CloudStatus {
   own?: { name: string; hint: string } | null;
   /** What follows the name in a new site's address */
   suffix?: string;
-  /** May set up the workspace's hosting (the Owner) */
+  /** May set up the workspace's hosting (an admin who manages settings) */
   canManage?: boolean;
-  /** False when the Owner turned publishing, or custom domains, off for this person */
-  canPublish?: boolean;
-  canDomains?: boolean;
 }
 
 /**

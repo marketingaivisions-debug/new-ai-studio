@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import type { NextRequest } from 'next/server';
 import { modelAccessKey, modelAccessName, normalizeModel } from '@/config/app.config';
 import { CLAUDE_ONLY_MESSAGE, providerAllowed } from '@/lib/ai/provider-policy';
-import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, isClientRole, type LumenRole } from './config';
+import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, type LumenRole } from './config';
 
 /**
  * A Supabase client acting as the signed-in person, from the request's cookies.
@@ -27,7 +27,7 @@ export interface AiAccess {
   ai_paused: boolean;
   ai_paused_reason: string | null;
   require_claude_code: boolean;
-  /** Models turned off for this person's role (modelAccessKey ids); always empty for the Owner */
+  /** Models turned off for this person's role (modelAccessKey ids); always empty for Super Admins */
   blocked_models?: string[];
   /**
    * The AI account linked to this person: the one they connected themselves (report_claude_connection).
@@ -41,7 +41,7 @@ export interface AiAccess {
 
 export interface WorkspaceAiAccess {
   connected: boolean;
-  /** An admin lets them use it (the Owner always may) */
+  /** An admin lets them use it (Super Admins always may) */
   allowed: boolean;
   /** Monthly build limit; null means no limit */
   limit: number | null;
@@ -59,9 +59,9 @@ export const CLAUDE_CODE_REQUIRED =
 /**
  * Whether this person may run AI with `model`. Enforced on the server for every AI request:
  * - an admin can pause someone's AI use;
- * - when "require own AI plan" is on, customers and super admins (client roles) can only use their own plan, or the workspace AI key
+ * - when "require own AI plan" is on, customers can only use their own plan, or the workspace AI key
  *   when an admin lets them (lib/ai/workspace-key.ts picks the key and counts the build);
- * - admins can turn models off per role (the Owner always keeps every model).
+ * - admins can turn models off per role (Super Admins always keep every model).
  * Staff roles keep every option the role rules allow. Each person connects their own AI plan themselves;
  * checkAiAccount (lib/auth/ai-account.ts) makes sure it isn't someone else's.
  */
@@ -85,7 +85,7 @@ export async function checkAiAccess(
       reason: 'ai_paused',
     };
   }
-  if (isClientRole(access.role) && access.require_claude_code && !model.startsWith('claude-code/') && !usesWorkspaceKey(access, model)) {
+  if (access.role === 'customer' && access.require_claude_code && !model.startsWith('claude-code/') && !usesWorkspaceKey(access, model)) {
     return { ok: false, status: 403, error: CLAUDE_CODE_REQUIRED, reason: 'claude_code_required' };
   }
   // Once any model is turned off for a role, that role may only use models from the menu, so another

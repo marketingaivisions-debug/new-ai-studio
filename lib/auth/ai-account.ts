@@ -65,11 +65,11 @@ export async function reportPlanConnection(request: NextRequest, s: EngineStatus
   return !error;
 }
 
-type Verdict = { verdict: 'ok' | 'taken' | 'wrong'; assigned?: string | null };
+type Verdict = { verdict: 'ok' | 'taken' };
 
 /**
  * Before a build with the person's own AI plan. Each person connects their own plan themselves (no admin
- * step), and the AI account they connect becomes theirs, unless the Owner assigned them one: then only that one. The one rule: the account signed in (on this
+ * step), and the AI account they connect becomes theirs. The one rule: the account signed in (on this
  * computer, or in their own folder on this server) must not already be connected to another AI Studio
  * account, because each AI account belongs to one person at a time. The AI tab shows the same rule
  * (verify_ai_account).
@@ -116,14 +116,6 @@ export async function checkAiAccount(request: NextRequest): Promise<{ ok: true }
         error: home
           ? `Your connected AI plan (${v.email}) is already connected to another AI Studio account, and each AI account can belong to one person. Open More, then AI, and connect your own account. If it is yours, disconnect it on the other AI Studio account first.`
           : `The AI account signed in on this computer (${v.email}) is already connected to another AI Studio account, and each AI account can belong to one person. Open More, then AI, and sign in with your own account.`,
-      };
-    }
-    if (v.result.verdict === 'wrong') {
-      forgetPlanStatus(home);
-      return {
-        ok: false,
-        reason: 'ai_account_wrong',
-        error: `The Owner of this workspace assigned you the AI account ${v.result.assigned}, but you are signed in with ${v.email}. Open More, then AI, disconnect, and connect ${v.result.assigned}.`,
       };
     }
     return { ok: true };

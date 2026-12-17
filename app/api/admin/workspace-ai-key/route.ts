@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
  * The workspace AI key, for Admin → Settings.
  * GET: its status. POST { action: 'connect', key } checks the key with Anthropic, encrypts it here and
  * saves only the ciphertext; POST { action: 'test' } checks the saved key again. DELETE removes it.
- * Connecting, testing and removing need the Owner (settings.manage); the database checks it again.
+ * Connecting, testing and removing need a Super Admin (settings.manage); the database checks it again.
  * The key, encrypted or not, is never sent back to the browser.
  */
 
@@ -31,7 +31,7 @@ type DbStatus = {
   members: number;
   builds_month: number;
   at_limit: number;
-  /** Only for the Owner; never passed on */
+  /** Only for Super Admins; never passed on */
   ciphertext?: string;
 };
 
@@ -88,8 +88,8 @@ export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => null)) as { action?: string; key?: unknown } | null;
 
   // Ask before the key goes anywhere, so nobody else can use this server to try out keys
-  const { data: allowed } = await sb.rpc('has_permission', { p_permission: 'settings.manage' });
-  if (allowed !== true) return fail(403, 'Only the Owner can change the workspace AI key.');
+  const { data: superAdmin } = await sb.rpc('has_permission', { p_permission: 'settings.manage' });
+  if (superAdmin !== true) return fail(403, 'Only a Super Admin can change the workspace AI key.');
 
   if (body?.action === 'connect') {
     const apiKey = typeof body.key === 'string' ? body.key.trim() : '';

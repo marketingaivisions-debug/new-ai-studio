@@ -3,11 +3,10 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import { authForRequest, CLAUDE_CODE_REQUIRED, type AiAccess } from '@/lib/auth/server';
-import { isClientRole } from '@/lib/auth/config';
 import { getUserAnthropicKey } from './request-keys';
 
 /**
- * The workspace AI key: one Anthropic API key the Owner connects in Admin → Settings. People an
+ * The workspace AI key: one Anthropic API key a Super Admin connects in Admin → Settings. People an
  * admin chooses can build with it, each with an optional monthly build limit (the database counts
  * builds and enforces the limit: use_workspace_ai).
  *
@@ -124,7 +123,7 @@ export async function anthropicForBuild(
   fallback: AnthropicClient,
   { count }: { count: boolean },
 ): Promise<AnthropicChoice> {
-  const workspaceOnly = !!access && isClientRole(access.role) && access.require_claude_code;
+  const workspaceOnly = access?.role === 'customer' && access.require_claude_code;
 
   const ownKey = workspaceOnly ? undefined : getUserAnthropicKey(request);
   if (ownKey) return { ok: true, source: 'own_key', client: createAnthropic({ apiKey: ownKey, baseURL: anthropicBaseURL() }) };
