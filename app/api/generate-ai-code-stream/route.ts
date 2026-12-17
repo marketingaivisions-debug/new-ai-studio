@@ -3,7 +3,7 @@ import { createGroq } from '@ai-sdk/groq';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { streamText } from 'ai';
+import { generateText, streamText } from 'ai';
 import { selectFilesForEdit, getFileContents, formatFilesForAI } from '@/lib/context-selector';
 import { executeSearchPlan, formatSearchResultsForAI, selectTargetFile } from '@/lib/file-search-executor';
 import { FileManifest } from '@/types/file-manifest';
@@ -15,6 +15,7 @@ import { apiChatModel, apiEnvForRequest } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
 import { hideProviderNames } from '@/lib/ai/brand';
+import { cleanBrief, DESIGN_QUALITY_RULES, POLISH_SYSTEM, shouldPolish, withBrief } from '@/lib/ai/prompt-polish';
 import { freeChatModel } from '@/lib/ai/free-ai-server';
 import { getSupabaseContext, listTables, supabaseSystemPrompt, type TableInfo } from '@/lib/cloud/supabase';
 import { connectorsSystemPrompt } from '@/lib/cloud/connectors';
@@ -1112,6 +1113,8 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
         // Server functions, and the services and secrets saved for this app's published site
         systemPrompt += connectorsSystemPrompt(connectorList);
         systemPrompt += START_PAGE_PROMPT;
+        // New apps: the design rules every polished build follows (lib/ai/prompt-polish.ts)
+        if (!isEdit) systemPrompt += DESIGN_QUALITY_RULES;
 
         // Build full prompt with context
         let fullPrompt = prompt;
@@ -1541,6 +1544,48 @@ It's better to have 3 complete files than 10 incomplete files.`
           };
         }
         
+        // Prompt polishing (lib/ai/prompt-polish.ts): a short request for a new app becomes a detailed design
+        // brief first, written by the same AI the person picked. Any failure just builds from their own words.
+        if (shouldPolish(prompt, { isEdit })) {
+          await sendProgress({ type: 'status', message: 'Planning the design...' });
+          let draft: string | null = null;
+          try {
+            if (subscription) {
+              let text = '';
+              for await (const chunk of streamWithSubscription({
+                engine: subscription.engine,
+                model: subscription.model,
+                system: POLISH_SYSTEM,
+                prompt: `Request: ${prompt}`,
+                home: planHome,
+                timeoutMs: 90_000,
+              })) {
+                text += chunk;
+                if (text.length > 12_000) break;
+              }
+              draft = text;
+            } else {
+              const polished = await generateText({
+                model: streamOptions.model,
+                system: POLISH_SYSTEM,
+                prompt: `Request: ${prompt}`,
+                maxOutputTokens: 1500,
+                abortSignal: AbortSignal.timeout(45_000),
+              });
+              draft = polished.text;
+            }
+          } catch (polishError) {
+            console.warn('[generate-ai-code-stream] Prompt polishing skipped:', (polishError as Error)?.message);
+          }
+          const brief = cleanBrief(draft);
+          if (brief) {
+            const content: string = streamOptions.messages[1].content;
+            streamOptions.messages[1].content = withBrief(fullPrompt, brief) + content.slice(fullPrompt.length);
+            // Admins see the brief in the chat; customers only see the better result
+            if (access.access?.role !== 'customer') await sendProgress({ type: 'brief', text: brief });
+          }
+        }
+
         // The person's pictures go with their message: parts the AI can look at (API models), or the same
         // pictures handed to their own AI program (streamWithSubscription)
         const userText: string = streamOptions.messages[1].content;

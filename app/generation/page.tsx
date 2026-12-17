@@ -2492,6 +2492,9 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                 
                 if (data.type === 'status') {
                   setGenerationProgress(prev => ({ ...prev, status: data.message }));
+                } else if (data.type === 'brief' && typeof data.text === 'string') {
+                  // Only admins get this: the design brief the build follows (lib/ai/prompt-polish.ts)
+                  addChatMessage(`Design brief for this build (only admins see this):\n\n${data.text}`, 'system');
                 } else if (data.type === 'thinking') {
                   setGenerationProgress(prev => ({ 
                     ...prev, 
@@ -3718,6 +3721,9 @@ Focus on the key sections and content, making it clean and modern.`;
                 
                 if (data.type === 'status') {
                   setGenerationProgress(prev => ({ ...prev, status: data.message }));
+                } else if (data.type === 'brief' && typeof data.text === 'string') {
+                  // Only admins get this: the design brief the build follows (lib/ai/prompt-polish.ts)
+                  addChatMessage(`Design brief for this build (only admins see this):\n\n${data.text}`, 'system');
                 } else if (data.type === 'thinking') {
                   setGenerationProgress(prev => ({ 
                     ...prev, 
