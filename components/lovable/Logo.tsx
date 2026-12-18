@@ -1,8 +1,10 @@
+import Image from 'next/image';
 import Link from 'next/link';
 import { brand } from '@/config/brand';
+import companyLogo from './brand/marketing-ai-os.webp';
 
 /*
- * Marketing AI Studio mark: a compass-rose north star on a deep blue-to-violet tile.
+ * AI Studio mark (chat replies and loading screens): a compass-rose north star on a deep blue-to-violet tile.
  * The long north-south rays make it a guiding star (a marketing team's "north star"),
  * the faceted rays catch light from the top left, and a soft glow sits behind them.
  *
@@ -27,21 +29,27 @@ export function LogoMark({ size = 24 }: { size?: number }) {
   );
 }
 
-// "Marketing" from "Marketing AI Studio"; the short name gets the gradient
-const kicker = brand.name.endsWith(brand.shortName) ? brand.name.slice(0, -brand.shortName.length).trim() : '';
-
-/** The mark plus the name: "MARKETING" in spaced capitals, "AI Studio" in the blue-to-violet gradient. */
-export default function Logo({ href = '/', showName = true }: { href?: string; showName?: boolean }) {
+/** The product name, "AI Studio", in the blue-to-violet gradient. */
+export default function Logo({ href = '/' }: { href?: string }) {
   return (
     <Link href={href} className="lm-logo" aria-label={`${brand.name} home`}>
-      <LogoMark size={26} />
-      {showName && (
-        <span className="lm-wordmark">
-          {kicker && <span className="lm-wordmark-kicker">{kicker}</span>}
-          {kicker && ' '}
-          <span className="lm-wordmark-name">{brand.shortName}</span>
-        </span>
-      )}
+      <span className="lm-wordmark-name">{brand.name}</span>
+    </Link>
+  );
+}
+
+/**
+ * The product and who makes it, for the sign-in pages: "AI Studio" large, "from" and the company's logo under it.
+ * The picture is imported (not in /public) so it also loads before signing in.
+ */
+export function BrandLockup({ href = '/' }: { href?: string }) {
+  return (
+    <Link href={href} className="lm-logo lm-lockup" aria-label={`${brand.name} from ${brand.company}, home`}>
+      <span className="lm-wordmark-name">{brand.name}</span>
+      <span className="lm-lockup-from">
+        from
+        <Image src={companyLogo} alt="" className="lm-lockup-company" unoptimized priority />
+      </span>
     </Link>
   );
 }

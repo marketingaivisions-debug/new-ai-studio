@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Check, Eye, EyeOff, Info, Loader2, Sparkles } from 'lucide-react';
 import { brand } from '@/config/brand';
-import Logo from '@/components/lovable/Logo';
+import { BrandLockup } from '@/components/lovable/Logo';
 import { PASSWORD_RULES } from '@/lib/auth/browser';
 import { useDialogFocus } from '@/lib/a11y/useDialogFocus';
 
@@ -13,8 +13,9 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
     <div className="lm-app min-h-screen relative overflow-x-clip flex flex-col">
       <div className="lm-sky" aria-hidden />
       <header className="relative z-10">
-        <div className="max-w-[1200px] mx-auto px-20 h-64 flex items-center">
-          <Logo />
+        {/* On the same centre line as the card below it */}
+        <div className="px-16 pt-28 pb-24 sm:pt-36 flex justify-center">
+          <BrandLockup />
         </div>
       </header>
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-16 pb-56">

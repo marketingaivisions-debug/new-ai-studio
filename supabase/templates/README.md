@@ -1,4 +1,4 @@
-# Marketing AI Studio auth emails
+# AI Studio auth emails
 
 Branded versions of the emails Supabase Auth sends. Supabase only lets you edit them
 after custom SMTP is set up (Authentication → Emails → SMTP Settings).
@@ -29,12 +29,12 @@ For each template below, set the subject, paste the file into **Source**, and sa
 
 | Supabase template    | File                    | Subject                                          |
 | -------------------- | ----------------------- | ------------------------------------------------ |
-| Confirm sign up      | `confirmation.html`     | Confirm your email for Marketing AI Studio       |
-| Invite user          | `invite.html`           | You're invited to Marketing AI Studio            |
-| Magic link           | `magic_link.html`       | Your Marketing AI Studio sign-in link            |
-| Change email address | `email_change.html`     | Confirm your new email for Marketing AI Studio   |
-| Reset password       | `recovery.html`         | Reset your Marketing AI Studio password          |
-| Reauthentication     | `reauthentication.html` | Your Marketing AI Studio verification code       |
+| Confirm sign up      | `confirmation.html`     | Confirm your email for AI Studio                 |
+| Invite user          | `invite.html`           | You're invited to AI Studio                      |
+| Magic link           | `magic_link.html`       | Your AI Studio sign-in link                      |
+| Change email address | `email_change.html`     | Confirm your new email for AI Studio             |
+| Reset password       | `recovery.html`         | Reset your AI Studio password                    |
+| Reauthentication     | `reauthentication.html` | Your AI Studio verification code                 |
 
 The file names match the Supabase CLI's template keys (`[auth.email.template.<name>]`
 in `config.toml`), in case the project moves to the CLI later.
@@ -54,7 +54,7 @@ in `config.toml`), in case the project moves to the CLI later.
 
 ## Writing rules
 
-- Keep the files ASCII: write `&rsquo;`, `&middot;` and `&#10022;` (the star) as entities.
+- Keep the files ASCII: write `&rsquo;` and `&middot;` as entities.
 - Inline styles only, table layout, no images or web fonts: Gmail, Outlook and Apple Mail
   all render it the same way, and nothing depends on a hosted logo file.
 - Supabase variables: `{{ .ConfirmationURL }}`, `{{ .Token }}`, `{{ .Email }}`,
