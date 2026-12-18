@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowRight, Check, Copy, Globe, Loader2, Palette, Plus, Wand2, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Check, Copy, Globe, Loader2, Palette, Wand2, X, type LucideIcon } from "lucide-react";
 import { appConfig } from "@/config/app.config";
 import { brand } from "@/config/brand";
 import PromptComposer from "@/components/lovable/PromptComposer";
@@ -83,7 +83,7 @@ function StartMenu({ mode, onMode }: { mode: Mode; onMode: (mode: Mode) => void 
         aria-label={mode === "clone" ? "Cloning a website. Choose how to start" : "Choose how to start"}
         title="Choose how to start"
       >
-        {mode === "clone" ? <Globe className="w-16 h-16" /> : <Plus className="w-18 h-18" />}
+        {mode === "clone" ? <Globe className="w-16 h-16" /> : <Wand2 className="w-16 h-16" />}
       </button>
       {open && (
         <div role="menu" aria-label="How to start" className="lm-card absolute left-0 bottom-[calc(100%+8px)] z-50 w-[272px] max-w-[calc(100vw-56px)] p-6 !rounded-14 lm-pop-in">
