@@ -1,6 +1,7 @@
 import { Sandbox } from '@vercel/sandbox';
 import { SandboxProvider, SandboxInfo, CommandResult } from '../types';
 import { withStudioBridge } from '@/lib/sandbox/studio-bridge';
+import { STARTER_APP } from '@/lib/sandbox/starter-app';
 // SandboxProviderConfig available through parent class
 
 /** Vercel ends a sandbox after this long (set when it is created) */
@@ -454,22 +455,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     await this.writeFile('src/main.jsx', mainJsx);
     
     // Create src/App.jsx
-    const appJsx = `function App() {
-  return (
-    <div className="min-h-screen bg-gray-900 text-white flex items-center justify-center p-4">
-      <div className="text-center max-w-2xl">
-        <p className="text-lg text-gray-400">
-          Vercel Sandbox Ready<br/>
-          Start building your React app with Vite and Tailwind CSS!
-        </p>
-      </div>
-    </div>
-  )
-}
-
-export default App`;
-    
-    await this.writeFile('src/App.jsx', appJsx);
+    await this.writeFile('src/App.jsx', STARTER_APP);
     
     // Create src/index.css
     const indexCss = `@tailwind base;

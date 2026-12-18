@@ -6,6 +6,7 @@ import path from 'path';
 import { SandboxProvider, SandboxInfo, CommandResult } from '../types';
 import { appConfig } from '@/config/app.config';
 import { withStudioBridge } from '@/lib/sandbox/studio-bridge';
+import { STARTER_APP } from '@/lib/sandbox/starter-app';
 
 /**
  * Local sandbox: runs the generated Vite + React app on this computer, so Lumen
@@ -290,15 +291,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <App />
   </React.StrictMode>,
 )`,
-      'src/App.jsx': `function App() {
-  return (
-    <div className="min-h-screen bg-gray-900 text-white flex items-center justify-center p-4">
-      <p className="text-lg text-gray-400 text-center">Sandbox ready<br/>Start building your React app with Vite and Tailwind CSS!</p>
-    </div>
-  )
-}
-
-export default App`,
+      'src/App.jsx': STARTER_APP,
       'src/index.css': `@tailwind base;
 @tailwind components;
 @tailwind utilities;

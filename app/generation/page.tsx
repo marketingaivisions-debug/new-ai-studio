@@ -1188,17 +1188,24 @@ function AISandboxPage() {
     }
   };
 
-  const sandboxCreationRef = useRef<boolean>(false);
+  // The preview being started right now, and the saved project it is for (null: a new one)
+  const sandboxCreationRef = useRef<{ forProject: string | null; run: Promise<SandboxData> } | null>(null);
   
-  /** A new preview server; with `forProject`, the one still running when it has that project in it */
-  const createSandbox = async (fromHomeScreen = false, forProject: string | null = null) => {
-    // Prevent duplicate sandbox creation
-    if (sandboxCreationRef.current) {
-      console.log('[createSandbox] Sandbox creation already in progress, skipping...');
-      return null;
-    }
-    
-    sandboxCreationRef.current = true;
+  /**
+   * A new preview server; with `forProject`, the one still running when it has that project in it. One at a time: whoever asks while the same one is still starting gets that one when it's
+   * ready (a first message sent in those seconds used to get nothing, and the app it built was lost).
+   */
+  const createSandbox = (fromHomeScreen = false, forProject: string | null = null): Promise<SandboxData> => {
+    const going = sandboxCreationRef.current;
+    if (going?.forProject === forProject) return going.run;
+    if (going) return going.run.catch(() => null).then(() => createSandbox(fromHomeScreen, forProject));
+    const run = makeSandbox(fromHomeScreen, forProject).finally(() => {
+      if (sandboxCreationRef.current?.run === run) sandboxCreationRef.current = null;
+    });
+    sandboxCreationRef.current = { forProject, run };
+    return run;
+  };
+  const makeSandbox = async (fromHomeScreen: boolean, forProject: string | null): Promise<SandboxData> => {
     console.log('[createSandbox] Starting sandbox creation...');
     setLoading(true);
     setShowLoadingBackground(true);
@@ -1217,7 +1224,6 @@ function AISandboxPage() {
       console.log('[createSandbox] Response data:', data);
       
       if (data.success) {
-        sandboxCreationRef.current = false; // Reset the ref on success
         console.log('[createSandbox] Setting sandboxData from creation:', data);
         setSandboxData(data); sandboxIdRef.current = data?.sandboxId ?? null;
         updateStatus('Sandbox active', true);
@@ -1274,11 +1280,12 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       updateStatus('Error', false);
       log(`Failed to create sandbox: ${error.message}`, 'error');
       // Opening a project says it on the screen, with a way to try again
-      if (!forProject) addChatMessage(`Failed to create sandbox: ${error.message}`, 'system');
+      const text = `The live preview could not start: ${error.message}`;
+      // (and the chat says it once, not again for every try)
+      if (!forProject) setChatMessages((prev) => (prev.some((m) => m.content === text) ? prev : [...prev, { content: text, type: 'system', timestamp: new Date() }]));
       throw error;
     } finally {
       setLoading(false);
-      sandboxCreationRef.current = false; // Reset the ref
     }
   };
 
@@ -1548,7 +1555,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
           });
           
           // Verify files were actually created by refreshing the sandbox if needed
-          if (sandboxData?.sandboxId && results.filesCreated.length > 0) {
+          if (effectiveSandboxData?.sandboxId && results.filesCreated.length > 0) {
             // Small delay to ensure files are written
             setTimeout(() => {
               // Force refresh the iframe to show new files
@@ -2490,16 +2497,14 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     }
     
     // Start sandbox creation in parallel if needed
-    let sandboxPromise: Promise<void> | null = null;
+    let sandboxPromise: Promise<SandboxData | null> | null = null;
     let sandboxCreating = false;
     
     if (!sandboxData) {
       sandboxCreating = true;
       addChatMessage('Getting your live preview ready while I plan the app.', 'system');
-      sandboxPromise = createSandbox(true).catch((error: any) => {
-        addChatMessage(`Failed to create sandbox: ${error.message}`, 'system');
-        throw error;
-      });
+      // It says in the chat when it fails; it is tried once more when the code is ready
+      sandboxPromise = createSandbox(true).catch(() => null);
     }
     
     // Determine if this is an edit
@@ -2857,21 +2862,12 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         let activeSandboxData = sandboxData;
         if (sandboxPromise) {
           showWork((l) => workStep(l, { kind: 'ready' }, Date.now()));
-          try {
-            const newSandboxData = await sandboxPromise;
-            if (newSandboxData != null) {
-              activeSandboxData = newSandboxData;
-              // Also update the state for future use
-              setSandboxData(newSandboxData); sandboxIdRef.current = (newSandboxData as SandboxData | null)?.sandboxId ?? null;
-            }
-            // Remove the waiting message
-            setChatMessages(prev => prev.filter(msg => msg.content !== 'Waiting for sandbox to be ready...'));
-          } catch {
-            addChatMessage('Sandbox creation failed. Cannot apply code.', 'system');
-            return;
-          }
+          activeSandboxData = (await sandboxPromise) ?? (await createSandbox(true).catch(() => null));
         }
         
+        // Never leave the empty starter page up as if the app had been built
+        if (generatedCode && !activeSandboxData) throw new Error('Your app was written, but the live preview could not start, so it is not showing. Please send your message again.');
+
         if (activeSandboxData && generatedCode) {
           // For new sandbox creations (especially Vercel), add a delay to ensure Vite is ready
           if (sandboxCreating) {

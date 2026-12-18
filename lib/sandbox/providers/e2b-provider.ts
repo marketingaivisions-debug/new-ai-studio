@@ -1,6 +1,7 @@
 import { Sandbox } from '@e2b/code-interpreter';
 import { SandboxProvider, SandboxInfo, CommandResult } from '../types';
 import { withStudioBridge } from '@/lib/sandbox/studio-bridge';
+import { STARTER_APP } from '@/lib/sandbox/starter-app';
 /** The same Vite config the setup script writes, kept here so the edit toolbar's helper can be added */
 const E2B_VITE_CONFIG = `import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -383,20 +384,7 @@ with open('/home/user/app/src/main.jsx', 'w') as f:
 print('✓ src/main.jsx')
 
 # App.jsx
-app_jsx = """function App() {
-  return (
-    <div className="min-h-screen bg-gray-900 text-white flex items-center justify-center p-4">
-      <div className="text-center max-w-2xl">
-        <p className="text-lg text-gray-400">
-          Sandbox Ready<br/>
-          Start building your React app with Vite and Tailwind CSS!
-        </p>
-      </div>
-    </div>
-  )
-}
-
-export default App"""
+app_jsx = """${STARTER_APP}"""
 
 with open('/home/user/app/src/App.jsx', 'w') as f:
     f.write(app_jsx)
