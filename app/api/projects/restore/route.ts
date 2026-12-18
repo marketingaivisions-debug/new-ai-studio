@@ -4,6 +4,7 @@ import { BASE_PACKAGE_JSON } from '@/lib/sandbox/providers/local-provider';
 import { authForRequest } from '@/lib/auth/server';
 import { isSafeProjectPath } from '@/lib/projects/server';
 import { isStudioFile } from '@/lib/ai/app-files';
+import { MAX_FILE_CHARS } from '@/lib/ai/edit-context';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 import { withStudioBridge } from '@/lib/sandbox/studio-bridge';
 
@@ -127,7 +128,7 @@ export async function POST(request: NextRequest) {
       const lastModified = Date.now();
       cache.files = Object.fromEntries(
         written
-          .filter((p) => FOR_AI.test(p) && !isStudioFile(p) && files[p].length < 100_000)
+          .filter((p) => FOR_AI.test(p) && !isStudioFile(p) && files[p].length < MAX_FILE_CHARS)
           .map((p) => [p, { content: files[p], lastModified }])
       );
       cache.lastSync = lastModified;

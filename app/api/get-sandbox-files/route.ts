@@ -4,6 +4,7 @@ import { FileManifest, FileInfo, RouteInfo } from '@/types/file-manifest';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 import { isStudioFile } from '@/lib/ai/app-files';
+import { MAX_FILE_CHARS } from '@/lib/ai/edit-context';
 
 export async function GET(request: NextRequest) {
   const who = await sandboxOwnerForRequest(request);
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
     for (const relativePath of fileList) {
       try {
         const content: string = await provider.readFile(relativePath);
-        if (content.length < 100_000) filesContent[relativePath] = content;
+        if (content.length < MAX_FILE_CHARS) filesContent[relativePath] = content;
       } catch (readError) {
         console.debug('Error reading file:', relativePath, readError);
       }

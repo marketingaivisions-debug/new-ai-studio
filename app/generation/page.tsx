@@ -121,7 +121,7 @@ function AISandboxPage() {
   sandboxIdRef.current = sandboxData?.sandboxId ?? null;
   const [status, setStatus] = useState({ text: 'Not connected', active: false });
   const [responseArea, setResponseArea] = useState<string[]>([]);
-  const [structureContent, setStructureContent] = useState('No sandbox created yet');
+  const [structureContent, setStructureContent] = useState('');
   const [promptInput, setPromptInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => [welcomeMessage()]);
   const [aiChatInput, setAiChatInput] = useState('');
@@ -2325,7 +2325,20 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     return null;
   };
 
+  // A second press of Enter while the checks below run must not send the same message twice. Sending it
+  // again with another model (after switching to the person's own plan) is not a repeat.
+  const sendingRef = useRef<string | null>(null);
   const sendChatMessage = async () => {
+    const key = `${aiModel}\n${aiChatInput}`;
+    if (sendingRef.current === key) return;
+    sendingRef.current = key;
+    try {
+      await sendMessageNow();
+    } finally {
+      if (sendingRef.current === key) sendingRef.current = null;
+    }
+  };
+  const sendMessageNow = async () => {
     const message = aiChatInput.trim();
     if (!message) return;
 
@@ -2402,6 +2415,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     addChatMessage(message, 'user', images.length ? { images } : undefined);
     setAiChatInput('');
     setChatImages([]);
+    sendingRef.current = null;
     
     // Check for special commands
     const lowerMessage = message.toLowerCase().trim();

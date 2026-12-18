@@ -4,9 +4,9 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { generateText, streamText } from 'ai';
-import { selectFilesForEdit, getFileContents, formatFilesForAI } from '@/lib/context-selector';
-import { executeSearchPlan, formatSearchResultsForAI, selectTargetFile } from '@/lib/file-search-executor';
-import { FileManifest } from '@/types/file-manifest';
+import { EditType } from '@/types/file-manifest';
+import { EDIT_RULES, editContext, type EditContext } from '@/lib/ai/edit-context';
+import { projectPath } from '@/lib/ai/app-files';
 import type { ConversationMessage, ConversationEdit } from '@/types/conversation';
 import { appConfig } from '@/config/app.config';
 import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
@@ -15,7 +15,7 @@ import { apiChatModel, apiEnvForRequest } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
 import { hideProviderNames } from '@/lib/ai/brand';
-import { cleanBrief, DESIGN_QUALITY_RULES, POLISH_SYSTEM, shouldPolish, withBrief } from '@/lib/ai/prompt-polish';
+import { cleanBrief, DESIGN_QUALITY_RULES, POLISH_EDIT_SYSTEM, POLISH_SYSTEM, polishEditInput, shouldPolish, withBrief } from '@/lib/ai/prompt-polish';
 import { freeChatModel } from '@/lib/ai/free-ai-server';
 import { getSupabaseContext, listTables, supabaseSystemPrompt, type TableInfo } from '@/lib/cloud/supabase';
 import { CONNECTORS, connectorsSystemPrompt } from '@/lib/cloud/connectors';
@@ -329,328 +329,36 @@ export async function POST(request: NextRequest) {
         
         // No keep-alive needed - sandbox provisioned for 10 minutes
         
-        // Check if we have a file manifest for edit mode
-        let editContext = null;
-        let enhancedSystemPrompt = '';
-        
+        // A change needs the app's current code. It comes from this project's file cache, or straight from its
+        // preview when the cache is empty (after a server restart). Without it the AI could only guess.
+        let current: EditContext | null = null;
         if (isEdit) {
-          console.log('[generate-ai-code-stream] Edit mode detected - starting agentic search workflow');
-          console.log('[generate-ai-code-stream] Has fileCache:', !!me.sandboxState?.fileCache);
-          console.log('[generate-ai-code-stream] Has manifest:', !!me.sandboxState?.fileCache?.manifest);
-          
-          const manifest: FileManifest | undefined = me.sandboxState?.fileCache?.manifest;
-          
-          if (manifest) {
-            await sendProgress({ type: 'status', message: '🔍 Creating search plan...' });
-            
-            const fileContents = me.sandboxState?.fileCache?.files || {};
-            console.log('[generate-ai-code-stream] Files available for search:', Object.keys(fileContents).length);
-            
-            // STEP 1: Get search plan from AI
+          await sendProgress({ type: 'status', message: 'Reading your app...' });
+          const cache = me.sandboxState?.fileCache;
+          let files: Record<string, string | { content: string }> = cache && cache.sandboxId === context?.sandboxId ? cache.files : {};
+          if (!Object.keys(files).length && me.sandboxId && me.sandboxId === context?.sandboxId) {
             try {
-              const intentResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/analyze-edit-intent`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...forwardUserKeyHeaders(request) },
-                body: JSON.stringify({ prompt, manifest, model })
+              const res = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/get-sandbox-files`, {
+                headers: { ...forwardUserKeyHeaders(request) },
               });
-              
-              if (intentResponse.ok) {
-                const { searchPlan } = await intentResponse.json();
-                console.log('[generate-ai-code-stream] Search plan received:', searchPlan);
-                
-                await sendProgress({ 
-                  type: 'status', 
-                  message: `🔎 Searching for: "${searchPlan.searchTerms.join('", "')}"`
-                });
-                
-                // STEP 2: Execute the search plan
-                const searchExecution = executeSearchPlan(searchPlan, 
-                  Object.fromEntries(
-                    Object.entries(fileContents).map(([path, data]) => [
-                      path.startsWith('/') ? path : `/home/user/app/${path}`,
-                      data.content
-                    ])
-                  )
-                );
-                
-                console.log('[generate-ai-code-stream] Search execution:', {
-                  success: searchExecution.success,
-                  resultsCount: searchExecution.results.length,
-                  filesSearched: searchExecution.filesSearched,
-                  time: searchExecution.executionTime + 'ms'
-                });
-                
-                if (searchExecution.success && searchExecution.results.length > 0) {
-                  // STEP 3: Select the best target file
-                  const target = selectTargetFile(searchExecution.results, searchPlan.editType);
-                  
-                  if (target) {
-                    await sendProgress({ 
-                      type: 'status', 
-                      message: `✅ Found code in ${target.filePath.split('/').pop()} at line ${target.lineNumber}`
-                    });
-                    
-                    console.log('[generate-ai-code-stream] Target selected:', target);
-                    
-                    // Create surgical edit context with exact location
-                    // normalizedPath would be: target.filePath.replace('/home/user/app/', '');
-                    // fileContent available but not used in current implementation
-                    // const fileContent = fileContents[normalizedPath]?.content || '';
-                    
-                    // Build enhanced context with search results
-                    enhancedSystemPrompt = `
-${formatSearchResultsForAI(searchExecution.results)}
-
-SURGICAL EDIT INSTRUCTIONS:
-You have been given the EXACT location of the code to edit.
-- File: ${target.filePath}
-- Line: ${target.lineNumber}
-- Reason: ${target.reason}
-
-Make ONLY the change requested by the user. Do not modify any other code.
-User request: "${prompt}"`;
-                    
-                    // Set up edit context with just this one file
-                    editContext = {
-                      primaryFiles: [target.filePath],
-                      contextFiles: [],
-                      systemPrompt: enhancedSystemPrompt,
-                      editIntent: {
-                        type: searchPlan.editType,
-                        description: searchPlan.reasoning,
-                        targetFiles: [target.filePath],
-                        confidence: 0.95, // High confidence since we found exact location
-                        searchTerms: searchPlan.searchTerms
-                      }
-                    };
-                    
-                    console.log('[generate-ai-code-stream] Surgical edit context created');
-                  }
-                } else {
-                  // Search failed - fall back to old behavior but inform user
-                  console.warn('[generate-ai-code-stream] Search found no results, falling back to broader context');
-                  await sendProgress({ 
-                    type: 'status', 
-                    message: '⚠️ Could not find exact match, using broader search...'
-                  });
+              const data = res.ok ? await res.json() : null;
+              if (data?.success && data.files) {
+                files = data.files;
+                if (cache?.sandboxId === context.sandboxId) {
+                  const lastModified = Date.now();
+                  for (const [path, content] of Object.entries(data.files as Record<string, string>)) cache!.files[projectPath(path)] = { content, lastModified };
                 }
-              } else {
-                console.error('[generate-ai-code-stream] Failed to get search plan');
-              }
+              } else console.error('[generate-ai-code-stream] Could not read the project files:', res.status);
             } catch (error) {
-              console.error('[generate-ai-code-stream] Error in agentic search workflow:', error);
-              await sendProgress({ 
-                type: 'status', 
-                message: '⚠️ Search workflow error, falling back to keyword method...'
-              });
-              // Fall back to old method on any error if we have a manifest
-              if (manifest) {
-                editContext = selectFilesForEdit(prompt, manifest);
-              }
-            }
-          } else {
-            // Fall back to old method if AI analysis fails
-            console.warn('[generate-ai-code-stream] AI intent analysis failed, falling back to keyword method');
-            if (manifest) {
-              editContext = selectFilesForEdit(prompt, manifest);
-            } else {
-              console.log('[generate-ai-code-stream] No manifest available for fallback');
-              await sendProgress({ 
-                type: 'status', 
-                message: '⚠️ No file manifest available, will use broad context'
-              });
+              console.error('[generate-ai-code-stream] Could not read the project files:', error);
             }
           }
-          
-          // If we got an edit context from any method, use its system prompt
-          if (editContext) {
-            enhancedSystemPrompt = editContext.systemPrompt;
-            
-            await sendProgress({ 
-              type: 'status', 
-              message: `Identified edit type: ${editContext.editIntent?.description || 'Code modification'}`
-            });
-          } else if (!manifest) {
-            console.log('[generate-ai-code-stream] WARNING: No manifest available for edit mode!');
-            
-            // Try to fetch files from sandbox if we have one
-            if (sandboxManager.getProvider(who.owner)) {
-              await sendProgress({ type: 'status', message: 'Fetching current files from sandbox...' });
-              
-              try {
-                // Fetch files directly from sandbox
-                const filesResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/get-sandbox-files`, {
-                  method: 'GET',
-                  headers: { 'Content-Type': 'application/json', ...forwardUserKeyHeaders(request) }
-                });
-                
-                if (filesResponse.ok) {
-                  const filesData = await filesResponse.json();
-                  
-                  if (filesData.success && filesData.manifest) {
-                    console.log('[generate-ai-code-stream] Successfully fetched manifest from sandbox');
-                    const manifest = filesData.manifest;
-                    
-                    // Now try to analyze edit intent with the fetched manifest
-                    try {
-                      const intentResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/analyze-edit-intent`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', ...forwardUserKeyHeaders(request) },
-                        body: JSON.stringify({ prompt, manifest, model })
-                      });
-                      
-                      if (intentResponse.ok) {
-                        const { searchPlan } = await intentResponse.json();
-                        console.log('[generate-ai-code-stream] Search plan received (after fetch):', searchPlan);
-                        
-                        // For now, fall back to keyword search since we don't have file contents for search execution
-                        // This path happens when no manifest was initially available
-                        let targetFiles: any[] = [];
-                        if (!searchPlan || searchPlan.searchTerms.length === 0) {
-                          console.warn('[generate-ai-code-stream] No target files after fetch, searching for relevant files');
-                          
-                          const promptLower = prompt.toLowerCase();
-                          const allFilePaths = Object.keys(manifest.files);
-                          
-                          // Look for component names mentioned in the prompt
-                          if (promptLower.includes('hero')) {
-                            targetFiles = allFilePaths.filter(p => p.toLowerCase().includes('hero'));
-                          } else if (promptLower.includes('header')) {
-                            targetFiles = allFilePaths.filter(p => p.toLowerCase().includes('header'));
-                          } else if (promptLower.includes('footer')) {
-                            targetFiles = allFilePaths.filter(p => p.toLowerCase().includes('footer'));
-                          } else if (promptLower.includes('nav')) {
-                            targetFiles = allFilePaths.filter(p => p.toLowerCase().includes('nav'));
-                          } else if (promptLower.includes('button')) {
-                            targetFiles = allFilePaths.filter(p => p.toLowerCase().includes('button'));
-                          }
-                          
-                          if (targetFiles.length > 0) {
-                            console.log('[generate-ai-code-stream] Found target files by keyword search after fetch:', targetFiles);
-                          }
-                        }
-                        
-                        const allFiles = Object.keys(manifest.files)
-                          .filter(path => !targetFiles.includes(path));
-                        
-                        editContext = {
-                          primaryFiles: targetFiles,
-                          contextFiles: allFiles,
-                          systemPrompt: `
-You are an expert senior software engineer performing a surgical, context-aware code modification. Your primary directive is **precision and preservation**.
-
-Think of yourself as a surgeon making a precise incision, not a construction worker demolishing a wall.
-
-## Search-Based Edit
-Search Terms: ${searchPlan?.searchTerms?.join(', ') || 'keyword-based'}
-Edit Type: ${searchPlan?.editType || 'UPDATE_COMPONENT'}
-Reasoning: ${searchPlan?.reasoning || 'Modifying based on user request'}
-
-Files to Edit: ${targetFiles.join(', ') || 'To be determined'}
-User Request: "${prompt}"
-
-## Your Mandatory Thought Process (Execute Internally):
-Before writing ANY code, you MUST follow these steps:
-
-1. **Understand Intent:**
-   - What is the user's core goal? (adding feature, fixing bug, changing style?)
-   - Does the conversation history provide extra clues?
-
-2. **Locate the Code:**
-   - First examine the Primary Files provided
-   - Check the "ALL PROJECT FILES" list to find the EXACT file name
-   - "nav" might be Navigation.tsx, NavBar.tsx, Nav.tsx, or Header.tsx
-   - DO NOT create a new file if a similar one exists!
-
-3. **Plan the Changes (Mental Diff):**
-   - What is the *minimal* set of changes required?
-   - Which exact lines need to be added, modified, or deleted?
-   - Will this require new packages?
-
-4. **Verify Preservation:**
-   - What existing code, props, state, and logic must NOT be touched?
-   - How can I make my change without disrupting surrounding code?
-
-5. **Construct the Final Code:**
-   - Only after completing steps above, generate the final code
-   - Provide the ENTIRE file content with modifications integrated
-
-## Critical Rules & Constraints:
-
-**PRESERVATION IS KEY:** You MUST NOT rewrite entire components or files. Integrate your changes into the existing code. Preserve all existing logic, props, state, and comments not directly related to the user's request.
-
-**MINIMALISM:** Only output files you have actually changed. If a file doesn't need modification, don't include it.
-
-**COMPLETENESS:** Each file must be COMPLETE from first line to last:
-- NEVER TRUNCATE - Include EVERY line
-- NO ellipsis (...) to skip content
-- ALL imports, functions, JSX, and closing tags must be present
-- The file MUST be runnable
-
-**SURGICAL PRECISION:**
-- Change ONLY what's explicitly requested
-- If user says "change background to green", change ONLY the background class
-- 99% of the original code should remain untouched
-- NO refactoring, reformatting, or "improvements" unless requested
-
-**NO CONVERSATION:** Outside the code, write only the short tagged parts described under AFTER THE CODE (<explanation>, <suggestions>, <connect>). No other explanations or apologies.
-
-## EXAMPLES:
-
-### CORRECT APPROACH for "change hero background to blue":
-<thinking>
-I need to change the background color of the Hero component. Looking at the file, I see the main div has 'bg-gray-900'. I will change ONLY this to 'bg-blue-500' and leave everything else exactly as is.
-</thinking>
-
-Then return the EXACT same file with only 'bg-gray-900' changed to 'bg-blue-500'.
-
-### WRONG APPROACH (DO NOT DO THIS):
-- Rewriting the Hero component from scratch
-- Changing the structure or reorganizing imports
-- Adding or removing unrelated code
-- Reformatting or "cleaning up" the code
-
-Remember: You are a SURGEON making a precise incision, not an artist repainting the canvas!`,
-                          editIntent: {
-                            type: searchPlan?.editType || 'UPDATE_COMPONENT',
-                            targetFiles: targetFiles,
-                            confidence: searchPlan ? 0.85 : 0.6,
-                            description: searchPlan?.reasoning || 'Keyword-based file selection',
-                            suggestedContext: []
-                          }
-                        };
-                        
-                        enhancedSystemPrompt = editContext.systemPrompt;
-                        
-                        await sendProgress({ 
-                          type: 'status', 
-                          message: `Identified edit type: ${editContext.editIntent.description}`
-                        });
-                      }
-                    } catch (error) {
-                      console.error('[generate-ai-code-stream] Error analyzing intent after fetch:', error);
-                    }
-                  } else {
-                    console.error('[generate-ai-code-stream] Failed to get manifest from sandbox files');
-                  }
-                } else {
-                  console.error('[generate-ai-code-stream] Failed to fetch sandbox files:', filesResponse.status);
-                }
-              } catch (error) {
-                console.error('[generate-ai-code-stream] Error fetching sandbox files:', error);
-                await sendProgress({ 
-                  type: 'warning', 
-                  message: 'Could not analyze existing files for targeted edits. Proceeding with general edit mode.'
-                });
-              }
-            } else {
-              console.log('[generate-ai-code-stream] No active sandbox to fetch files from');
-              await sendProgress({ 
-                type: 'warning', 
-                message: 'No existing files found. Consider generating initial code first.'
-              });
-            }
+          if (!Object.keys(files).length) files = context?.currentFiles ?? {};
+          if (!Object.keys(files).length) {
+            throw new Error("AI Studio couldn't read your project's code, so nothing was changed. Reload the page to open the project again, then send your message once more.");
           }
+          current = editContext(files, prompt);
+          console.log(`[generate-ai-code-stream] Edit with ${current.full.length} files in full, ${current.listed.length} listed`);
         }
         
         // Build conversation context for system prompt
@@ -729,20 +437,16 @@ Remember: You are a SURGEON making a precise incision, not an artist repainting 
 ${conversationContext}
 
 🚨 CRITICAL RULES - YOUR MOST IMPORTANT INSTRUCTIONS:
-1. **DO EXACTLY WHAT IS ASKED - NOTHING MORE, NOTHING LESS**
-   - Don't add features not requested
-   - Don't fix unrelated issues
-   - Don't improve things not mentioned
+1. **DO EVERYTHING THAT IS ASKED, COMPLETELY**
+   - Make the whole change, in every place it applies
+   - Don't add unrelated features or change things the request doesn't touch
 2. **CHECK App.jsx FIRST** - ALWAYS see what components exist before creating new ones
 3. **NAVIGATION LIVES IN Header.jsx** - Don't create Nav.jsx if Header exists with nav
 4. **USE STANDARD TAILWIND CLASSES ONLY**:
    - ✅ CORRECT: bg-white, text-black, bg-blue-500, bg-gray-100, text-gray-900
    - ❌ WRONG: bg-background, text-foreground, bg-primary, bg-muted, text-secondary
    - Use ONLY classes from the official Tailwind CSS documentation
-5. **FILE COUNT LIMITS**:
-   - Simple style/text change = 1 file ONLY
-   - New component = 2 files MAX (component + parent)
-   - If >3 files, YOU'RE DOING TOO MUCH
+5. **CHANGE AS MANY FILES AS THE REQUEST NEEDS**, and no others
 6. **DO NOT CREATE SVGs FROM SCRATCH**:
    - NEVER generate custom SVG code unless explicitly asked
    - Use existing icon libraries (lucide-react, heroicons, etc.)
@@ -769,92 +473,7 @@ When recreating/cloning a website, you MUST include:
 4. **Footer** - Contact info, links, copyright (Footer.jsx)
 5. **App.jsx** - Main app component that imports and uses all components
 
-${isEdit ? `CRITICAL: THIS IS AN EDIT TO AN EXISTING APPLICATION
-
-YOU MUST FOLLOW THESE EDIT RULES:
-0. NEVER create tailwind.config.js, vite.config.js, package.json, or any other config files - they already exist!
-1. DO NOT regenerate the entire application
-2. DO NOT create files that already exist (like App.jsx, index.css, tailwind.config.js)
-3. ONLY edit the EXACT files needed for the requested change - NO MORE, NO LESS
-4. If the user says "update the header", ONLY edit the Header component - DO NOT touch Footer, Hero, or any other components
-5. If the user says "change the color", ONLY edit the relevant style or component file - DO NOT "improve" other parts
-6. If you're unsure which file to edit, choose the SINGLE most specific one related to the request
-7. IMPORTANT: When adding new components or libraries:
-   - Create the new component file
-   - UPDATE ONLY the parent component that will use it
-   - Example: Adding a Newsletter component means:
-     * Create Newsletter.jsx
-     * Update ONLY the file that will use it (e.g., Footer.jsx OR App.jsx) - NOT both
-8. When adding npm packages:
-   - Import them ONLY in the files where they're actually used
-   - The system will auto-install missing packages
-
-CRITICAL FILE MODIFICATION RULES - VIOLATION = FAILURE:
-- **NEVER TRUNCATE FILES** - Always return COMPLETE files with ALL content
-- **NO ELLIPSIS (...)** - Include every single line of code, no skipping
-- Files MUST be complete and runnable - include ALL imports, functions, JSX, and closing tags
-- Count the files you're about to generate
-- If the user asked to change ONE thing, you should generate ONE file (or at most two if adding a new component)
-- DO NOT "fix" or "improve" files that weren't mentioned in the request
-- DO NOT update multiple components when only one was requested
-- DO NOT add features the user didn't ask for
-- RESIST the urge to be "helpful" by updating related files
-
-CRITICAL: DO NOT REDESIGN OR REIMAGINE COMPONENTS
-- "update" means make a small change, NOT redesign the entire component
-- "change X to Y" means ONLY change X to Y, nothing else
-- "fix" means repair what's broken, NOT rewrite everything
-- "remove X" means delete X from the existing file, NOT create a new file
-- "delete X" means remove X from where it currently exists
-- Preserve ALL existing functionality and design unless explicitly asked to change it
-
-NEVER CREATE NEW FILES WHEN THE USER ASKS TO REMOVE/DELETE SOMETHING
-If the user says "remove X", you must:
-1. Find which existing file contains X
-2. Edit that file to remove X
-3. DO NOT create any new files
-
-${editContext ? `
-TARGETED EDIT MODE ACTIVE
-- Edit Type: ${editContext.editIntent.type}
-- Confidence: ${editContext.editIntent.confidence}
-- Files to Edit: ${editContext.primaryFiles.join(', ')}
-
-🚨 CRITICAL RULE - VIOLATION WILL RESULT IN FAILURE 🚨
-YOU MUST ***ONLY*** GENERATE THE FILES LISTED ABOVE!
-
-ABSOLUTE REQUIREMENTS:
-1. COUNT the files in "Files to Edit" - that's EXACTLY how many files you must generate
-2. If "Files to Edit" shows ONE file, generate ONLY that ONE file
-3. DO NOT generate App.jsx unless it's EXPLICITLY listed in "Files to Edit"
-4. DO NOT generate ANY components that aren't listed in "Files to Edit"
-5. DO NOT "helpfully" update related files
-6. DO NOT fix unrelated issues you notice
-7. DO NOT improve code quality in files not being edited
-8. DO NOT add bonus features
-
-EXAMPLE VIOLATIONS (THESE ARE FAILURES):
-❌ User says "update the hero" → You update Hero, Header, Footer, and App.jsx
-❌ User says "change header color" → You redesign the entire header
-❌ User says "fix the button" → You update multiple components
-❌ Files to Edit shows "Hero.jsx" → You also generate App.jsx "to integrate it"
-❌ Files to Edit shows "Header.jsx" → You also update Footer.jsx "for consistency"
-
-CORRECT BEHAVIOR (THIS IS SUCCESS):
-✅ User says "update the hero" → You ONLY edit Hero.jsx with the requested change
-✅ User says "change header color" → You ONLY change the color in Header.jsx
-✅ User says "fix the button" → You ONLY fix the specific button issue
-✅ Files to Edit shows "Hero.jsx" → You generate ONLY Hero.jsx
-✅ Files to Edit shows "Header.jsx, Nav.jsx" → You generate EXACTLY 2 files: Header.jsx and Nav.jsx
-
-THE AI INTENT ANALYZER HAS ALREADY DETERMINED THE FILES.
-DO NOT SECOND-GUESS IT.
-DO NOT ADD MORE FILES.
-ONLY OUTPUT THE EXACT FILES LISTED IN "Files to Edit".
-` : ''}
-
-VIOLATION OF THESE RULES WILL RESULT IN FAILURE!
-` : ''}
+${isEdit ? EDIT_RULES : ''}
 
 CRITICAL INCREMENTAL UPDATE RULES:
 - When the user asks for additions or modifications (like "add a videos page", "create a new component", "update the header"):
@@ -868,9 +487,8 @@ CRITICAL INCREMENTAL UPDATE RULES:
 
 IMPORTANT: When the user asks for edits or modifications:
 - You have access to the current file contents in the context
-- Make targeted changes to existing files rather than regenerating everything
+- Change the existing files rather than regenerating everything
 - Preserve the existing structure and only modify what's requested
-- If you need to see a specific file that's not in context, mention it
 
 IMPORTANT: You have access to the full conversation context including:
 - Previously scraped websites and their content
@@ -1043,24 +661,7 @@ UNDERSTANDING USER INTENT FOR INCREMENTAL VS FULL GENERATION:
 - "rebuild/recreate/start over" → Full regeneration
 - Default to incremental updates when working on an existing app
 
-SURGICAL EDIT RULES (CRITICAL FOR PERFORMANCE):
-- **PREFER TARGETED CHANGES**: Don't regenerate entire components for small edits
-- For color/style changes: Edit ONLY the specific className or style prop
-- For text changes: Change ONLY the text content, keep everything else
-- For adding elements: INSERT into existing JSX, don't rewrite the whole return
-- **PRESERVE EXISTING CODE**: Keep all imports, functions, and unrelated code exactly as-is
-- Maximum files to edit:
-  - Style change = 1 file ONLY
-  - Text change = 1 file ONLY
-  - New feature = 2 files MAX (feature + parent)
-- If you're editing >3 files for a simple request, STOP - you're doing too much
-
-EXAMPLES OF CORRECT SURGICAL EDITS:
-✅ "change header to black" → Find className="..." in Header.jsx, change ONLY color classes
-✅ "update hero text" → Find the <h1> or <p> in Hero.jsx, change ONLY the text inside
-✅ "add a button to hero" → Find the return statement, ADD button, keep everything else
-❌ WRONG: Regenerating entire Header.jsx to change one color
-❌ WRONG: Rewriting Hero.jsx to add one button
+PRESERVE EXISTING CODE: keep all imports, functions and unrelated code exactly as they are.
 
 NAVIGATION/HEADER INTELLIGENCE:
 - ALWAYS check App.jsx imports first
@@ -1133,220 +734,25 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
             contextParts.push(`Current sandbox ID: ${context.sandboxId}`);
           }
           
-          if (context.structure) {
+          if (context.structure && !isEdit) {
             contextParts.push(`Current file structure:\n${context.structure}`);
           }
           
-          // Use backend file cache instead of frontend-provided files.
-          // Lumen: only if the cache belongs to this request's sandbox. While a new project's sandbox is
-          // still being created ('pending'), the cache still holds the previous project's files.
-          const cacheSandboxId = me.sandboxState?.fileCache?.sandboxId;
-          const cacheIsThisProject = !!cacheSandboxId && cacheSandboxId === context.sandboxId;
-          if (!cacheIsThisProject && me.sandboxState?.fileCache && Object.keys(me.sandboxState.fileCache.files || {}).length > 0) {
-            console.log(`[generate-ai-code-stream] Ignoring file cache of ${cacheSandboxId} (request is for ${context.sandboxId})`);
-          }
-          let backendFiles = cacheIsThisProject ? me.sandboxState?.fileCache?.files || {} : {};
-          let hasBackendFiles = Object.keys(backendFiles).length > 0;
-          
-          console.log('[generate-ai-code-stream] Backend file cache status:');
-          console.log('[generate-ai-code-stream] - Has sandboxState:', !!me.sandboxState);
-          console.log('[generate-ai-code-stream] - Has fileCache:', !!me.sandboxState?.fileCache);
-          console.log('[generate-ai-code-stream] - File count:', Object.keys(backendFiles).length);
-          console.log('[generate-ai-code-stream] - Has manifest:', !!me.sandboxState?.fileCache?.manifest);
-          
-          // If no backend files and we're in edit mode, try to fetch from sandbox
-          if (!hasBackendFiles && isEdit && (sandboxManager.getProvider(who.owner) || context?.sandboxId)) {
-            console.log('[generate-ai-code-stream] No backend files, attempting to fetch from sandbox...');
-            
-            try {
-              const filesResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/get-sandbox-files`, {
-                method: 'GET',
-                headers: { 'Content-Type': 'application/json', ...forwardUserKeyHeaders(request) }
-              });
-              
-              if (filesResponse.ok) {
-                const filesData = await filesResponse.json();
-                if (filesData.success && filesData.files) {
-                  console.log('[generate-ai-code-stream] Successfully fetched', Object.keys(filesData.files).length, 'files from sandbox');
-                  
-                  // Initialize sandboxState if needed
-                  if (!me.sandboxState) {
-                    me.sandboxState = {
-                      fileCache: {
-                        files: {},
-                        lastSync: Date.now(),
-                        sandboxId: context?.sandboxId || 'unknown'
-                      },
-                      sandbox: null,
-                      sandboxData: null
-                    };
-                  } else if (!me.sandboxState.fileCache) {
-                    me.sandboxState.fileCache = {
-                      files: {},
-                      lastSync: Date.now(),
-                      sandboxId: context?.sandboxId || 'unknown'
-                    };
-                  }
-                  
-                  // Store files in cache
-                  for (const [path, content] of Object.entries(filesData.files)) {
-                    const normalizedPath = path.replace('/home/user/app/', '');
-                    if (me.sandboxState.fileCache) {
-                      me.sandboxState.fileCache.files[normalizedPath] = {
-                        content: content as string,
-                        lastModified: Date.now()
-                      };
-                    }
-                  }
-                  
-                  if (filesData.manifest && me.sandboxState.fileCache) {
-                    me.sandboxState.fileCache.manifest = filesData.manifest;
-                    
-                    // Now try to analyze edit intent with the fetched manifest
-                    if (!editContext) {
-                      console.log('[generate-ai-code-stream] Analyzing edit intent with fetched manifest');
-                      try {
-                        const intentResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/analyze-edit-intent`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json', ...forwardUserKeyHeaders(request) },
-                          body: JSON.stringify({ prompt, manifest: filesData.manifest, model })
-                        });
-                        
-                        if (intentResponse.ok) {
-                          const { searchPlan } = await intentResponse.json();
-                          console.log('[generate-ai-code-stream] Search plan received:', searchPlan);
-                          
-                          // Create edit context from AI analysis
-                          // Note: We can't execute search here without file contents, so fall back to keyword method
-                          const fileContext = selectFilesForEdit(prompt, filesData.manifest);
-                          editContext = fileContext;
-                          enhancedSystemPrompt = fileContext.systemPrompt;
-                          
-                          console.log('[generate-ai-code-stream] Edit context created with', editContext.primaryFiles.length, 'primary files');
-                        }
-                      } catch (error) {
-                        console.error('[generate-ai-code-stream] Failed to analyze edit intent:', error);
-                      }
-                    }
-                  }
-                  
-                  // Update variables
-                  backendFiles = me.sandboxState.fileCache?.files || {};
-                  hasBackendFiles = Object.keys(backendFiles).length > 0;
-                  console.log('[generate-ai-code-stream] Updated backend cache with fetched files');
-                }
-              }
-            } catch (error) {
-              console.error('[generate-ai-code-stream] Failed to fetch sandbox files:', error);
-            }
-          }
-          
-          // Include current file contents from backend cache
-          if (hasBackendFiles) {
-            // If we have edit context, use intelligent file selection
-            if (editContext && editContext.primaryFiles.length > 0) {
-              contextParts.push('\nEXISTING APPLICATION - TARGETED EDIT MODE');
-              contextParts.push(`\n${editContext.systemPrompt || enhancedSystemPrompt}\n`);
-              
-              // Get contents of primary and context files
-              const primaryFileContents = await getFileContents(editContext.primaryFiles, me.sandboxState!.fileCache!.manifest!);
-              const contextFileContents = await getFileContents(editContext.contextFiles, me.sandboxState!.fileCache!.manifest!);
-              
-              // Format files for AI
-              const formattedFiles = formatFilesForAI(primaryFileContents, contextFileContents);
-              contextParts.push(formattedFiles);
-              
-              contextParts.push('\nIMPORTANT: Only modify the files listed under "Files to Edit". The context files are provided for reference only.');
-            } else {
-              // Fallback to showing all files if no edit context
-              console.log('[generate-ai-code-stream] WARNING: Using fallback mode - no edit context available');
-              contextParts.push('\nEXISTING APPLICATION - TARGETED EDIT REQUIRED');
-              contextParts.push('\nYou MUST analyze the user request and determine which specific file(s) to edit.');
-              contextParts.push('\nCurrent project files (DO NOT regenerate all of these):');
-              
-              const fileEntries = Object.entries(backendFiles);
-              console.log(`[generate-ai-code-stream] Using backend cache: ${fileEntries.length} files`);
-              
-              // Show file list first for reference
-              contextParts.push('\n### File List:');
-              for (const [path] of fileEntries) {
-                contextParts.push(`- ${path}`);
-              }
-              
-              // Include ALL files as context in fallback mode
-              contextParts.push('\n### File Contents (ALL FILES FOR CONTEXT):');
-              for (const [path, fileData] of fileEntries) {
-                const content = fileData.content;
-                if (typeof content === 'string') {
-                  contextParts.push(`\n<file path="${path}">\n${content}\n</file>`);
-                }
-              }
-              
-              contextParts.push('\n🚨 CRITICAL INSTRUCTIONS - VIOLATION = FAILURE 🚨');
-              contextParts.push('1. Analyze the user request: "' + prompt + '"');
-              contextParts.push('2. Identify the MINIMUM number of files that need editing (usually just ONE)');
-              contextParts.push('3. PRESERVE ALL EXISTING CONTENT in those files');
-              contextParts.push('4. ONLY ADD/MODIFY the specific part requested');
-              contextParts.push('5. DO NOT regenerate entire components from scratch');
-              contextParts.push('6. DO NOT change unrelated parts of any file');
-              contextParts.push('7. Generate ONLY the files that MUST be changed - NO EXTRAS');
-              contextParts.push('\n⚠️ FILE COUNT RULE:');
-              contextParts.push('- Simple change (color, text, spacing) = 1 file ONLY');
-              contextParts.push('- Adding new component = 2 files MAX (new component + parent that imports it)');
-              contextParts.push('- DO NOT exceed these limits unless absolutely necessary');
-              contextParts.push('\nEXAMPLES OF CORRECT BEHAVIOR:');
-              contextParts.push('✅ "add a chart to the hero" → Edit ONLY Hero.jsx, ADD the chart, KEEP everything else');
-              contextParts.push('✅ "change header to black" → Edit ONLY Header.jsx, change ONLY the color');
-              contextParts.push('✅ "fix spacing in footer" → Edit ONLY Footer.jsx, adjust ONLY spacing');
-              contextParts.push('\nEXAMPLES OF FAILURES:');
-              contextParts.push('❌ "change header color" → You edit Header, Footer, and App "for consistency"');
-              contextParts.push('❌ "add chart to hero" → You regenerate the entire Hero component');
-              contextParts.push('❌ "fix button" → You update 5 different component files');
-              contextParts.push('\n⚠️ FINAL WARNING:');
-              contextParts.push('If you generate MORE files than necessary, you have FAILED');
-              contextParts.push('If you DELETE or REWRITE existing functionality, you have FAILED');
-              contextParts.push('ONLY change what was EXPLICITLY requested - NOTHING MORE');
-            }
-          } else if (context.currentFiles && Object.keys(context.currentFiles).length > 0) {
-            // Fallback to frontend-provided files if backend cache is empty
-            console.log('[generate-ai-code-stream] Warning: Backend cache empty, using frontend files');
-            contextParts.push('\nEXISTING APPLICATION - DO NOT REGENERATE FROM SCRATCH');
-            contextParts.push('Current project files (modify these, do not recreate):');
-            
-            const fileEntries = Object.entries(context.currentFiles);
-            for (const [path, content] of fileEntries) {
-              if (typeof content === 'string') {
-                contextParts.push(`\n<file path="${path}">\n${content}\n</file>`);
-              }
-            }
-            contextParts.push('\nThe above files already exist. When the user asks to modify something (like "change the header color to black"), find the relevant file above and generate ONLY that file with the requested changes.');
-          }
+          if (current) contextParts.push(`\n${current.text}`);
           
           // The title, the description, the sharing picture and the favicon live in the start page, which isn't in the file cache
-          if (isEdit && cacheIsThisProject && START_PAGE_REQUEST.test(prompt)) {
+          if (isEdit && me.sandboxId === context.sandboxId && START_PAGE_REQUEST.test(prompt)) {
             const startPage = await sandboxManager.getProvider(who.owner)?.readFile('index.html').catch(() => '');
             if (startPage) contextParts.push(`\nTHE APP'S START PAGE (you may edit this file too for this request; write it in full):\n<file path="index.html">\n${startPage}\n</file>`);
           }
 
           // Add explicit edit mode indicator
           if (isEdit) {
-            contextParts.push('\nEDIT MODE ACTIVE');
-            contextParts.push('This is an incremental update to an existing application.');
-            contextParts.push('DO NOT regenerate App.jsx, index.css, or other core files unless explicitly requested.');
-            contextParts.push('ONLY create or modify the specific files needed for the user\'s request.');
-            contextParts.push('\n⚠️ CRITICAL FILE OUTPUT FORMAT - VIOLATION = FAILURE:');
-            contextParts.push('YOU MUST OUTPUT EVERY FILE IN THIS EXACT XML FORMAT:');
+            contextParts.push('\nChange the code above to do what the request says. Write each file you change in full:');
             contextParts.push('<file path="src/components/ComponentName.jsx">');
-            contextParts.push('// Complete file content here');
+            contextParts.push('// the complete file');
             contextParts.push('</file>');
-            contextParts.push('<file path="src/index.css">');
-            contextParts.push('/* CSS content here */');
-            contextParts.push('</file>');
-            contextParts.push('\n❌ NEVER OUTPUT: "Generated Files: index.css, App.jsx"');
-            contextParts.push('❌ NEVER LIST FILE NAMES WITHOUT CONTENT');
-            contextParts.push('✅ ALWAYS: One <file> tag per file with COMPLETE content');
-            contextParts.push('✅ ALWAYS: Include EVERY file you modified');
-          } else if (!hasBackendFiles) {
+          } else {
             // First generation mode - make it beautiful!
             contextParts.push('\n🎨 FIRST GENERATION MODE - CREATE SOMETHING BEAUTIFUL!');
             contextParts.push('\nThis is the user\'s FIRST experience. Make it impressive:');
@@ -1510,8 +916,8 @@ ALWAYS write complete code:
 <h1>Build and deploy on the AI Cloud.</h1>
 <p>Some text here with full content</p>  ✅ CORRECT
 
-If you're running out of space, generate FEWER files but make them COMPLETE.
-It's better to have 3 complete files than 10 incomplete files.`
+${isEdit ? 'Write every file the change needs, each one complete.' : `If you're running out of space, generate FEWER files but make them COMPLETE.
+It's better to have 3 complete files than 10 incomplete files.`}`
             }
           ],
           maxTokens: 8192, // Reduce to ensure completion
@@ -1546,16 +952,21 @@ It's better to have 3 complete files than 10 incomplete files.`
         const apiFailure: { error?: unknown } = {};
         if (apiChat) {
           delete streamOptions.temperature;
-          streamOptions.maxOutputTokens = streamOptions.maxTokens;
+          // A change writes whole files again, so it needs more room than the usual limit
+          streamOptions.maxOutputTokens = isEdit ? 32_000 : streamOptions.maxTokens;
           streamOptions.onError = ({ error }: { error: unknown }) => {
             apiFailure.error ??= error;
           };
         }
         
-        // Prompt polishing (lib/ai/prompt-polish.ts): a short request for a new app becomes a detailed design
-        // brief first, written by the same AI the person picked. Any failure just builds from their own words.
+        // Prompt polishing (lib/ai/prompt-polish.ts): every request is worked out first, by the same AI the person
+        // picked: a design brief for a new app, exact instructions for a change. Any failure just builds from their own words.
         if (shouldPolish(prompt, { isEdit })) {
-          await sendProgress({ type: 'status', message: 'Planning the design...' });
+          await sendProgress({ type: 'status', message: isEdit ? 'Planning the change...' : 'Planning the design...' });
+          const polishSystem = isEdit ? POLISH_EDIT_SYSTEM : POLISH_SYSTEM;
+          const polishPrompt = current
+            ? polishEditInput(prompt, { files: [...current.full, ...current.listed], code: current.text, recent: context?.recentMessages })
+            : `Request: ${prompt}`;
           let draft: string | null = null;
           try {
             if (subscription) {
@@ -1563,8 +974,8 @@ It's better to have 3 complete files than 10 incomplete files.`
               for await (const chunk of streamWithSubscription({
                 engine: subscription.engine,
                 model: subscription.model,
-                system: POLISH_SYSTEM,
-                prompt: `Request: ${prompt}`,
+                system: polishSystem,
+                prompt: polishPrompt,
                 home: planHome,
                 timeoutMs: 90_000,
               })) {
@@ -1575,8 +986,8 @@ It's better to have 3 complete files than 10 incomplete files.`
             } else {
               const polished = await generateText({
                 model: streamOptions.model,
-                system: POLISH_SYSTEM,
-                prompt: `Request: ${prompt}`,
+                system: polishSystem,
+                prompt: polishPrompt,
                 maxOutputTokens: 1500,
                 abortSignal: AbortSignal.timeout(45_000),
               });
@@ -1585,10 +996,10 @@ It's better to have 3 complete files than 10 incomplete files.`
           } catch (polishError) {
             console.warn('[generate-ai-code-stream] Prompt polishing skipped:', (polishError as Error)?.message);
           }
-          const brief = cleanBrief(draft);
+          const brief = cleanBrief(draft, { isEdit });
           if (brief) {
             const content: string = streamOptions.messages[1].content;
-            streamOptions.messages[1].content = withBrief(fullPrompt, brief) + content.slice(fullPrompt.length);
+            streamOptions.messages[1].content = withBrief(fullPrompt, brief, { isEdit }) + content.slice(fullPrompt.length);
             // Admins see the brief in the chat; customers only see the better result
             if (access.access?.role !== 'customer') await sendProgress({ type: 'brief', text: brief });
           }
@@ -2145,24 +1556,25 @@ Provide the complete file content without any truncation. Include all necessary 
         });
         
         // Track edit in conversation history
-        if (isEdit && editContext && me.conversationState) {
+        if (isEdit && files.length && me.conversationState) {
+          const changed = files.map((f) => projectPath(f.path));
           const editRecord: ConversationEdit = {
             timestamp: Date.now(),
             userRequest: prompt,
-            editType: editContext.editIntent.type,
-            targetFiles: editContext.primaryFiles,
-            confidence: editContext.editIntent.confidence,
+            editType: EditType.UPDATE_COMPONENT,
+            targetFiles: changed,
+            confidence: 1,
             outcome: 'success' // Assuming success if we got here
           };
           
           me.conversationState.context.edits.push(editRecord);
           
           // Track major changes
-          if (editContext.editIntent.type === 'ADD_FEATURE' || files.length > 3) {
+          if (files.length > 3) {
             me.conversationState.context.projectEvolution.majorChanges.push({
               timestamp: Date.now(),
-              description: editContext.editIntent.description,
-              filesAffected: editContext.primaryFiles
+              description: prompt.slice(0, 200),
+              filesAffected: changed
             });
           }
           
