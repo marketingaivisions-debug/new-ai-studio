@@ -19,15 +19,49 @@ const BRIDGE = String.raw`(function () {
   var label = document.createElement('div');
   label.setAttribute('data-ai-studio', '');
   label.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;background:#7c5cff;color:#fff;font:600 11px/16px system-ui,sans-serif;padding:1px 6px;border-radius:4px;display:none;white-space:nowrap';
-  var picked = document.createElement('div');
-  picked.setAttribute('data-ai-studio', '');
-  picked.style.cssText = 'position:fixed;z-index:2147483645;pointer-events:none;border:2px solid #7c5cff;border-radius:4px;box-shadow:0 0 0 4px rgba(124,92,255,.25);display:none';
-  var pickedEl = null;
+  // Everything picked with the Select tool: one outline each, numbered when there are several
+  var pickedEls = [];
+  var marks = [];
+  var several = false;
+  function markFor(i) {
+    while (marks.length <= i) {
+      var m = document.createElement('div');
+      m.setAttribute('data-ai-studio', '');
+      m.style.cssText = 'position:fixed;z-index:2147483645;pointer-events:none;border:2px solid #7c5cff;border-radius:4px;box-shadow:0 0 0 4px rgba(124,92,255,.25);display:none';
+      var n = document.createElement('div');
+      n.style.cssText = 'position:absolute;top:-10px;left:-10px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#7c5cff;color:#fff;font:700 11px/18px system-ui,sans-serif;text-align:center;display:none';
+      m.appendChild(n);
+      (document.body || document.documentElement).appendChild(m);
+      marks.push(m);
+    }
+    return marks[i];
+  }
+  function showPicked() {
+    pickedEls = pickedEls.filter(function (el) { return el.isConnected; });
+    for (var i = 0; i < Math.max(marks.length, pickedEls.length); i++) {
+      var m = markFor(i);
+      if (i < pickedEls.length) {
+        show(pickedEls[i], m);
+        m.firstChild.textContent = String(i + 1);
+        m.firstChild.style.display = pickedEls.length > 1 ? 'block' : 'none';
+      } else m.style.display = 'none';
+    }
+  }
+  function sendSelection() {
+    send({ type: 'selection', items: pickedEls.map(infoOf) });
+  }
+  var previewed = [];
+  function restorePreview() {
+    previewed.forEach(function (p) {
+      p.el.setAttribute('style', p.style);
+      if (p.text !== undefined) p.el.textContent = p.text;
+    });
+    previewed = [];
+  }
   function mount() {
     if (!document.body) return setTimeout(mount, 30);
     document.body.appendChild(box);
     document.body.appendChild(label);
-    document.body.appendChild(picked);
   }
   mount();
   function send(msg) {
@@ -115,10 +149,23 @@ const BRIDGE = String.raw`(function () {
       startEdit(el);
       return;
     }
-    pickedEl = el;
-    show(el, picked);
     hideHover();
-    send({ type: mode === 'comment' ? 'comment-target' : 'selected', info: infoOf(el), x: e.clientX, y: e.clientY });
+    if (mode === 'comment') {
+      pickedEls = [el];
+      showPicked();
+      send({ type: 'comment-target', info: infoOf(el), x: e.clientX, y: e.clientY });
+      return;
+    }
+    // Ctrl, Cmd or Shift (or the panel's "Select more") adds a part, or takes it away again
+    restorePreview();
+    var at = pickedEls.indexOf(el);
+    if (e.metaKey || e.ctrlKey || e.shiftKey || several) {
+      if (at >= 0) pickedEls.splice(at, 1);
+      else pickedEls.push(el);
+    } else pickedEls = [el];
+    if (pickedEls.length > 12) pickedEls = pickedEls.slice(-12);
+    showPicked();
+    sendSelection();
   }, true);
   function startEdit(el) {
     hideHover();
@@ -152,8 +199,8 @@ const BRIDGE = String.raw`(function () {
     var typing = t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName));
     if (shortcuts && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && /^[vtpc]$/i.test(e.key)) send({ type: 'key', key: e.key.toLowerCase() });
   }, true);
-  window.addEventListener('scroll', function () { if (pickedEl) show(pickedEl, picked); hideHover(); }, true);
-  window.addEventListener('resize', function () { if (pickedEl) show(pickedEl, picked); });
+  window.addEventListener('scroll', function () { showPicked(); hideHover(); }, true);
+  window.addEventListener('resize', showPicked);
   var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   var theme = 'auto';
   function applyTheme() {
@@ -162,7 +209,6 @@ const BRIDGE = String.raw`(function () {
     document.documentElement.style.colorScheme = theme === 'auto' ? '' : dark ? 'dark' : 'light';
   }
   if (media && media.addEventListener) media.addEventListener('change', function () { if (theme === 'auto') applyTheme(); });
-  var previewed = null;
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || d.source !== TAG) return;
@@ -172,16 +218,30 @@ const BRIDGE = String.raw`(function () {
       hideHover();
       document.documentElement.style.cursor = mode === 'off' ? '' : mode === 'text' ? 'text' : 'crosshair';
     } else if (d.type === 'clear') {
-      pickedEl = null;
-      picked.style.display = 'none';
-      if (previewed) { previewed.el.setAttribute('style', previewed.style); previewed = null; }
-    } else if (d.type === 'preview-style' && pickedEl) {
-      if (!previewed || previewed.el !== pickedEl) previewed = { el: pickedEl, style: pickedEl.getAttribute('style') || '' };
-      pickedEl.setAttribute('style', previewed.style);
+      restorePreview();
+      pickedEls = [];
+      showPicked();
+    } else if (d.type === 'unpick') {
+      restorePreview();
+      pickedEls.splice(Number(d.index), 1);
+      showPicked();
+      sendSelection();
+    } else if (d.type === 'several') {
+      several = !!d.on;
+    } else if (d.type === 'preview-style' && pickedEls.length) {
       var s = d.style || {};
-      for (var k in s) if (s[k]) pickedEl.style[k] = s[k];
-      if (typeof d.text === 'string' && pickedEl.children.length === 0) pickedEl.textContent = d.text;
-      show(pickedEl, picked);
+      pickedEls.forEach(function (el) {
+        var p = null;
+        for (var i = 0; i < previewed.length; i++) if (previewed[i].el === el) p = previewed[i];
+        if (!p) { p = { el: el, style: el.getAttribute('style') || '' }; previewed.push(p); }
+        el.setAttribute('style', p.style);
+        for (var k in s) if (s[k]) el.style[k] = s[k];
+        if (typeof d.text === 'string' && pickedEls.length === 1 && el.children.length === 0) {
+          if (p.text === undefined) p.text = el.textContent;
+          el.textContent = d.text;
+        }
+      });
+      showPicked();
     } else if (d.type === 'theme') {
       theme = d.theme || 'auto';
       applyTheme();
@@ -204,7 +264,9 @@ const BRIDGE = String.raw`(function () {
 })();`;
 
 /** A Vite plugin, as source text for vite.config.js, that adds the helper to the dev server's page only */
-const PLUGIN = `const aiStudioBridge = {
+const VERSION = '// ai-studio-bridge v2';
+const PLUGIN = `${VERSION}
+const aiStudioBridge = {
   name: 'ai-studio-bridge',
   apply: 'serve',
   transformIndexHtml() {
@@ -215,7 +277,14 @@ const PLUGIN = `const aiStudioBridge = {
 
 /** Adds the helper to an app's vite.config.js source: once, after its imports, next to the React plugin */
 export function withStudioBridge(viteConfig: string): string {
-  if (viteConfig.includes('ai-studio-bridge')) return viteConfig;
+  if (viteConfig.includes(VERSION)) return viteConfig;
+  // An older helper: swap it for this one, so earlier projects get the newer tools too
+  if (viteConfig.includes('ai-studio-bridge')) {
+    const from = viteConfig.indexOf('const aiStudioBridge = {');
+    const to = viteConfig.indexOf('export default', from);
+    if (from < 0 || to < 0) return viteConfig;
+    return viteConfig.slice(0, from) + PLUGIN + '\n' + viteConfig.slice(to);
+  }
   const plugins = 'plugins: [react()]';
   if (!viteConfig.includes(plugins)) return viteConfig;
   const at = viteConfig.indexOf('export default');

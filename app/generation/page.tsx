@@ -4098,7 +4098,7 @@ Focus on the key sections and content, making it clean and modern.`;
 
   // Visual edits: the chat's button and the preview's Select tool
   const [visualOn, setVisualOn] = useState(false);
-  const [visualPicked, setVisualPicked] = useState<string | null>(null);
+  const [visualPicked, setVisualPicked] = useState<string[]>([]);
 
   // The website went live: a Site published card in the chat
   useEffect(() => {

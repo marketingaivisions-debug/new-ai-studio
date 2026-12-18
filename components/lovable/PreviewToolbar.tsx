@@ -93,14 +93,16 @@ export default function PreviewToolbar({
   /** The chat's Visual edits button turns the Select tool on and off */
   selectOn?: boolean;
   onSelectChange?: (on: boolean) => void;
-  /** The name of the part picked with the Select tool, for the Visual edits panel */
-  onPickedChange?: (name: string | null) => void;
+  /** The names of the parts picked with the Select tool, for the Visual edits panel */
+  onPickedChange?: (names: string[]) => void;
 }) {
   const [mode, setMode] = useState<Mode>(null);
   const [prefs, setPrefs] = useState(loadPrefs);
   const [hidden, setHidden] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [picked, setPicked] = useState<PickedElement | null>(null);
+  const [picked, setPicked] = useState<PickedElement[]>([]);
+  // "Select more": every click adds a part (for touch screens, which have no Ctrl or Shift)
+  const [several, setSeveral] = useState(false);
   const [comment, setComment] = useState<{ el: PickedElement; x: number; y: number } | null>(null);
   const modeRef = useRef<Mode>(null);
   modeRef.current = mode;
@@ -122,7 +124,7 @@ export default function PreviewToolbar({
   }, [mode]);
   const pickedChange = useRef(onPickedChange);
   pickedChange.current = onPickedChange;
-  useEffect(() => pickedChange.current?.(picked ? picked.name : null), [picked]);
+  useEffect(() => pickedChange.current?.(picked.map((p) => p.name)), [picked]);
 
   const post = useCallback(
     (msg: Record<string, unknown>) => {
@@ -157,10 +159,14 @@ export default function PreviewToolbar({
     post({ type: 'mode', mode: mode === 'select' || mode === 'text' || mode === 'comment' ? mode : 'off' });
     post({ type: 'theme', theme: prefs.theme });
     post({ type: 'shortcuts', on: prefs.shortcuts });
-  }, [post, mode, prefs.theme, prefs.shortcuts]);
+    post({ type: 'several', on: mode === 'select' && several });
+  }, [post, mode, prefs.theme, prefs.shortcuts, several]);
   useEffect(sync, [sync]);
   useEffect(() => {
-    if (mode !== 'select') setPicked(null);
+    if (mode !== 'select') {
+      setPicked([]);
+      setSeveral(false);
+    }
     if (mode !== 'comment') setComment(null);
     if (mode !== 'select' && mode !== 'comment') post({ type: 'clear' });
   }, [mode, post]);
@@ -176,7 +182,9 @@ export default function PreviewToolbar({
       const d = e.data;
       if (!d || d.source !== TAG || e.source !== frame.current?.contentWindow) return;
       if (d.type === 'ready') sync();
-      else if (d.type === 'selected' && modeRef.current === 'select') setPicked(d.info);
+      else if (d.type === 'selection' && modeRef.current === 'select') setPicked(Array.isArray(d.items) ? d.items : []);
+      // an older helper in the preview picks one part at a time
+      else if (d.type === 'selected' && modeRef.current === 'select') setPicked(d.info ? [d.info] : []);
       else if (d.type === 'comment-target' && modeRef.current === 'comment') setComment({ el: d.info, x: d.x, y: d.y });
       else if (d.type === 'elements') pending.current.get(d.id)?.(d.elements || []);
       else if (d.type === 'text-edited' && typeof d.before === 'string' && typeof d.after === 'string') {
@@ -256,16 +264,21 @@ export default function PreviewToolbar({
         />
       )}
 
-      {picked && mode === 'select' && (
+      {picked.length > 0 && mode === 'select' && (
         <EditPanel
-          el={picked}
+          els={picked}
           post={post}
+          several={several}
+          onSeveral={setSeveral}
+          onRemove={(i) => post({ type: 'unpick', index: i })}
           onClose={() => {
-            setPicked(null);
+            setPicked([]);
+            setSeveral(false);
             post({ type: 'clear' });
           }}
           onApply={async (changes, textChange) => {
-            setPicked(null);
+            setPicked([]);
+            setSeveral(false);
             post({ type: 'clear' });
             if (!changes.length && textChange) {
               if (await onTextEdit(textChange.before, textChange.after)) {
@@ -275,7 +288,11 @@ export default function PreviewToolbar({
             }
             const all = textChange ? [`Text: "${textChange.before}" becomes "${textChange.after}"`, ...changes] : changes;
             if (!all.length) return;
-            onAsk(`Change only ${describe(picked)}:\n${all.map((c) => `- ${c}`).join('\n')}\nKeep everything else as it is.`);
+            const what =
+              picked.length === 1
+                ? `Change only ${describe(picked[0])}`
+                : `Change only these ${picked.length} parts, each of them the same way:\n${picked.map((p, i) => `${i + 1}. ${describe(p)}`).join('\n')}\nThe changes`;
+            onAsk(`${what}:\n${all.map((c) => `- ${c}`).join('\n')}\nKeep everything else as it is.`);
           }}
         />
       )}
@@ -393,20 +410,32 @@ export default function PreviewToolbar({
   );
 }
 
-/** Changing the picked part: text, colours, size, weight, alignment, corners, or a description */
+/** Changing the picked parts: text, colours, size, weight, alignment, corners, or a description */
 function EditPanel({
-  el,
+  els,
   post,
+  several,
+  onSeveral,
+  onRemove,
   onClose,
   onApply,
 }: {
-  el: PickedElement;
+  els: PickedElement[];
   post: (m: Record<string, unknown>) => void;
+  several: boolean;
+  onSeveral: (on: boolean) => void;
+  onRemove: (index: number) => void;
   onClose: () => void;
   onApply: (changes: string[], text: { before: string; after: string } | null) => void;
 }) {
+  // With several parts the panel starts from the first one's look, and only what's changed is applied to all
+  const el = els[0];
+  const single = els.length === 1;
+  const textOnly = single && el.textOnly;
+  const key = els.map((p) => p.selector).join('|');
+  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   const start = {
-    text: el.textOnly ? el.ownText : '',
+    text: textOnly ? el.ownText : '',
     color: toHex(el.style.color) || '#000000',
     background: toHex(el.style.backgroundColor) || '',
     size: parseFloat(el.style.fontSize) || 16,
@@ -420,7 +449,7 @@ function EditPanel({
     setV(start);
     setNote('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [el.selector, el.html]);
+  }, [key, el.html]);
 
   // The change shows in the preview straight away; the code changes when it's applied
   useEffect(() => {
@@ -434,7 +463,7 @@ function EditPanel({
         textAlign: v.align !== start.align ? v.align : '',
         borderRadius: v.radius !== start.radius ? `${v.radius}px` : '',
       },
-      text: el.textOnly && v.text !== start.text ? v.text : undefined,
+      text: textOnly && v.text !== start.text ? v.text : undefined,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v]);
@@ -447,20 +476,41 @@ function EditPanel({
   if (v.align !== start.align) changes.push(`Align the text ${v.align}`);
   if (v.radius !== start.radius) changes.push(`Corner radius: ${v.radius}px`);
   if (note.trim()) changes.push(note.trim());
-  const textChange = el.textOnly && v.text.trim() && v.text.trim() !== start.text ? { before: start.text, after: v.text.trim() } : null;
+  const textChange = textOnly && v.text.trim() && v.text.trim() !== start.text ? { before: start.text, after: v.text.trim() } : null;
   const anything = changes.length > 0 || !!textChange;
 
   const row = 'flex items-center justify-between gap-8 text-[12px] text-[var(--lm-ink-2)]';
   return (
-    <div className="absolute right-12 top-12 z-30 w-[290px] max-w-[calc(100%-24px)] max-h-[calc(100%-96px)] overflow-y-auto lm-ptb-menu !p-12 flex flex-col gap-10" role="dialog" aria-label={`Edit ${el.name}`}>
+    <div className="absolute right-12 top-12 z-30 w-[290px] max-w-[calc(100%-24px)] max-h-[calc(100%-96px)] overflow-y-auto lm-ptb-menu !p-12 flex flex-col gap-10" role="dialog" aria-label={single ? `Edit ${el.name}` : `Edit ${els.length} parts`}>
       <div className="flex items-center gap-8">
-        <span className="px-6 h-20 rounded-6 bg-[#7c5cff] text-white text-[11px] font-semibold leading-[20px]">{el.name}</span>
-        <span className="flex-1 min-w-0 truncate text-[12px] text-[var(--lm-ink-3)]">{el.text || el.src || `<${el.tag}>`}</span>
+        <span className="px-6 h-20 rounded-6 bg-[#7c5cff] text-white text-[11px] font-semibold leading-[20px] shrink-0">{single ? el.name : `${els.length} parts`}</span>
+        <span className="flex-1 min-w-0 truncate text-[12px] text-[var(--lm-ink-3)]">{single ? el.text || el.src || `<${el.tag}>` : 'Changes apply to all of them'}</span>
         <button className="lm-ptb-btn !w-26 !h-26" onClick={onClose} aria-label="Close">
           <X className="w-14 h-14" />
         </button>
       </div>
-      {el.textOnly && (
+      {!single && (
+        <ul className="flex flex-wrap gap-4" aria-label="Selected parts">
+          {els.map((p, i) => (
+            <li key={`${p.selector}-${i}`} className="lm-ptb-pick" title={p.text || p.src || `<${p.tag}>`}>
+              <span className="lm-ptb-pick-n">{i + 1}</span>
+              <span className="truncate max-w-[120px]">{p.name}</span>
+              <button type="button" onClick={() => onRemove(i)} aria-label={`Remove ${p.name} from the selection`}>
+                <X className="w-11 h-11" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center justify-between gap-8 text-[11px] text-[var(--lm-ink-3)]">
+        <span>
+          Hold <kbd className="lm-kbd">{mac ? '⌘' : 'Ctrl'}</kbd> or <kbd className="lm-kbd">Shift</kbd> and click to {single ? 'select more' : 'add or remove'}
+        </span>
+        <button type="button" className="lm-ptb-chip shrink-0" data-active={several} aria-pressed={several} onClick={() => onSeveral(!several)} title="Every click adds a part, without holding a key">
+          Select more
+        </button>
+      </div>
+      {textOnly && (
         <label className="flex flex-col gap-4 text-[12px] text-[var(--lm-ink-2)]">
           Text
           <textarea className="lm-input !h-auto min-h-[56px] py-6 !text-[13px]" value={v.text} onChange={(e) => setV({ ...v, text: e.target.value })} />

@@ -316,7 +316,7 @@ export function QueueList({ items, onRemove, onEdit, onSendNow, canSendNow }: { 
 
 // ---------- Visual edits, in place of the chat ----------
 
-export function VisualEditsPanel({ onClose, picked }: { onClose: () => void; picked: string | null }) {
+export function VisualEditsPanel({ onClose, picked }: { onClose: () => void; picked: string[] }) {
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -330,16 +330,32 @@ export function VisualEditsPanel({ onClose, picked }: { onClose: () => void; pic
         <span className="w-44 h-44 rounded-14 bg-[var(--lm-chip)] flex items-center justify-center mb-4" aria-hidden>
           <MousePointerClick className="w-20 h-20 text-[var(--lm-ink-2)]" />
         </span>
-        {picked ? (
+        {picked.length === 1 ? (
           <>
-            <div className="text-[15px] font-semibold">Editing the {picked.toLowerCase()}</div>
-            <div className="text-[13px] leading-[19px] text-[var(--lm-ink-3)] max-w-[260px]">Change its text, colours, size and spacing in the panel next to it on the page, or describe the change below.</div>
+            <div className="text-[15px] font-semibold">Editing the {picked[0].toLowerCase()}</div>
+            <div className="text-[13px] leading-[19px] text-[var(--lm-ink-3)] max-w-[260px]">
+              Change its text, colours, size and spacing in the panel next to it on the page, or describe the change below. Hold <kbd className="lm-kbd">{mac ? '⌘' : 'Ctrl'}</kbd> and click to select more.
+            </div>
+          </>
+        ) : picked.length > 1 ? (
+          <>
+            <div className="text-[15px] font-semibold">Editing {picked.length} parts together</div>
+            <div className="flex flex-wrap justify-center gap-4 max-w-[280px]">
+              {picked.map((name, i) => (
+                <span key={i} className="lm-suggest !h-24 !px-8 !text-[12px] pointer-events-none">
+                  {i + 1}. {name}
+                </span>
+              ))}
+            </div>
+            <div className="text-[13px] leading-[19px] text-[var(--lm-ink-3)] max-w-[260px]">
+              Changes in the panel on the page apply to all of them. Hold <kbd className="lm-kbd">{mac ? '⌘' : 'Ctrl'}</kbd> and click a part to add or remove it.
+            </div>
           </>
         ) : (
           <>
             <div className="text-[15px] font-semibold">Select elements to edit and style visually</div>
             <div className="text-[13px] leading-[19px] text-[var(--lm-ink-3)] max-w-[260px]">
-              Click anything on the page to change it. Use the Text tool on the page to type over words. Press <kbd className="lm-kbd">{mac ? '⌘' : 'Ctrl'}</kbd> <kbd className="lm-kbd">.</kbd> to hide the tools.
+              Click anything on the page to change it. Hold <kbd className="lm-kbd">{mac ? '⌘' : 'Ctrl'}</kbd> and click to select several. Use the Text tool on the page to type over words. Press <kbd className="lm-kbd">{mac ? '⌘' : 'Ctrl'}</kbd> <kbd className="lm-kbd">.</kbd> to hide the tools.
             </div>
           </>
         )}
