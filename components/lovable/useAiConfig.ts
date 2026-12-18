@@ -47,6 +47,8 @@ export interface AiAccessInfo {
   claude: { state: string; email: string | null; plan: string | null; checked_at: string } | null;
   /** The workspace AI key a Super Admin connected, and whether this person may build with it */
   workspace_ai?: WorkspaceAiInfo;
+  /** Their newest free trial (lib/trials.ts); `blocked` when it is over and keeps them from running AI */
+  trial?: { blocked?: boolean } | null;
 }
 
 export interface WorkspaceAiInfo {

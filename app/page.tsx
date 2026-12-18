@@ -16,6 +16,7 @@ import TrialCard from "@/components/lovable/TrialCard";
 import Typewriter from "@/components/lovable/Typewriter";
 import { UPDATES, WhatsNewDialog } from "@/components/lovable/WhatsNew";
 import { useLumenUser } from "@/lib/auth/browser";
+import { onModelPicked } from "@/components/lovable/aiConnection";
 import { fitModelToAccess, rememberModel, rememberedModel, useAiAccess } from "@/components/lovable/useAiConfig";
 
 interface SearchResult {
@@ -124,6 +125,8 @@ export default function HomePage() {
   useEffect(() => {
     const m = rememberedModel();
     if (m) setSelectedModel(m);
+    // Connecting an AI picks a model that works with it
+    return onModelPicked(setSelectedModel);
   }, []);
   const pickModel = (m: string) => {
     setSelectedModel(m);

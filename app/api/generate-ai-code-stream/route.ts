@@ -333,7 +333,7 @@ export async function POST(request: NextRequest) {
         // preview when the cache is empty (after a server restart). Without it the AI could only guess.
         let current: EditContext | null = null;
         if (isEdit) {
-          await sendProgress({ type: 'status', message: 'Reading your app...' });
+          await sendProgress({ type: 'status', message: 'Reading your app...', step: 'read' });
           const cache = me.sandboxState?.fileCache;
           let files: Record<string, string | { content: string }> = cache && cache.sandboxId === context?.sandboxId ? cache.files : {};
           if (!Object.keys(files).length && me.sandboxId && me.sandboxId === context?.sandboxId) {
@@ -358,6 +358,7 @@ export async function POST(request: NextRequest) {
             throw new Error("AI Studio couldn't read your project's code, so nothing was changed. Reload the page to open the project again, then send your message once more.");
           }
           current = editContext(files, prompt);
+          await sendProgress({ type: 'status', message: 'Reading your app...', step: 'read', count: current.full.length + current.listed.length });
           console.log(`[generate-ai-code-stream] Edit with ${current.full.length} files in full, ${current.listed.length} listed`);
         }
         
@@ -962,7 +963,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         // Prompt polishing (lib/ai/prompt-polish.ts): every request is worked out first, by the same AI the person
         // picked: a design brief for a new app, exact instructions for a change. Any failure just builds from their own words.
         if (shouldPolish(prompt, { isEdit })) {
-          await sendProgress({ type: 'status', message: isEdit ? 'Planning the change...' : 'Planning the design...' });
+          await sendProgress({ type: 'status', message: isEdit ? 'Planning the change...' : 'Planning the design...', step: 'plan' });
           const polishSystem = isEdit ? POLISH_EDIT_SYSTEM : POLISH_SYSTEM;
           const polishPrompt = current
             ? polishEditInput(prompt, { files: [...current.full, ...current.listed], code: current.text, recent: context?.recentMessages })
@@ -1000,8 +1001,8 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           if (brief) {
             const content: string = streamOptions.messages[1].content;
             streamOptions.messages[1].content = withBrief(fullPrompt, brief, { isEdit }) + content.slice(fullPrompt.length);
-            // Admins see the brief in the chat; customers only see the better result
-            if (access.access?.role !== 'customer') await sendProgress({ type: 'brief', text: brief });
+            // The plan they can open in the chat's steps (components/lovable/WorkLog.tsx)
+            await sendProgress({ type: 'brief', text: brief });
           }
         }
 
@@ -1017,6 +1018,8 @@ It's better to have 3 complete files than 10 incomplete files.`}`
             ],
           };
         }
+
+        await sendProgress({ type: 'status', message: 'Thinking it through...', step: 'think' });
 
         let result;
         let retryCount = 0;

@@ -45,7 +45,8 @@ export async function GET(request: NextRequest) {
         id: provider.id,
         label: settings.label,
         models: list.models.filter((m) => !blocked.includes(m.id)),
-        ...(list.error ? { error: list.error } : {}),
+        // Their own key, so it's theirs to check, not the server's
+        ...(list.error ? { error: own.has(provider.id) ? list.error.replace(/the server's API key \(\w+\)\./, 'your API key. Check it and try again.') : list.error } : {}),
       };
     })
   );

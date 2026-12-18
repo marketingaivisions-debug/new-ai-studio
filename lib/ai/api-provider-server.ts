@@ -269,9 +269,25 @@ export interface ProviderModelList {
   error?: string;
 }
 
+/** OpenRouter shows its model list to anyone, so the list says nothing about the key: its key page does */
+async function openRouterRefusesKey(settings: ApiProviderSettings): Promise<boolean> {
+  try {
+    const res = await fetch(`${settings.baseURL}/key`, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${settings.apiKey}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+    });
+    await res.body?.cancel().catch(() => {});
+    return res.status === 401 || res.status === 403;
+  } catch {
+    return false;
+  }
+}
+
 async function fetchModelList(provider: ApiProvider, settings: ApiProviderSettings): Promise<ProviderModelList> {
   const label = settings.label;
   const unreadable = { models: [], error: `${label} sent a model list AI Studio can't read.` };
+  const keyRefusal = provider.id === 'openrouter' && settings.apiKey ? openRouterRefusesKey(settings) : Promise.resolve(false);
   let res: Response;
   try {
     res = await fetch(`${settings.baseURL}/models`, {
@@ -288,6 +304,10 @@ async function fetchModelList(provider: ApiProvider, settings: ApiProviderSettin
     console.warn(`[ai-providers] ${provider.id}: model list answered ${res.status}`);
     await res.body?.cancel().catch(() => {});
     return { models: [], error: res.status === 401 || res.status === 403 ? keyRefused(provider, label) : `${label} answered with an error (${res.status}).` };
+  }
+  if (await keyRefusal) {
+    await res.body?.cancel().catch(() => {});
+    return { models: [], error: keyRefused(provider, label) };
   }
   let payload: unknown;
   try {

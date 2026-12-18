@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, Copy, ExternalLink, Loader2, LogOut, Terminal } from 'lucide-react';
 import { DEFAULT_STUDIO_MODEL } from '@/config/app.config';
+import { aiConnectionChanged } from './aiConnection';
 import { modelAllowed, useAiAccess } from './useAiConfig';
 
 const CODEX_MODEL = 'codex/default';
@@ -100,6 +101,7 @@ export default function CodexCard({ model, onModelChange }: { model: string; onM
     if (!r.ok) return void toast.error(r.error);
     if (model === CODEX_MODEL) onModelChange(`claude-code/${DEFAULT_STUDIO_MODEL}`);
     toast.success('Codex disconnected.');
+    aiConnectionChanged();
     load();
   };
 

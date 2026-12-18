@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, ExternalLink, Loader2, LogOut, Orbit } from 'lucide-react';
 import { DEFAULT_STUDIO_MODEL } from '@/config/app.config';
+import { aiConnectionChanged } from './aiConnection';
 import { modelAllowed, useAiAccess } from './useAiConfig';
 
 const AGY_MODEL = 'antigravity/default';
@@ -116,6 +117,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
     if (!r.ok) return void toast.error(r.error);
     if (model === AGY_MODEL) onModelChange(`claude-code/${DEFAULT_STUDIO_MODEL}`);
     toast.success('Antigravity disconnected.');
+    aiConnectionChanged();
     load();
   };
 

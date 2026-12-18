@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { Toaster } from "sonner";
 import ApiKeyBridge from "@/components/lovable/ApiKeyBridge";
+import ConnectAiGate from "@/components/lovable/ConnectAiGate";
 import SessionGuard from "@/components/auth/SessionGuard";
 import { brand } from "@/config/brand";
 
@@ -45,7 +46,7 @@ export default function RootLayout({
       <body className={`${inter.variable} ${geistSans.variable} ${geistMono.variable} ${robotoMono.variable} font-sans lm-night`}>
         <ApiKeyBridge />
         <SessionGuard />
-        {children}
+        <ConnectAiGate>{children}</ConnectAiGate>
         <Toaster position="bottom-right" richColors theme="dark" />
       </body>
     </html>

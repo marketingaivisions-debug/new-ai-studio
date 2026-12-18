@@ -6,6 +6,7 @@ import { appConfig } from '@/config/app.config';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
 import ModelGrid from './ModelGrid';
+import { aiConnectionChanged } from './aiConnection';
 import { modelAllowed, useAiAccess } from './useAiConfig';
 
 interface EngineStatus {
@@ -196,8 +197,10 @@ function ServerPlan({
     setNotice(null);
     try {
       const { ok, json } = await planRequest('disconnect');
-      if (ok) setNotice({ connected: false, text: 'Your AI plan is disconnected.' });
-      else setError(json.error || 'Could not disconnect your AI plan. Try again.');
+      if (ok) {
+        setNotice({ connected: false, text: 'Your AI plan is disconnected.' });
+        aiConnectionChanged();
+      } else setError(json.error || 'Could not disconnect your AI plan. Try again.');
       onChanged();
     } catch {
       setError(OFFLINE);

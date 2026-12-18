@@ -10,6 +10,7 @@ import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
 import { ConnectCard, MessageActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
 import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
+import { onModelPicked } from '@/components/lovable/aiConnection';
 import { buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
@@ -22,6 +23,8 @@ import type { MoreApi } from '@/components/lovable/more/context';
 import { setAddress, useWorkspaceView } from '@/components/lovable/more/useWorkspaceView';
 import CodeExplorer from '@/components/lovable/CodeExplorer';
 import { BuildSummary, LiveBuildSteps, partName, PreviewBuildStage } from '@/components/lovable/BuildSteps';
+import { LiveWork, WorkSummary } from '@/components/lovable/WorkLog';
+import { beginWork, endWork, workFromStream, workStep, type WorkLog } from '@/lib/ai/work-log';
 import { bringPublicValues, hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
 import { imageDataUrl, type PromptImage } from '@/lib/ai/prompt-images';
 import { linkProjectSite, lookUpProject, nameFromPrompt, notifyProjectsChanged, peekProject, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
@@ -81,6 +84,8 @@ interface ChatMessage {
     connects?: ChatConnect[];
     /** The website went live at this address */
     published?: string;
+    /** What AI Studio did for this reply, step by step */
+    work?: WorkLog;
   };
 }
 
@@ -210,6 +215,45 @@ function AISandboxPage() {
     stage: null
   });
   
+  // What AI Studio is doing for the message it works on, shown live in the chat and kept with the reply
+  const [work, setWork] = useState<WorkLog | null>(null);
+  const workRef = useRef<{ log: WorkLog; raw: string; shownAt: number } | null>(null);
+  const showWork = (change: (log: WorkLog) => WorkLog) => {
+    const w = workRef.current;
+    if (!w) return;
+    w.log = change(w.log);
+    w.shownAt = Date.now();
+    setWork(w.log);
+  };
+  const startWork = (edit: boolean) => {
+    workRef.current = { log: beginWork(edit, Date.now()), raw: '', shownAt: 0 };
+    setWork(workRef.current.log);
+  };
+  /** One event from the server's stream (app/api/generate-ai-code-stream) */
+  const trackWork = (data: any) => {
+    const w = workRef.current;
+    if (!w) return;
+    if (data.type === 'status' && data.step) showWork((l) => workStep(l, { kind: data.step, ...(data.count ? { count: data.count } : {}) }, Date.now()));
+    else if (data.type === 'brief' && typeof data.text === 'string') showWork((l) => workStep(l, { kind: 'plan', text: data.text }, Date.now()));
+    else if (data.type === 'stream' && data.raw) {
+      w.raw += data.text;
+      // Words arrive many times a second; a few updates a second are smooth enough
+      if (Date.now() - w.shownAt > 120) showWork((l) => workFromStream(l, w.raw, Date.now()));
+    } else if (data.type === 'complete') showWork((l) => workFromStream(l, data.generatedCode || w.raw, Date.now()));
+  };
+  /** The work is over: its steps stay with the reply it led to */
+  const finishWork = () => {
+    const w = workRef.current;
+    if (!w) return;
+    workRef.current = null;
+    setWork(null);
+    const log = endWork(w.log, Date.now());
+    setChatMessages((prev) => {
+      const mine = prev.map((m, i) => ({ m, i })).filter(({ m }) => m.type === 'ai' && m.timestamp.getTime() >= log.start);
+      const at = (mine.find(({ m }) => m.metadata?.appliedFiles) ?? mine[mine.length - 1])?.i;
+      return at === undefined ? prev : prev.map((m, i) => (i === at ? { ...m, metadata: { ...m.metadata, work: log } } : m));
+    });
+  };
   const [generationProgress, setGenerationProgress] = useState<{
     isGenerating: boolean;
     status: string;
@@ -641,6 +685,8 @@ function AISandboxPage() {
     sandboxIdRef.current = null;
     setChatMessages([welcomeMessage()]);
     setHomeUrlInput('');
+    workRef.current = null;
+    setWork(null);
     setGenerationProgress((prev) => ({ ...prev, status: '', components: [], currentComponent: 0, streamedCode: '', currentFile: undefined, files: [], lastProcessedPosition: 0, isEdit: false }));
     fetch('/api/conversation-state', {
       method: 'POST',
@@ -881,6 +927,13 @@ function AISandboxPage() {
     }
   }, [chatMessages]);
 
+  const streaming = !!generationProgress.streamedCode;
+  // New steps stay in view while AI Studio works, unless the person scrolled up to read something
+  useEffect(() => {
+    const box = chatMessagesRef.current;
+    if (work && box && box.scrollHeight - box.scrollTop - box.clientHeight < 160) box.scrollTop = box.scrollHeight;
+  }, [work, streaming]);
+
   // Auto-trigger generation when flag is set (from home page navigation)
   useEffect(() => {
     if (shouldAutoGenerate && homeUrlInput && !showHomeScreen) {
@@ -901,6 +954,9 @@ function AISandboxPage() {
   // Resend a message that was held back for a missing Claude key, once the key is saved
   const waitingForKeyRef = useRef(false);
   const resendWithModelRef = useRef<string | null>(null);
+
+  // Connecting an AI picks a model that works with it
+  useEffect(() => onModelPicked(setAiModel), []);
 
   // Lumen: keep using the model the person picked last (unless the link names one)
   useEffect(() => {
@@ -1369,11 +1425,13 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                 case 'step':
                   // Update progress state based on step
                   if (data.message.includes('Installing') && data.packages) {
+                    showWork((l) => workStep(l, { kind: 'install', names: data.packages }, Date.now()));
                     setCodeApplicationState({ 
                       stage: 'installing', 
                       packages: data.packages 
                     });
-                  } else if (data.message.includes('Creating files') || data.message.includes('Applying')) {
+                  } else if (/^Creating \d+ files|Applying/.test(data.message)) {
+                    showWork((l) => workStep(l, { kind: 'apply' }, Date.now()));
                     setCodeApplicationState({ 
                       stage: 'applying',
                       filesGenerated: [] // Files will be populated when complete
@@ -1620,7 +1678,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             );
             
             // Don't show files if part of generation flow to avoid duplication
-            if (isPartOfGeneration) {
+            // (a message's own steps already list them)
+            if (isPartOfGeneration || workRef.current) {
               addChatMessage('Your preview is ready.', 'system');
             } else {
               addChatMessage('Your preview is ready.', 'system', {
@@ -2444,6 +2503,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     
     // Determine if this is an edit
     const isEdit = conversationContext.appliedCode.length > 0;
+    startWork(isEdit);
     
     try {
       // Generation tab is already active from scraping phase
@@ -2530,12 +2590,10 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             if (line.startsWith('data: ')) {
               try {
                 const data = JSON.parse(line.slice(6));
+                trackWork(data);
                 
                 if (data.type === 'status') {
                   setGenerationProgress(prev => ({ ...prev, status: data.message }));
-                } else if (data.type === 'brief' && typeof data.text === 'string') {
-                  // Only admins get this: the design brief the build follows (lib/ai/prompt-polish.ts)
-                  addChatMessage(`Design brief for this build (only admins see this):\n\n${data.text}`, 'system');
                 } else if (data.type === 'thinking') {
                   setGenerationProgress(prev => ({ 
                     ...prev, 
@@ -2797,7 +2855,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         // Wait for sandbox creation if it's still in progress
         let activeSandboxData = sandboxData;
         if (sandboxPromise) {
-          addChatMessage('Almost there: the live preview is still starting.', 'system');
+          showWork((l) => workStep(l, { kind: 'ready' }, Date.now()));
           try {
             const newSandboxData = await sandboxPromise;
             if (newSandboxData != null) {
@@ -2862,6 +2920,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         lastProcessedPosition: 0
       });
       setActiveTab('preview');
+    } finally {
+      finishWork();
     }
   };
 
@@ -3720,6 +3780,7 @@ ${filteredContext ? '- Apply the user\'s context/theme requirements throughout t
 Focus on the key sections and content, making it clean and modern.`;
         }
 
+        startWork(false);
         setGenerationProgress(prev => ({
           isGenerating: true,
           status: 'Initializing AI...',
@@ -3774,12 +3835,10 @@ Focus on the key sections and content, making it clean and modern.`;
             if (line.startsWith('data: ')) {
               try {
                 const data = JSON.parse(line.slice(6));
+                trackWork(data);
                 
                 if (data.type === 'status') {
                   setGenerationProgress(prev => ({ ...prev, status: data.message }));
-                } else if (data.type === 'brief' && typeof data.text === 'string') {
-                  // Only admins get this: the design brief the build follows (lib/ai/prompt-polish.ts)
-                  addChatMessage(`Design brief for this build (only admins see this):\n\n${data.text}`, 'system');
                 } else if (data.type === 'thinking') {
                   setGenerationProgress(prev => ({ 
                     ...prev, 
@@ -4003,6 +4062,8 @@ Focus on the key sections and content, making it clean and modern.`;
           // Keep files to display in sidebar
           files: prev.files
         }));
+      } finally {
+        finishWork();
       }
     }, 500);
   };
@@ -4716,6 +4777,7 @@ Focus on the key sections and content, making it clean and modern.`;
                     <LogoMark size={22} />
                   </div>
                   <div className="min-w-0 flex-1">
+                    {msg.metadata?.work && <WorkSummary log={msg.metadata.work} />}
                     {!msg.metadata?.question && (
                       <div className={`text-[14px] leading-[22px] whitespace-pre-wrap ${msg.type === 'system' ? 'text-[var(--lm-ink-2)]' : 'text-[var(--lm-ink)]'}`}>
                         {msg.content}
@@ -4758,7 +4820,7 @@ Focus on the key sections and content, making it clean and modern.`;
                     )}
 
                     {/* Files written by this step */}
-                    {msg.metadata?.appliedFiles && msg.metadata.appliedFiles.length > 0 && (
+                    {msg.metadata?.appliedFiles && msg.metadata.appliedFiles.length > 0 && !msg.metadata.work && !work && (
                       <BuildSummary files={msg.metadata.appliedFiles} edit={!!msg.metadata.isEdit} />
                     )}
 
@@ -4766,7 +4828,7 @@ Focus on the key sections and content, making it clean and modern.`;
                       generationProgress.files.length > 0 &&
                       idx === chatMessages.length - 1 &&
                       !msg.metadata?.appliedFiles &&
-                      !chatMessages.some((m) => m.metadata?.appliedFiles) && (
+                      !chatMessages.some((m) => m.metadata?.appliedFiles || m.metadata?.work) && (
                         <BuildSummary files={generationProgress.files.map((f) => f.path)} />
                       )}
 
@@ -4788,14 +4850,40 @@ Focus on the key sections and content, making it clean and modern.`;
               );
             })}
 
-            {codeApplicationState.stage && <CodeApplicationProgress state={codeApplicationState} />}
+            {codeApplicationState.stage && !work && <CodeApplicationProgress state={codeApplicationState} />}
 
             {/* Live build progress */}
-            {generationProgress.isGenerating && (
+            {(work || generationProgress.isGenerating) && (() => {
+              const peek = generationProgress.streamedCode && (
+              <div className="mt-10">
+                <button className="text-[12px] text-[var(--lm-ink-3)] hover:text-[var(--lm-ink)] inline-flex items-center gap-4" onClick={() => setShowStream((s) => !s)}>
+                  <Code2 className="w-12 h-12" /> {showStream ? 'Hide the code' : 'Peek at the code'}
+                </button>
+                {showStream && (
+                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-8 rounded-10 bg-[#1c1c1c] overflow-hidden">
+                    <SyntaxHighlighter
+                      language="jsx"
+                      style={vscDarkPlus}
+                      customStyle={{ margin: 0, padding: '0.75rem', fontSize: '11px', lineHeight: '1.5', background: 'transparent', maxHeight: '10rem', overflow: 'hidden' }}
+                    >
+                      {(() => {
+                        const lastContent = generationProgress.streamedCode.slice(-1000);
+                        const startIndex = lastContent.indexOf('<');
+                        return startIndex !== -1 ? lastContent.slice(startIndex) : lastContent;
+                      })()}
+                    </SyntaxHighlighter>
+                  </motion.div>
+                )}
+              </div>
+            );
+              return (
               <div className="flex gap-10">
                 <div className="mt-2 shrink-0">
                   <LogoMark size={22} />
                 </div>
+                {work ? (
+                  <LiveWork log={work}>{peek}</LiveWork>
+                ) : (
                 <LiveBuildSteps
                   done={generationProgress.files.map((f) => f.path)}
                   current={generationProgress.currentFile?.path ?? null}
@@ -4803,31 +4891,12 @@ Focus on the key sections and content, making it clean and modern.`;
                   thinkingDuration={generationProgress.thinkingDuration}
                   hasStream={!!generationProgress.streamedCode}
                 >
-                  {generationProgress.streamedCode && (
-                    <div className="mt-10">
-                      <button className="text-[12px] text-[var(--lm-ink-3)] hover:text-[var(--lm-ink)] inline-flex items-center gap-4" onClick={() => setShowStream((s) => !s)}>
-                        <Code2 className="w-12 h-12" /> {showStream ? 'Hide the code' : 'Peek at the code'}
-                      </button>
-                      {showStream && (
-                        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-8 rounded-10 bg-[#1c1c1c] overflow-hidden">
-                          <SyntaxHighlighter
-                            language="jsx"
-                            style={vscDarkPlus}
-                            customStyle={{ margin: 0, padding: '0.75rem', fontSize: '11px', lineHeight: '1.5', background: 'transparent', maxHeight: '10rem', overflow: 'hidden' }}
-                          >
-                            {(() => {
-                              const lastContent = generationProgress.streamedCode.slice(-1000);
-                              const startIndex = lastContent.indexOf('<');
-                              return startIndex !== -1 ? lastContent.slice(startIndex) : lastContent;
-                            })()}
-                          </SyntaxHighlighter>
-                        </motion.div>
-                      )}
-                    </div>
-                  )}
+                  {peek}
                 </LiveBuildSteps>
+                )}
               </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Composer */}
