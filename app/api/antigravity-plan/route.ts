@@ -5,11 +5,14 @@ import {
   AntigravityError,
   antigravitySignInState,
   antigravityStatus,
+  antigravitySwitchToFinish,
   cancelAntigravitySignIn,
   cleanSignInCode,
+  finishAntigravitySwitch,
   sendAntigravityCode,
   signOutAntigravity,
   startAntigravitySignIn,
+  switchAntigravityAccount,
 } from '@/lib/ai/antigravity';
 import { planHomeForRequest } from '@/lib/auth/ai-account';
 import { authForRequest, type AiAccess } from '@/lib/auth/server';
@@ -20,8 +23,9 @@ export const dynamic = 'force-dynamic';
  * The signed-in person's own Google Antigravity (their Google account), when AI plans connect on this server.
  * Always their own private folder, found from their verified sign-in.
  *
- * GET                                     { installed, connected, taken, detail }
+ * GET                                     { installed, connected, taken, detail, account }
  * POST { action: 'start' }                the program starts its own sign-in; returns Google's sign-in page
+ * POST { action: 'switch' }               the same for a different Google account; the one in use comes back if it fails
  * POST { action: 'code', flowId, code }   the code Google showed after sign-in, handed to the program
  * POST { action: 'poll', flowId }         whether the program finished
  * POST { action: 'cancel' }
@@ -41,10 +45,18 @@ async function own(request: NextRequest) {
   return { sb, home: plan.home };
 }
 
-async function state(sb: SupabaseClient, home: string) {
+async function look(sb: SupabaseClient, home: string) {
   const s = await antigravityStatus(home);
   const verdict = s.signedIn ? await claimAntigravityAccount(sb, home) : 'ok';
-  return { installed: s.installed, connected: s.signedIn && verdict !== 'taken', taken: verdict === 'taken', detail: s.detail };
+  return { installed: s.installed, connected: s.signedIn && verdict !== 'taken', taken: verdict === 'taken', detail: s.detail, account: s.account ?? null };
+}
+
+/** How things stand, after finishing a switch whose sign-in is over. keptOld: the new account didn't connect */
+async function state(sb: SupabaseClient, home: string) {
+  const now = await look(sb, home);
+  if (!antigravitySwitchToFinish(home)) return now;
+  await finishAntigravitySwitch(home, now.connected);
+  return now.connected ? now : { ...(await look(sb, home)), keptOld: true, newTaken: now.taken };
 }
 
 export async function GET(request: NextRequest) {
@@ -59,10 +71,10 @@ export async function POST(request: NextRequest) {
   const { sb, home } = o;
   const body = (await request.json().catch(() => null)) as { action?: unknown; flowId?: unknown; code?: unknown } | null;
   const action = typeof body?.action === 'string' ? body.action : '';
-  if (!['start', 'code', 'poll', 'cancel', 'disconnect'].includes(action)) return fail(400, 'Unknown request.');
+  if (!['start', 'switch', 'code', 'poll', 'cancel', 'disconnect'].includes(action)) return fail(400, 'Unknown request.');
   const flowId = typeof body?.flowId === 'string' ? body.flowId : '';
 
-  if (action === 'start') {
+  if (action === 'start' || action === 'switch') {
     const { data, error } = await sb.rpc('my_ai_access');
     if (error || !data) return fail(401, 'Sign in to AI Studio to continue.');
     if ((data as AiAccess).status !== 'approved') return fail(403, 'Your account is not approved yet.');
@@ -70,6 +82,10 @@ export async function POST(request: NextRequest) {
 
   try {
     if (action === 'start') return NextResponse.json({ success: true, ...(await startAntigravitySignIn(home)) });
+    if (action === 'switch') {
+      await state(sb, home);
+      return NextResponse.json({ success: true, ...(await switchAntigravityAccount(home)) });
+    }
     if (action === 'cancel') {
       cancelAntigravitySignIn(home);
       return NextResponse.json({ success: true });
@@ -91,6 +107,9 @@ export async function POST(request: NextRequest) {
     if (!flow) return fail(410, 'This sign-in is no longer open. Start again.');
     if (flow.phase !== 'connected') return NextResponse.json({ success: true, ...flow });
     const after = await state(sb, home);
+    if ('keptOld' in after) {
+      return fail(409, `${after.newTaken ? 'That Google account is already connected to another AI Studio account.' : 'That Google account did not connect.'} Your earlier one is still connected.`);
+    }
     if (after.taken) {
       await signOutAntigravity(home);
       return fail(409, 'This Google account is already connected to another AI Studio account. Each Google account can belong to one person. Sign in with your own.');

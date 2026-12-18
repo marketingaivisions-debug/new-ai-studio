@@ -10,7 +10,8 @@ import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
 import { ConnectCard, MessageActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
 import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
-import { onModelPicked } from '@/components/lovable/aiConnection';
+import { ANTIGRAVITY_LIMIT } from '@/lib/ai/antigravity-limit';
+import { askToSwitchGoogle, onModelPicked } from '@/components/lovable/aiConnection';
 import { buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
@@ -4750,6 +4751,23 @@ Focus on the key sections and content, making it clean and modern.`;
                       <AlertTriangle className="w-14 h-14" /> Something went wrong
                     </div>
                     <div className="whitespace-pre-wrap">{msg.content}</div>
+                    {msg.content.startsWith(ANTIGRAVITY_LIMIT) && (
+                      <div className="mt-10 flex flex-wrap gap-8">
+                        <button
+                          type="button"
+                          className="lm-btn lm-btn-outline !h-32"
+                          onClick={() => {
+                            openMore('ai');
+                            askToSwitchGoogle();
+                          }}
+                        >
+                          Use a different Google account
+                        </button>
+                        <button type="button" className="lm-btn lm-btn-ghost !h-32" onClick={() => openMore('ai')}>
+                          Choose another AI
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               }

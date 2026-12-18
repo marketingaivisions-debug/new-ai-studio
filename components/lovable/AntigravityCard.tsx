@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, ExternalLink, Loader2, LogOut, Orbit } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Loader2, LogOut, Orbit, RefreshCw } from 'lucide-react';
 import { DEFAULT_STUDIO_MODEL } from '@/config/app.config';
-import { aiConnectionChanged } from './aiConnection';
+import { aiConnectionChanged, onGoogleSwitch } from './aiConnection';
 import { modelAllowed, useAiAccess } from './useAiConfig';
 
 const AGY_MODEL = 'antigravity/default';
 
-type AgyState = { installed: boolean; connected: boolean; taken: boolean; detail: string };
+type AgyState = { installed: boolean; connected: boolean; taken: boolean; detail: string; account?: string | null };
 type Flow = { flowId: string; phase: string; link: string | null; codeSent: boolean; message: string | null };
 
 async function agyCall(method: 'GET' | 'POST', body?: Record<string, unknown>) {
@@ -38,9 +38,12 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
   const [hidden, setHidden] = useState(false);
   const [flow, setFlow] = useState<Flow | null>(null);
   const [code, setCode] = useState('');
-  const [busy, setBusy] = useState<'start' | 'code' | 'disconnect' | null>(null);
+  const [busy, setBusy] = useState<'start' | 'switch' | 'code' | 'disconnect' | null>(null);
   const [error, setError] = useState('');
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  // Signing in with a different Google account while one is connected
+  const [switching, setSwitching] = useState(false);
 
   const load = useCallback(async () => {
     const r = await agyCall('GET');
@@ -58,6 +61,12 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
     return stopPolling;
   }, [load]);
 
+  // Sent here from the chat when the Google account's limit was reached
+  const ready = !!state;
+  useEffect(() => {
+    if (ready) return onGoogleSwitch(() => card.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }, [ready]);
+
   const watch = (flowId: string) => {
     stopPolling();
     poll.current = setInterval(async () => {
@@ -65,6 +74,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
       if (!p.ok) {
         stopPolling();
         setFlow(null);
+        setSwitching(false);
         setError(p.error);
         load();
         return;
@@ -73,21 +83,26 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
       if (now.phase === 'waiting' || now.phase === 'checking') return setFlow(now);
       stopPolling();
       setFlow(null);
+      setSwitching(false);
       setCode('');
       if (now.phase === 'connected') {
         toast.success('Your Google account is connected to Antigravity.');
-        load();
       } else setError(now.message || 'The sign-in did not finish. Start again.');
+      load();
     }, 3000);
   };
 
-  const start = async () => {
+  const start = async (action: 'start' | 'switch') => {
     setError('');
     setCode('');
-    setBusy('start');
-    const r = await agyCall('POST', { action: 'start' });
+    setBusy(action);
+    const r = await agyCall('POST', { action });
     setBusy(null);
-    if (!r.ok) return void setError(r.error);
+    if (!r.ok) {
+      setError(r.error);
+      return void load();
+    }
+    setSwitching(action === 'switch');
     const f = r.data as Flow;
     setFlow(f);
     watch(f.flowId);
@@ -107,7 +122,10 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
     stopPolling();
     setFlow(null);
     setCode('');
+    setSwitching(false);
     await agyCall('POST', { action: 'cancel' });
+    // After a cancelled switch, the earlier account is back
+    load();
   };
 
   const disconnect = async () => {
@@ -127,7 +145,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
   const using = model === AGY_MODEL;
 
   return (
-    <div className="lm-card p-20">
+    <div ref={card} className="lm-card p-20">
       <div className="flex items-start justify-between gap-12">
         <div className="flex items-start gap-12 min-w-0">
           <div className="w-36 h-36 rounded-10 bg-[var(--lm-chip)] flex items-center justify-center shrink-0">
@@ -136,8 +154,8 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
           <div className="min-w-0">
             <div className="text-[15px] font-semibold">Google Antigravity: your Google account</div>
             <div className="text-[13px] text-[var(--lm-ink-2)] mt-2">
-              Build with your own Google account: free, or more with Google AI Pro or Ultra. You sign in on Google&apos;s own page, and only
-              your builds use it.
+              Build with your own Google account: free, or more with Google AI Pro or Ultra. It can be any
+              personal Google account, not only the email you log in to AI Studio with. Only your builds use it.
             </div>
           </div>
         </div>
@@ -169,7 +187,11 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
 
       {flow?.link && (
         <div className="mt-14 rounded-12 border border-[var(--lm-line)] p-14 text-[13px]">
-          <div className="font-medium">1. Open Google&apos;s sign-in page and sign in with your own Google account</div>
+          <div className="font-medium">{switching
+              ? '1. Open Google’s sign-in page and choose “Use another account”'
+              : '1. Open Google’s sign-in page and sign in with your own Google account'}
+          </div>
+          {switching && <p className="mt-4 text-[var(--lm-ink-2)]">Your current account stays connected if you cancel.</p>}
           <a href={flow.link} target="_blank" rel="noreferrer" className="lm-btn lm-btn-outline !h-32 mt-8 inline-flex">
             <ExternalLink className="w-14 h-14" /> Open Google sign-in
           </a>
@@ -201,7 +223,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
             </p>
           )}
           <button type="button" className="lm-btn lm-btn-ghost !h-30 mt-8" onClick={cancel}>
-            Cancel
+            {switching ? 'Keep my current account' : 'Cancel'}
           </button>
         </div>
       )}
@@ -211,6 +233,8 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
           {error}
         </p>
       )}
+
+      {connected && !flow && state?.account && <p className="mt-12 text-[13px] text-[var(--lm-ink-2)]">Connected account: {state.account}</p>}
 
       {state?.installed && !flow && (
         <div className="mt-14 flex flex-wrap gap-8">
@@ -224,6 +248,9 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
               >
                 {using ? 'In use' : 'Use Antigravity'}
               </button>
+              <button type="button" className="lm-btn lm-btn-outline !h-32" disabled={!!busy} onClick={() => start('switch')}>
+                {busy === 'switch' ? <Loader2 className="w-14 h-14 animate-spin" /> : <RefreshCw className="w-14 h-14" />} Use a different Google account
+              </button>
               <button type="button" className="lm-btn lm-btn-ghost !h-32" disabled={!!busy} onClick={disconnect}>
                 {busy === 'disconnect' ? <Loader2 className="w-14 h-14 animate-spin" /> : <LogOut className="w-14 h-14" />} Disconnect
               </button>
@@ -233,7 +260,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
               <LogOut className="w-14 h-14" /> Disconnect
             </button>
           ) : (
-            <button type="button" className="lm-btn lm-btn-primary !h-32" disabled={!!busy} onClick={start}>
+            <button type="button" className="lm-btn lm-btn-primary !h-32" disabled={!!busy} onClick={() => start('start')}>
               {busy === 'start' ? <Loader2 className="w-14 h-14 animate-spin" /> : null} Connect your Google account
             </button>
           )}

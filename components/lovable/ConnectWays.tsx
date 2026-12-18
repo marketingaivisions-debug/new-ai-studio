@@ -321,7 +321,8 @@ export function GoogleWay({ onConnected }: WayProps) {
       {connecting && <Waiting>Connecting your Google account…</Waiting>}
       {s.error && <Problem text={s.error} onRetry={s.over ? s.start : undefined} />}
       <p className="mt-18 text-[13px] leading-[19px] text-[var(--lm-ink-3)]">
-        This connects through Google Antigravity. Work and school accounts don&apos;t include it, and it can&apos;t look at pictures.
+        This connects through Google Antigravity. Use any personal Google account you own: it doesn&apos;t have to be the email you log in here
+        with. Work and school accounts don&apos;t include it, and it can&apos;t look at pictures.
       </p>
     </>
   );

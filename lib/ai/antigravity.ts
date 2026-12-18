@@ -10,6 +10,8 @@
  *   their own private one (GNOME Keyring on a private D-Bus) in their own folder, locked with a password derived
  *   from AI_STUDIO_ENCRYPTION_KEY. Nobody else's builds can reach it.
  * - One Google account per person (claim_antigravity_account), like Codex: sharing one account is not allowed.
+ * - A person can switch to another Google account of their own at any time, by hand. One is connected at a time, and
+ *   AI Studio never switches or rotates accounts by itself.
  * - Pictures aren't supported: the program's headless mode accepts text only.
  */
 import { spawn, type ChildProcess } from 'child_process';
@@ -18,6 +20,7 @@ import { existsSync, mkdirSync, promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { stripVTControlCharacters } from 'util';
+import { antigravityLimitMessage } from './antigravity-limit';
 import { isPlanHome, planDataRoot } from './plan-homes';
 
 export class AntigravityError extends Error {}
@@ -37,6 +40,9 @@ const isWin = process.platform === 'win32';
 export function antigravityRoot(planHome: string): string {
   return path.join(planDataRoot(), 'antigravity-plans', path.basename(planHome));
 }
+
+/** Where the account in use waits while its owner signs in with a different one */
+const previousRoot = (home: string) => `${antigravityRoot(home)}.previous`;
 
 async function ensureRoot(home: string) {
   if (!isPlanHome(home)) throw new AntigravityError('Not an AI plan folder.');
@@ -154,6 +160,13 @@ export interface AntigravityStatus {
   installed: boolean;
   signedIn: boolean;
   detail: string;
+  /** Which Google account, shortened ("an•••@gmail.com"), when the program says: shown to its owner only */
+  account?: string | null;
+}
+
+function shortEmail(out: string): string | null {
+  const m = out.match(/([A-Z0-9._%+-]+)@([A-Z0-9.-]+\.[A-Z]{2,})/i);
+  return m ? `${m[1].slice(0, 2)}•••@${m[2]}` : null;
 }
 
 export async function antigravityStatus(home: string): Promise<AntigravityStatus> {
@@ -162,7 +175,7 @@ export async function antigravityStatus(home: string): Promise<AntigravityStatus
   // Documented: exits with 0 when signed in, 1 otherwise
   const r = await runAgy(antigravityRoot(home), ['login', '--status']);
   const signedIn = r?.code === 0;
-  return { installed: true, signedIn, detail: signedIn ? 'Connected' : 'Not connected yet.' };
+  return { installed: true, signedIn, detail: signedIn ? 'Connected' : 'Not connected yet.', account: signedIn ? shortEmail(r?.out ?? '') : null };
 }
 
 /**
@@ -190,6 +203,8 @@ export async function antigravityAccountHash(home: string): Promise<string | nul
 // ---------------------------------------------------------------------------
 
 function friendly(message: string): string {
+  const limit = antigravityLimitMessage(message);
+  if (limit) return limit;
   const m = message.trim().split('\n').slice(-4).join('\n') || 'Antigravity reported an error';
   return /auth|sign.?in|log.?in|credential|unauthori[sz]ed|401|403|keyring/i.test(m) ? `${m}\n${CONNECT_AGAIN}` : m;
 }
@@ -504,10 +519,41 @@ export function cancelAntigravitySignIn(home: string): void {
   if (f && (f.phase === 'waiting' || f.phase === 'checking')) end(f, 'cancelled', 'Sign-in cancelled.');
 }
 
+// ---------------------------------------------------------------------------
+// Switching to a different Google account: the one in use is set aside until the new one is connected
+// ---------------------------------------------------------------------------
+
+const signInOpen = (home: string) => {
+  const phase = flows.get(home)?.phase;
+  return phase === 'waiting' || phase === 'checking';
+};
+
+/** Sets the connected account aside and starts a sign-in for a different one */
+export async function switchAntigravityAccount(home: string): Promise<AntigravitySignInView> {
+  if (!isPlanHome(home)) throw new AntigravityError('Not an AI plan folder.');
+  if (!signInOpen(home) && existsSync(antigravityRoot(home)) && !existsSync(previousRoot(home))) {
+    await fs.rename(antigravityRoot(home), previousRoot(home));
+  }
+  return startAntigravitySignIn(home);
+}
+
+/** A switch was started and its sign-in is over, one way or another: it still has to be finished */
+export const antigravitySwitchToFinish = (home: string) => isPlanHome(home) && !signInOpen(home) && existsSync(previousRoot(home));
+
+/** Keeps the new account, or puts the earlier one back when the switch didn't work out */
+export async function finishAntigravitySwitch(home: string, keepNew: boolean): Promise<void> {
+  if (!antigravitySwitchToFinish(home)) return;
+  const gone = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 };
+  if (keepNew) return fs.rm(previousRoot(home), gone);
+  await fs.rm(antigravityRoot(home), gone);
+  await fs.rename(previousRoot(home), antigravityRoot(home));
+}
+
 /** The program's own sign-out, then the person's Antigravity folder (and their password store in it) is deleted */
 export async function signOutAntigravity(home: string): Promise<void> {
   if (!isPlanHome(home)) throw new AntigravityError('Not an AI plan folder.');
   cancelAntigravitySignIn(home);
+  await fs.rm(previousRoot(home), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   const root = antigravityRoot(home);
   if (!existsSync(root)) return;
   await runAgy(root, ['logout']).catch(() => null);

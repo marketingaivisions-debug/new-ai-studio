@@ -27,6 +27,24 @@ export function onModelPicked(cb: (model: string) => void) {
   return () => window.removeEventListener(MODEL_PICKED_EVENT, listener);
 }
 
+/** "Use a different Google account", from outside the AI page: the Antigravity card comes into view when it's ready */
+const GOOGLE_SWITCH_EVENT = 'lumen:google-switch';
+let googleSwitchWanted = false;
+export function askToSwitchGoogle() {
+  googleSwitchWanted = true;
+  window.dispatchEvent(new Event(GOOGLE_SWITCH_EVENT));
+}
+export function onGoogleSwitch(cb: () => void) {
+  const look = () => {
+    if (!googleSwitchWanted) return;
+    googleSwitchWanted = false;
+    cb();
+  };
+  look();
+  window.addEventListener(GOOGLE_SWITCH_EVENT, look);
+  return () => window.removeEventListener(GOOGLE_SWITCH_EVENT, look);
+}
+
 export type ConnectOption = 'plan' | 'chatgpt' | 'google' | 'key' | 'free';
 
 export interface Connection {
