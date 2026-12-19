@@ -150,7 +150,7 @@ export default function ConnectAiGate({ children }: { children: React.ReactNode 
 const ROWS: Record<ConnectOption, { title: string; text: string; icon: typeof KeyRound }> = {
   plan: { title: 'Anthropic plan', text: 'Pro, Max, Team or Enterprise', icon: Sparkles },
   chatgpt: { title: 'ChatGPT plan', text: 'Plus, Pro, Business or Enterprise', icon: MessageCircle },
-  google: { title: 'Google Antigravity', text: 'Your personal Google account', icon: Orbit },
+  google: { title: 'Google Antigravity', text: 'Your Gmail or business Google account', icon: Orbit },
   key: { title: 'API key', text: `OpenRouter, Gemini, OpenAI and ${KEY_CHOICES.length - 3} more`, icon: KeyRound },
   free: { title: 'Start free', text: 'Free AI models, no account or key needed', icon: Gift },
 };

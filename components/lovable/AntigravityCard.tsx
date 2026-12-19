@@ -155,7 +155,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
             <div className="text-[15px] font-semibold">Google Antigravity: your Google account</div>
             <div className="text-[13px] text-[var(--lm-ink-2)] mt-2">
               Build with your own Google account: free, or more with Google AI Pro or Ultra. It can be any
-              personal Google account, not only the email you log in to AI Studio with. Only your builds use it.
+              Gmail or business Google account of yours, not only the email you log in to AI Studio with. Only your builds use it.
             </div>
           </div>
         </div>
@@ -269,7 +269,8 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
 
       {state?.installed && !connected && !flow && (
         <p className="mt-10 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-          Use a personal Google account: Google Workspace (work or school) accounts don&apos;t include Antigravity. Your sign-in stays inside
+          Google decides which accounts include Antigravity: Gmail and most business (Google Workspace) accounts do; school, nonprofit and
+          reseller-billed ones don&apos;t yet. Your sign-in stays inside
           Google&apos;s official Antigravity program, in a private folder on the AI Studio server that only your builds use. Each Google account
           can be connected to one AI Studio account. Usage counts toward your Google plan&apos;s limits. Antigravity can&apos;t look at pictures.
         </p>

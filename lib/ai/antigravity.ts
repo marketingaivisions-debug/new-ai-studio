@@ -21,6 +21,7 @@ import os from 'os';
 import path from 'path';
 import { stripVTControlCharacters } from 'util';
 import { antigravityLimitMessage } from './antigravity-limit';
+import { explainSignInFailure, safeSignInOutput } from './antigravity-sign-in-error';
 import { isPlanHome, planDataRoot } from './plan-homes';
 
 export class AntigravityError extends Error {}
@@ -100,6 +101,10 @@ const PASSED_ENV = /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|SYSTEMDRIVE|TEMP|TM
 function agyEnv(root: string): NodeJS.ProcessEnv {
   const env: Record<string, string | undefined> = { NO_COLOR: '1', FORCE_COLOR: '0' };
   for (const [k, v] of Object.entries(process.env)) if (PASSED_ENV.test(k)) env[k] = v;
+  // Look up addresses the way the system does. The program's own lookup tries only Google's IPv6 address when it
+  // trades the code for the sign-in, and fails on a server without IPv6, such as Railway's default
+  // (github.com/google-antigravity/antigravity-cli/issues/2529)
+  env.GODEBUG = 'netdns=cgo';
   env.HOME = root;
   env.USERPROFILE = root;
   env.XDG_CONFIG_HOME = path.join(root, '.config');
@@ -336,6 +341,8 @@ interface Flow {
   message: string | null;
   link: string | null;
   codeSent: boolean;
+  /** The pasted code, only to keep it out of the server's log */
+  code: string | null;
   expiresAt: number;
   output: string;
   timers: NodeJS.Timeout[];
@@ -404,6 +411,7 @@ function end(f: Flow, phase: Exclude<Phase, 'waiting' | 'checking'>, message: st
   f.phase = phase;
   f.message = message;
   f.output = '';
+  f.code = null;
   for (const t of f.timers.splice(0)) clearTimeout(t);
   if (f.child && f.child.exitCode === null && f.child.signalCode === null) {
     try {
@@ -425,7 +433,13 @@ async function settle(f: Flow) {
   f.phase = 'checking';
   const s = await antigravityStatus(f.home).catch(() => null);
   if (s?.signedIn) end(f, 'connected', null);
-  else end(f, 'failed', f.codeSent ? 'Google did not accept that code. Start again and paste the newest code.' : 'The sign-in did not finish. Start again.');
+  else if (!f.codeSent) end(f, 'failed', 'The sign-in did not finish. Start again.');
+  else {
+    const said = stripVTControlCharacters(f.output);
+    const why = explainSignInFailure(said);
+    console.error(`[antigravity] sign-in failed (${why.kind}): ${safeSignInOutput(said, f.code) || 'the program said nothing'}`);
+    end(f, 'failed', why.message);
+  }
 }
 
 function launch(f: Flow, root: string) {
@@ -435,6 +449,11 @@ function launch(f: Flow, root: string) {
   let received = 0;
   const receive = (chunk: Buffer) => {
     if (f.phase !== 'waiting') return;
+    // After the code, what the program says explains a sign-in that fails
+    if (f.codeSent) {
+      f.output = (f.output + chunk.toString('utf8')).slice(-8000);
+      return;
+    }
     received += chunk.length;
     if (received > MAX_OUTPUT) return end(f, 'failed', 'Antigravity answered with something unexpected. Start again.');
     if (f.link) return;
@@ -484,6 +503,7 @@ export async function startAntigravitySignIn(home: string): Promise<AntigravityS
     message: null,
     link: null,
     codeSent: false,
+    code: null,
     expiresAt: Date.now() + LIFETIME_MS,
     output: '',
     timers: [],
@@ -501,6 +521,8 @@ export function sendAntigravityCode(home: string, flowId: string, code: string):
   if (!f || f.id !== flowId) return null;
   if (f.phase !== 'waiting' || !f.child?.stdin || f.codeSent) return view(f);
   f.codeSent = true;
+  f.code = code;
+  f.output = '';
   f.child.stdin.write(`${code}\n`);
   // The program ends by itself once it has the code; if it doesn't, it is asked to
   later(f, 60_000, () => {

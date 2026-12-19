@@ -310,7 +310,7 @@ export function GoogleWay({ onConnected }: WayProps) {
     <>
       {!s.over && (
         <ol className="flex flex-col gap-22">
-          <Step n={1} title="Sign in with your personal Google account">
+          <Step n={1} title="Sign in with your Google account, personal or business">
             <OpenPage link={s.flow?.link ?? null} label="Open Google sign-in" onOpen={() => setOpened(true)} />
           </Step>
           <Step n={2} title="Copy the code Google shows and paste it here" muted={!opened && !code}>
@@ -321,8 +321,8 @@ export function GoogleWay({ onConnected }: WayProps) {
       {connecting && <Waiting>Connecting your Google account…</Waiting>}
       {s.error && <Problem text={s.error} onRetry={s.over ? s.start : undefined} />}
       <p className="mt-18 text-[13px] leading-[19px] text-[var(--lm-ink-3)]">
-        This connects through Google Antigravity. Use any personal Google account you own: it doesn&apos;t have to be the email you log in here
-        with. Work and school accounts don&apos;t include it, and it can&apos;t look at pictures.
+        This connects through Google Antigravity. Use any Gmail or business Google account of your own: it doesn&apos;t have to be the email you
+        log in here with. Google decides which accounts include it: school, nonprofit and some business accounts don&apos;t yet. It can&apos;t look at pictures.
       </p>
     </>
   );
