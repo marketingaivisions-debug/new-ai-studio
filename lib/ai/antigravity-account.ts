@@ -15,6 +15,18 @@ export async function claimAntigravityAccount(sb: SupabaseClient, home: string):
   return (data as { verdict?: string })?.verdict === 'taken' ? 'taken' : 'ok';
 }
 
+/**
+ * Right after a finished Google sign-in only: when another AI Studio account has this Google account, it moves here,
+ * because the person has just shown it is theirs. True when it moved. One Google account still has one AI Studio account.
+ */
+export async function moveAntigravityAccount(sb: SupabaseClient, home: string): Promise<boolean> {
+  const hash = await antigravityAccountHash(home);
+  if (!hash) return false;
+  const { data, error } = await sb.rpc('move_antigravity_account', { p_account_hash: hash });
+  if (error) console.error('[antigravity] could not move the account', error.code || '');
+  return !error && (data as { moved?: boolean })?.moved === true;
+}
+
 /** Before a build with Antigravity: the Google account connected must be this person's own */
 export async function checkAntigravityAccount(request: NextRequest): Promise<{ ok: true } | { ok: false; error: string; reason: string }> {
   if (!plansOnServer()) return { ok: false, error: 'Google Antigravity connects only on the AI Studio server.', reason: 'not_on_server' };

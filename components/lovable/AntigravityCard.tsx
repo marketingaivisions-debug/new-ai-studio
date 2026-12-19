@@ -87,7 +87,11 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
       setSwitching(false);
       setCode('');
       if (now.phase === 'connected') {
-        toast.success('Your Google account is connected to Antigravity.');
+        toast.success(
+          (now as Flow & { moved?: boolean }).moved
+            ? 'Your Google account is connected here. It was disconnected from the other AI Studio account that had it.'
+            : 'Your Google account is connected to Antigravity.',
+        );
       } else {
         setError(now.message || 'The sign-in did not finish. Start again.');
         setHelpLink(now.helpLink ?? null);
@@ -186,7 +190,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
       {state?.taken && (
         <p role="alert" className="mt-12 flex gap-6 text-[13px] leading-[19px] text-[var(--lm-warn-ink)]">
           <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
-          <span>This Google account is already connected to another AI Studio account. Disconnect it, then connect your own.</span>
+          <span>This Google account is now connected to another AI Studio account. To use it here again, disconnect it below, then connect it again.</span>
         </p>
       )}
 
@@ -239,7 +243,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
         </p>
       )}
       {error && helpLink && (
-        <a href={helpLink} target="_blank" rel="noopener noreferrer" className="lm-btn lm-btn-accent !h-32 mt-10 inline-flex">
+        <a href={helpLink} target="_blank" rel="noopener noreferrer" className="lm-btn lm-btn-accent !h-32 mt-10 inline-flex w-fit">
           <ExternalLink className="w-14 h-14" aria-hidden /> Check my account with Google
         </a>
       )}
@@ -271,7 +275,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
             </button>
           ) : (
             <button type="button" className="lm-btn lm-btn-primary !h-32" disabled={!!busy} onClick={() => start('start')}>
-              {busy === 'start' ? <Loader2 className="w-14 h-14 animate-spin" /> : null} Connect your Google account
+              {busy === 'start' ? <Loader2 className="w-14 h-14 animate-spin" /> : null} {helpLink ? 'I’ve done it, connect again' : 'Connect your Google account'}
             </button>
           )}
         </div>
@@ -282,7 +286,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
           Google decides which accounts include Antigravity: Gmail and most business (Google Workspace) accounts do; school, nonprofit and
           reseller-billed ones don&apos;t yet. Your sign-in stays inside
           Google&apos;s official Antigravity program, in a private folder on the AI Studio server that only your builds use. Each Google account
-          can be connected to one AI Studio account. Usage counts toward your Google plan&apos;s limits. Antigravity can&apos;t look at pictures.
+          works in one AI Studio account at a time: connecting it here moves it here. Usage counts toward your Google plan&apos;s limits. Antigravity can&apos;t look at pictures.
         </p>
       )}
     </div>

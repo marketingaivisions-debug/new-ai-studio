@@ -27,7 +27,7 @@ const RULES: Array<[SignInFailure, RegExp, string]> = [
   [
     'verify',
     /account verification is required|verify your (account|age|info|identity)/i,
-    'Google wants to check this account once before it can use Antigravity. Finish the check on Google’s page with this same account, then come back and connect again with a new code.',
+    'Google wants to check this account once before it can use Antigravity. Finish the check on Google’s page with this same account, then come back and connect again with a new code. If Google’s page gets stuck, turn off any VPN on your phone and computer, or connect another Google account.',
   ],
   [
     'refused',

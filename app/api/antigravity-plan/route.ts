@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { plansOnServer } from '@/lib/ai/plan-homes';
-import { claimAntigravityAccount } from '@/lib/ai/antigravity-account';
+import { claimAntigravityAccount, moveAntigravityAccount } from '@/lib/ai/antigravity-account';
 import {
   AntigravityError,
   antigravitySignInState,
@@ -106,6 +106,7 @@ export async function POST(request: NextRequest) {
     const flow = antigravitySignInState(home, flowId);
     if (!flow) return fail(410, 'This sign-in is no longer open. Start again.');
     if (flow.phase !== 'connected') return NextResponse.json({ success: true, ...flow });
+    const moved = await moveAntigravityAccount(sb, home);
     const after = await state(sb, home);
     if ('keptOld' in after) {
       return fail(409, `${after.newTaken ? 'That Google account is already connected to another AI Studio account.' : 'That Google account did not connect.'} Your earlier one is still connected.`);
@@ -114,7 +115,7 @@ export async function POST(request: NextRequest) {
       await signOutAntigravity(home);
       return fail(409, 'This Google account is already connected to another AI Studio account. Each Google account can belong to one person. Sign in with your own.');
     }
-    return NextResponse.json({ success: true, ...flow, ...after });
+    return NextResponse.json({ success: true, ...flow, ...after, moved });
   } catch (e) {
     if (e instanceof AntigravityError) return fail(400, e.message);
     console.error('[antigravity-plan] failed', e instanceof Error ? e.message : '');
