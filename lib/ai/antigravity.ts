@@ -21,7 +21,7 @@ import os from 'os';
 import path from 'path';
 import { stripVTControlCharacters } from 'util';
 import { antigravityLimitMessage } from './antigravity-limit';
-import { explainSignInFailure, safeSignInOutput } from './antigravity-sign-in-error';
+import { accountCheckLink, explainSignInFailure, safeSignInOutput } from './antigravity-sign-in-error';
 import { isPlanHome, planDataRoot } from './plan-homes';
 
 export class AntigravityError extends Error {}
@@ -339,6 +339,7 @@ interface Flow {
   child: ChildProcess | null;
   phase: Phase;
   message: string | null;
+  helpLink: string | null;
   link: string | null;
   codeSent: boolean;
   /** The pasted code, only to keep it out of the server's log */
@@ -361,6 +362,8 @@ export interface AntigravitySignInView {
   codeSent: boolean;
   expiresAt: string;
   message: string | null;
+  /** Google's page for checking this account, when Google asked for that */
+  helpLink: string | null;
 }
 
 const view = (f: Flow): AntigravitySignInView => ({
@@ -370,6 +373,7 @@ const view = (f: Flow): AntigravitySignInView => ({
   codeSent: f.codeSent,
   expiresAt: new Date(f.expiresAt).toISOString(),
   message: f.message,
+  helpLink: f.phase === 'failed' ? f.helpLink : null,
 });
 
 /** Only Google's own https sign-in pages */
@@ -438,6 +442,7 @@ async function settle(f: Flow) {
     const said = stripVTControlCharacters(f.output);
     const why = explainSignInFailure(said);
     console.error(`[antigravity] sign-in failed (${why.kind}): ${safeSignInOutput(said, f.code) || 'the program said nothing'}`);
+    if (why.kind === 'verify' || why.kind === 'refused') f.helpLink = accountCheckLink(said);
     end(f, 'failed', why.message);
   }
 }
@@ -501,6 +506,7 @@ export async function startAntigravitySignIn(home: string): Promise<AntigravityS
     child: null,
     phase: 'waiting',
     message: null,
+    helpLink: null,
     link: null,
     codeSent: false,
     code: null,

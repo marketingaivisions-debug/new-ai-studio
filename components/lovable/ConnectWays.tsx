@@ -45,14 +45,23 @@ function Step({ n, title, children, muted }: { n: number; title: string; childre
   );
 }
 
-function Problem({ text, onRetry }: { text: string; onRetry?: () => void }) {
+function Problem({ text, onRetry, link }: { text: string; onRetry?: () => void; link?: string | null }) {
   return (
     <div role="alert" className="mt-18 rounded-12 border border-solid border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-14 py-12 text-[13px] leading-[19px]">
       <p className="break-words">{text}</p>
-      {onRetry && (
-        <button type="button" className="lm-btn lm-btn-outline mt-10" onClick={onRetry}>
-          Start again
-        </button>
+      {(link || onRetry) && (
+        <div className="mt-10 flex flex-wrap gap-8">
+          {link && (
+            <a href={link} target="_blank" rel="noopener noreferrer" className="lm-btn lm-btn-accent">
+              <ExternalLink className="w-14 h-14" aria-hidden /> Check my account with Google
+            </a>
+          )}
+          {onRetry && (
+            <button type="button" className="lm-btn lm-btn-outline" onClick={onRetry}>
+              {link ? 'I’ve done it, connect again' : 'Start again'}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -123,6 +132,8 @@ function useSignIn<F extends { flowId: string }>(url: string, onAlready: () => v
   const [error, setError] = useState('');
   // The sign-in closed without finishing: only "Start again" helps
   const [over, setOver] = useState(false);
+  // A page of the provider's that solves the problem
+  const [helpLink, setHelpLink] = useState<string | null>(null);
   const live = useRef(false);
   // A sign-in is open on the server, and closes when they leave
   const opened = useRef(false);
@@ -132,6 +143,7 @@ function useSignIn<F extends { flowId: string }>(url: string, onAlready: () => v
   const start = useCallback(async () => {
     setError('');
     setOver(false);
+    setHelpLink(null);
     setFlow(null);
     opened.current = true;
     const r = await call(url, { action: 'start' });
@@ -155,8 +167,9 @@ function useSignIn<F extends { flowId: string }>(url: string, onAlready: () => v
     };
   }, [start, url]);
 
-  const fail = useCallback((text: string, ended: boolean) => {
+  const fail = useCallback((text: string, ended: boolean, link: string | null = null) => {
     setError(text);
+    setHelpLink(link);
     if (!ended) return;
     opened.current = false;
     setFlow(null);
@@ -165,11 +178,11 @@ function useSignIn<F extends { flowId: string }>(url: string, onAlready: () => v
   const finish = useCallback(() => {
     opened.current = false;
   }, []);
-  return { flow, setFlow, error, setError, over, start, fail, finish };
+  return { flow, setFlow, error, setError, helpLink, over, start, fail, finish };
 }
 
 /** Asks every few seconds whether the person finished on the other page */
-function usePoll(url: string, s: { flow: { flowId: string } | null; finish: () => void; fail: (text: string, ended: boolean) => void }, onDone: () => void) {
+function usePoll(url: string, s: { flow: { flowId: string } | null; finish: () => void; fail: (text: string, ended: boolean, link?: string | null) => void }, onDone: () => void) {
   const done = useRef(onDone);
   done.current = onDone;
   const { finish, fail } = s;
@@ -192,7 +205,7 @@ function usePoll(url: string, s: { flow: { flowId: string } | null; finish: () =
         timer = setTimeout(ask, 2500);
         return;
       }
-      fail(r.ok ? r.data.message || 'The sign-in did not finish. Start again.' : r.error, true);
+      fail(r.ok ? r.data.message || 'The sign-in did not finish. Start again.' : r.error, true, r.data.helpLink ?? null);
     };
     timer = setTimeout(ask, 2500);
     return () => {
@@ -304,6 +317,11 @@ export function GoogleWay({ onConnected }: WayProps) {
     setCode('');
     s.fail(r.error, r.data === null ? false : /no longer open/.test(r.error));
   };
+  const again = () => {
+    setCode('');
+    setOpened(false);
+    void s.start();
+  };
   const connecting = busy || !!s.flow?.codeSent;
 
   return (
@@ -319,7 +337,7 @@ export function GoogleWay({ onConnected }: WayProps) {
         </ol>
       )}
       {connecting && <Waiting>Connecting your Google account…</Waiting>}
-      {s.error && <Problem text={s.error} onRetry={s.over ? s.start : undefined} />}
+      {s.error && <Problem text={s.error} link={s.helpLink} onRetry={s.over ? again : undefined} />}
       <p className="mt-18 text-[13px] leading-[19px] text-[var(--lm-ink-3)]">
         This connects through Google Antigravity. Use any Gmail or business Google account of your own: it doesn&apos;t have to be the email you
         log in here with. Google decides which accounts include it: school, nonprofit and some business accounts don&apos;t yet. It can&apos;t look at pictures.

@@ -10,7 +10,7 @@ import { modelAllowed, useAiAccess } from './useAiConfig';
 const AGY_MODEL = 'antigravity/default';
 
 type AgyState = { installed: boolean; connected: boolean; taken: boolean; detail: string; account?: string | null };
-type Flow = { flowId: string; phase: string; link: string | null; codeSent: boolean; message: string | null };
+type Flow = { flowId: string; phase: string; link: string | null; codeSent: boolean; message: string | null; helpLink?: string | null };
 
 async function agyCall(method: 'GET' | 'POST', body?: Record<string, unknown>) {
   try {
@@ -40,6 +40,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<'start' | 'switch' | 'code' | 'disconnect' | null>(null);
   const [error, setError] = useState('');
+  const [helpLink, setHelpLink] = useState<string | null>(null);
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
   const card = useRef<HTMLDivElement>(null);
   // Signing in with a different Google account while one is connected
@@ -87,13 +88,17 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
       setCode('');
       if (now.phase === 'connected') {
         toast.success('Your Google account is connected to Antigravity.');
-      } else setError(now.message || 'The sign-in did not finish. Start again.');
+      } else {
+        setError(now.message || 'The sign-in did not finish. Start again.');
+        setHelpLink(now.helpLink ?? null);
+      }
       load();
     }, 3000);
   };
 
   const start = async (action: 'start' | 'switch') => {
     setError('');
+    setHelpLink(null);
     setCode('');
     setBusy(action);
     const r = await agyCall('POST', { action });
@@ -232,6 +237,11 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
         <p role="alert" className="mt-12 text-[13px] text-[var(--lm-danger-ink)]">
           {error}
         </p>
+      )}
+      {error && helpLink && (
+        <a href={helpLink} target="_blank" rel="noopener noreferrer" className="lm-btn lm-btn-accent !h-32 mt-10 inline-flex">
+          <ExternalLink className="w-14 h-14" aria-hidden /> Check my account with Google
+        </a>
       )}
 
       {connected && !flow && state?.account && <p className="mt-12 text-[13px] text-[var(--lm-ink-2)]">Connected account: {state.account}</p>}

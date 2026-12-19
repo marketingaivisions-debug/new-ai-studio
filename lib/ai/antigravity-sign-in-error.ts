@@ -1,6 +1,6 @@
 /** Why Google's Antigravity program ended a sign-in without signing in, told apart so a person knows what to do next */
 
-export type SignInFailure = 'network' | 'storage' | 'verify' | 'admin' | 'plan' | 'code' | 'unknown';
+export type SignInFailure = 'network' | 'storage' | 'verify' | 'refused' | 'admin' | 'plan' | 'code' | 'unknown';
 
 const RULES: Array<[SignInFailure, RegExp, string]> = [
   // First: a connection error also mentions the code exchange it happened in
@@ -26,8 +26,13 @@ const RULES: Array<[SignInFailure, RegExp, string]> = [
   ],
   [
     'verify',
-    /not eligible|eligibility|verify your (account|age|info)|PERMISSION_DENIED/i,
-    'Google signed you in, but has not approved this account for Antigravity yet. Open antigravity.google with the same account and finish any check Google asks for, then try again. You can also use another Google account.',
+    /account verification is required|verify your (account|age|info|identity)/i,
+    'Google wants to check this account once before it can use Antigravity. Finish the check on Google’s page with this same account, then come back and connect again with a new code.',
+  ],
+  [
+    'refused',
+    /not eligible|eligibility|PERMISSION_DENIED/i,
+    'Google does not allow this account to use Antigravity right now. Try another Google account of your own.',
   ],
   [
     'plan',
@@ -39,6 +44,21 @@ const RULES: Array<[SignInFailure, RegExp, string]> = [
 export function explainSignInFailure(output: string): { kind: SignInFailure; message: string } {
   for (const [kind, pattern, message] of RULES) if (pattern.test(output)) return { kind, message };
   return { kind: 'unknown', message: 'Google’s Antigravity program ended the sign-in without giving a reason we know. Start again, and tell your admin if it keeps happening.' };
+}
+
+/**
+ * Google's own page for checking the account, which the program prints when Google asks for it. The link is the
+ * person's own: shown only to them, never logged.
+ */
+export function accountCheckLink(output: string): string | null {
+  for (const m of output.matchAll(/https:\/\/[^\s"'<>]+/g)) {
+    try {
+      const url = new URL(m[0].replace(/[),.;\]]+$/, ''));
+      const google = url.hostname === 'google.com' || url.hostname.endsWith('.google.com') || url.hostname === 'antigravity.google';
+      if (google && !url.username && !url.password && !/\/o\/oauth2\//.test(url.pathname)) return url.href;
+    } catch {}
+  }
+  return null;
 }
 
 /** What the program said, safe for the server's log: no code, token, link or email address */
