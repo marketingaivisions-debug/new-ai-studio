@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authForRequest } from '@/lib/auth/server';
 import { checkOpenRouterKey, looksLikeOpenRouterKey } from '@/lib/ai/free-ai-server';
-import { checkDeepSeekKey, looksLikeDeepSeekKey, openRouterHasModel } from '@/lib/ai/company-ai-server';
+import { checkDeepSeekKey, looksLikeDeepSeekKey, openRouterDeepSeekModels, openRouterHasModel } from '@/lib/ai/company-ai-server';
+import { DEEPSEEK_MODELS, DEFAULT_DEEPSEEK_MODEL, deepSeekModel, PRICES_CHECKED } from '@/lib/ai/deepseek-models';
 import { ENCRYPTION_ENV, decryptKey, encryptKey, encryptionState, keyHint } from '@/lib/ai/workspace-key';
 
 export const dynamic = 'force-dynamic';
@@ -9,6 +10,7 @@ export const dynamic = 'force-dynamic';
 /**
  * Company AI, for Admin → Settings (lib/ai/company-ai-server.ts).
  * GET: its status and the people with tokens this month or their own limits.
+ * GET ?catalog=1: DeepSeek's models and prices, and OpenRouter's DeepSeek models with their prices now.
  * GET ?person=<id>: that person's usage by hour (last 24 hours) and by day (last 31 days).
  * POST { action: 'prices', deepseekIn, deepseekOut, backupIn, backupOut }: dollars per million tokens, for the costs shown.
  * POST { action: 'save_deepseek' | 'save_backup', key?, model }: checks a new key with DeepSeek or OpenRouter, encrypts
@@ -64,7 +66,7 @@ async function readStatus(sb: SupabaseClient) {
     },
     ciphertext: { deepseek: deepseek_ciphertext ?? null, backup: backup_ciphertext ?? null } as Record<Which, string | null>,
     hint: { deepseek: (status.deepseek_hint as string | null) ?? null, backup: (status.backup_hint as string | null) ?? null } as Record<Which, string | null>,
-    model: { deepseek: String(status.deepseek_model || 'deepseek-chat'), backup: String(status.backup_model || 'deepseek/deepseek-chat') } as Record<Which, string>,
+    model: { deepseek: String(status.deepseek_model || DEFAULT_DEEPSEEK_MODEL), backup: String(status.backup_model || 'deepseek/deepseek-chat') } as Record<Which, string>,
   };
 }
 
@@ -77,7 +79,16 @@ async function respond(sb: SupabaseClient, extra: Record<string, unknown> = {}) 
 export async function GET(request: NextRequest) {
   const sb = authForRequest(request);
   if (!sb) return fail(404, 'Sign-in is turned off on this server.');
-  const person = new URL(request.url).searchParams.get('person');
+  const params = new URL(request.url).searchParams;
+  if (params.get('catalog')) {
+    const { data: mayManage } = await sb.rpc('has_permission', { p_permission: 'ai.manage' });
+    if (mayManage !== true) return fail(403, 'Only admins can see this.');
+    return NextResponse.json(
+      { success: true, deepseek: DEEPSEEK_MODELS, pricesChecked: PRICES_CHECKED, backup: await openRouterDeepSeekModels() },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+  const person = params.get('person');
   if (person !== null) {
     if (!/^[0-9a-f-]{36}$/i.test(person)) return fail(400, 'Unknown person.');
     const { data, error } = await sb.rpc('admin_company_ai_person_usage', { p_user: person });
@@ -85,6 +96,29 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: true, ...(data as object) }, { headers: { 'Cache-Control': 'no-store' } });
   }
   return respond(sb);
+}
+
+/**
+ * After a model is saved, the prices for the cost estimates follow it: DeepSeek's peak-time price for its models,
+ * OpenRouter's price now for the backup. True when they changed.
+ */
+async function pricesFollowModel(sb: SupabaseClient, which: Which, model: string): Promise<boolean> {
+  const p = which === 'deepseek' ? deepSeekModel(model)?.peak : (await openRouterDeepSeekModels()).find((m) => m.id === model);
+  if (!p) return false;
+  const r = await readStatus(sb);
+  if ('error' in r) return false;
+  const s = r.status as Record<string, unknown>;
+  const now = ['deepseek_price_in', 'deepseek_price_out', 'backup_price_in', 'backup_price_out'].map((k) => Number(s[k]));
+  const next = which === 'deepseek' ? [p.input, p.output, now[2], now[3]] : [now[0], now[1], p.input, p.output];
+  if (next.some((n) => !Number.isFinite(n) || n < 0 || n > 1000)) return false;
+  if (next.every((n, i) => Math.abs(n - now[i]) < 0.00005)) return false;
+  const { error } = await sb.rpc('admin_set_company_ai_prices', {
+    p_deepseek_in: next[0],
+    p_deepseek_out: next[1],
+    p_backup_in: next[2],
+    p_backup_out: next[3],
+  });
+  return !error;
 }
 
 /** Checks a key with its provider; for DeepSeek, also returns its model names */
@@ -113,7 +147,7 @@ export async function POST(request: NextRequest) {
     const problem = encryptionProblem();
     if (problem) return fail(409, problem);
     if (which === 'backup' && (await openRouterHasModel(model)) === false) {
-      return fail(400, `OpenRouter has no model called ${model}. Copy its name from openrouter.ai/models, for example deepseek/deepseek-chat.`);
+      return fail(400, `OpenRouter has no model called ${model}. Choose one from the list.`);
     }
 
     let ciphertext: string;
@@ -140,7 +174,8 @@ export async function POST(request: NextRequest) {
     }
     const { error } = await sb.rpc('admin_set_company_ai_key', { p_which: which, p_ciphertext: ciphertext, p_hint: hint, p_model: model });
     if (error) return fail(400, error.message);
-    return respond(sb, models ? { deepseekModels: models } : {});
+    const pricesUpdated = await pricesFollowModel(sb, which, model);
+    return respond(sb, { ...(models ? { deepseekModels: models } : {}), pricesUpdated });
   }
 
   if (action === 'test') {

@@ -2,8 +2,18 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, BarChart3, Building2, Check, DollarSign, Loader2, RefreshCw, Trash2, UserCog } from 'lucide-react';
+import { AlertTriangle, BarChart3, Building2, Calculator, Check, DollarSign, Loader2, RefreshCw, Trash2, UserCog } from 'lucide-react';
 import { COMPANY_MODEL_NAME, formatTokens } from '@/lib/ai/company-ai';
+import {
+  costOf,
+  DEEPSEEK_MODELS,
+  DEEPSEEK_PRICING_URL,
+  DEFAULT_DEEPSEEK_MODEL,
+  deepSeekModel,
+  isOldDeepSeekModel,
+  PRICES_CHECKED,
+  type BackupModel,
+} from '@/lib/ai/deepseek-models';
 
 type Person = {
   id: string;
@@ -93,7 +103,73 @@ const ago = (iso: string | null) => {
 };
 
 const fromInput = (v: string) => v.replace(/[,\s_]/g, '');
-const toInput = (n: number | null | undefined) => (n == null ? '' : String(n));
+/** 1000000 -> "1m", 500000 -> "500k"; other numbers as they are */
+const toInput = (n: number | null | undefined) => {
+  if (n == null) return '';
+  const v = Number(n);
+  if (v >= 1e9 && v % 1e9 === 0) return `${v / 1e9}b`;
+  if (v >= 1e6 && v % 1e6 === 0) return `${v / 1e6}m`;
+  if (v >= 1e3 && v % 1e3 === 0) return `${v / 1e3}k`;
+  return String(v);
+};
+
+/** Dollars per million tokens: "$0.30", "$0.006" */
+const perM = (n: number) => `$${n >= 0.1 ? n.toFixed(2) : String(Number(n.toFixed(4)))}`;
+
+/** Dollars for an estimate: "$0.0123", "$1.20", "$1,234" */
+const est = (n: number) =>
+  n === 0 ? '$0' : n < 0.1 ? `$${n.toFixed(4)}` : n < 1000 ? `$${n.toFixed(2)}` : `$${Math.round(n).toLocaleString()}`;
+
+/** "30k", "2m", "1,000" -> a number of tokens (any size); null when it isn't a number */
+function amount(v: string): number | null {
+  const m = fromInput(v).toLowerCase().match(/^(\d+(?:\.\d+)?)([kmb])?$/);
+  if (!m) return null;
+  return Math.round(Number(m[1]) * (m[2] === 'k' ? 1e3 : m[2] === 'm' ? 1e6 : m[2] === 'b' ? 1e9 : 1));
+}
+
+/** One-click limits */
+const LIMIT_PRESETS: [label: string, value: string][] = [
+  ['100K', '100k'],
+  ['500K', '500k'],
+  ['1M', '1m'],
+  ['5M', '5m'],
+  ['10M', '10m'],
+  ['50M', '50m'],
+  ['100M', '100m'],
+  ['No limit', ''],
+];
+
+/** A typical build reads about this many tokens and writes about this many (for the cost hints) */
+const BUILD = { read: 30_000, written: 8_000 };
+/** Share of a limit that is writing, for "using all of it costs about" (builds read far more than they write) */
+const WRITTEN_SHARE = 0.25;
+
+function LimitPresets({ value, onPick, disabled }: { value: string; onPick: (v: string) => void; disabled?: boolean }) {
+  const now = parseTokens(value);
+  return (
+    <div className="flex flex-wrap gap-4" role="group" aria-label="Quick limits">
+      {LIMIT_PRESETS.map(([label, v]) => {
+        const on = now !== null && now === (parseTokens(v) ?? 'x');
+        return (
+          <button
+            key={label}
+            type="button"
+            disabled={disabled}
+            aria-pressed={on}
+            onClick={() => onPick(v)}
+            className={`h-22 px-8 rounded-full text-[11px] font-medium border transition-colors ${
+              on
+                ? 'bg-[var(--lm-ink)] text-[var(--lm-bg)] border-[var(--lm-ink)]'
+                : 'border-[var(--lm-line)] text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)]'
+            }`}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 const limitText = (n: number | null | undefined) => (n == null ? 'No limit' : formatTokens(n));
 
 /** Turns "2m", "500k", "1,000,000" into a number string; empty stays empty */
@@ -106,8 +182,6 @@ function parseTokens(v: string): string | null {
   return n >= 1000 ? String(n) : null;
 }
 
-const DEFAULT_MODELS = ['deepseek-chat', 'deepseek-reasoner'];
-
 /**
  * Admin → Settings: company AI. The company's DeepSeek key, a backup OpenRouter key used when DeepSeek can't
  * answer, on or off for everyone, and how many tokens each person may use per day and per month
@@ -118,8 +192,10 @@ export default function CompanyAiAdminCard() {
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [dsKey, setDsKey] = useState('');
-  const [dsModel, setDsModel] = useState('deepseek-chat');
-  const [dsModels, setDsModels] = useState<string[]>(DEFAULT_MODELS);
+  const [dsModel, setDsModel] = useState(DEFAULT_DEEPSEEK_MODEL);
+  const [dsModels, setDsModels] = useState<string[]>([]);
+  const [backupList, setBackupList] = useState<BackupModel[]>([]);
+  const [calc, setCalc] = useState({ read: '30k', written: '8k' });
   const [orKey, setOrKey] = useState('');
   const [orModel, setOrModel] = useState('deepseek/deepseek-chat');
   const [keyError, setKeyError] = useState<{ which: string; text: string } | null>(null);
@@ -134,7 +210,8 @@ export default function CompanyAiAdminCard() {
   const take = (s: Status | null) => {
     if (!s) return;
     setStatus(s);
-    setDsModel(s.deepseek_model);
+    // An older name that was never used with a key: offer the newest model instead
+    setDsModel(!s.deepseek_connected && isOldDeepSeekModel(s.deepseek_model) ? DEFAULT_DEEPSEEK_MODEL : s.deepseek_model);
     setOrModel(s.backup_model);
     setDaily(toInput(s.daily_tokens));
     setMonthly(toInput(s.monthly_tokens));
@@ -154,6 +231,14 @@ export default function CompanyAiAdminCard() {
       if (r.status) take(r.status);
       else setLoadError(r.error || "Couldn't load company AI.");
     });
+    // Models and prices: DeepSeek's from AI Studio, the backup's live from OpenRouter
+    fetch('/api/admin/company-ai?catalog=1', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!alive || !Array.isArray(data?.backup)) return;
+        setBackupList(data.backup as BackupModel[]);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -171,7 +256,10 @@ export default function CompanyAiAdminCard() {
     if (which === 'deepseek') setDsKey('');
     else setOrKey('');
     take(r.status);
-    toast.success(key ? `${which === 'deepseek' ? 'DeepSeek' : 'Backup OpenRouter'} key saved.` : 'Model saved.');
+    toast.success(
+      (key ? `${which === 'deepseek' ? 'DeepSeek' : 'Backup OpenRouter'} key saved.` : 'Model saved.') +
+        (r.data?.pricesUpdated ? " Prices for the cost estimates now match this model's." : ''),
+    );
   };
 
   const test = async (which: 'deepseek' | 'backup') => {
@@ -248,6 +336,14 @@ export default function CompanyAiAdminCard() {
     if (r.status) take(r.status);
     else toast.error(r.error || "Couldn't load company AI.");
   };
+
+  // Before a backup key is saved, offer OpenRouter's newest DeepSeek Flash in place of the first default
+  const backupSaved = status?.backup_connected;
+  useEffect(() => {
+    if (backupSaved !== false || !backupList.length) return;
+    const flash = backupList.find((m) => /v4\.1-flash/i.test(m.id)) || backupList.find((m) => /flash/i.test(m.id));
+    if (flash) setOrModel((prev) => (prev === 'deepseek/deepseek-chat' ? flash.id : prev));
+  }, [backupSaved, backupList]);
 
   const ready = status?.encryption === 'ready';
   const anyKey = !!status && (status.deepseek_connected || status.backup_connected);
@@ -328,9 +424,27 @@ export default function CompanyAiAdminCard() {
               Model
               {ds ? (
                 <select className="lm-input !h-32" value={modelValue} onChange={(e) => setModel(e.target.value)} disabled={!!busy}>
-                  {Array.from(new Set([...dsModels, modelValue])).map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+                  {DEEPSEEK_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                      {m.recommended ? ' (recommended)' : ''}: {perM(m.peak.input)} read, {perM(m.peak.output)} written per 1M tokens
+                    </option>
+                  ))}
+                  {Array.from(new Set([...dsModels, modelValue]))
+                    .filter((m) => !DEEPSEEK_MODELS.some((d) => d.id === m) && !(deepSeekModel(m) && m !== modelValue))
+                    .map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                        {isOldDeepSeekModel(m) ? ' (older name)' : ''}
+                      </option>
+                    ))}
+                </select>
+              ) : backupList.length ? (
+                <select className="lm-input !h-32" value={modelValue} onChange={(e) => setModel(e.target.value)} disabled={!!busy}>
+                  {!backupList.some((m) => m.id === modelValue) && <option value={modelValue}>{modelValue}</option>}
+                  {backupList.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}: {perM(m.input)} read, {perM(m.output)} written per 1M tokens
                     </option>
                   ))}
                 </select>
@@ -369,11 +483,7 @@ export default function CompanyAiAdminCard() {
               {keyError.text}
             </p>
           )}
-          {ds && (
-            <p className="text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-              deepseek-chat writes code quickly; deepseek-reasoner thinks first, which is slower and uses more tokens.
-            </p>
-          )}
+          {ds ? <DeepSeekPrice id={modelValue} /> : <BackupPrice model={backupList.find((m) => m.id === modelValue)} id={modelValue} />}
         </form>
       </div>
     );
@@ -427,18 +537,22 @@ export default function CompanyAiAdminCard() {
             </span>
           </div>
           <p className="mt-4 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-            Tokens are the pieces of text the AI reads and writes; one build of a new app often uses 20K to 60K. Write numbers like 200000, 500k or
-            2m. Leave a box empty for no limit. Days and months reset at midnight UTC and on the 1st.
+            Tokens are the pieces of text the AI reads and writes; one build of a new app often uses 20K to 60K. Click a size or write numbers like
+            200000, 500k or 2m. Leave a box empty for no limit. Days and months reset at midnight UTC and on the 1st.
           </p>
           <div className="mt-10 flex flex-wrap items-end gap-8">
-            <label className="flex flex-col gap-4 text-[12px] font-medium">
-              Tokens per person per day
-              <input className="lm-input !h-32 w-[170px]" value={daily} onChange={(e) => setDaily(e.target.value)} placeholder="No limit" disabled={!!busy} />
-            </label>
-            <label className="flex flex-col gap-4 text-[12px] font-medium">
-              Tokens per person per month
-              <input className="lm-input !h-32 w-[170px]" value={monthly} onChange={(e) => setMonthly(e.target.value)} placeholder="No limit" disabled={!!busy} />
-            </label>
+            <div className="flex flex-col gap-4 text-[12px] font-medium flex-1 min-w-[260px]">
+              <label htmlFor="company-ai-daily">Tokens per person per day</label>
+              <input id="company-ai-daily" className="lm-input !h-32" value={daily} onChange={(e) => setDaily(e.target.value)} placeholder="No limit" disabled={!!busy} />
+              <LimitPresets value={daily} onPick={setDaily} disabled={!!busy} />
+              <LimitCost value={daily} model={dsModel} />
+            </div>
+            <div className="flex flex-col gap-4 text-[12px] font-medium flex-1 min-w-[260px]">
+              <label htmlFor="company-ai-monthly">Tokens per person per month</label>
+              <input id="company-ai-monthly" className="lm-input !h-32" value={monthly} onChange={(e) => setMonthly(e.target.value)} placeholder="No limit" disabled={!!busy} />
+              <LimitPresets value={monthly} onPick={setMonthly} disabled={!!busy} />
+              <LimitCost value={monthly} model={dsModel} />
+            </div>
             {status.enabled ? (
               <>
                 <button className="lm-btn lm-btn-outline !h-32" disabled={!!busy} onClick={() => saveSettings(true)}>
@@ -497,10 +611,126 @@ export default function CompanyAiAdminCard() {
                 />
               </label>
             ))}
+            <button
+              type="button"
+              className="lm-btn lm-btn-ghost !h-32"
+              disabled={!!busy}
+              onClick={() => {
+                const d = deepSeekModel(dsModel);
+                const b = backupList.find((m) => m.id === orModel);
+                setPrices({
+                  deepseekIn: d ? String(d.peak.input) : prices.deepseekIn,
+                  deepseekOut: d ? String(d.peak.output) : prices.deepseekOut,
+                  backupIn: b ? String(b.input) : prices.backupIn,
+                  backupOut: b ? String(b.output) : prices.backupOut,
+                });
+                toast.message(d || b ? 'Filled in the current prices of the chosen models. Click Save prices to use them.' : 'No price is known for the chosen models.');
+              }}
+            >
+              <RefreshCw className="w-14 h-14" /> Fill in current prices
+            </button>
             <button className="lm-btn lm-btn-outline !h-32" disabled={!!busy} onClick={savePrices}>
               {busy === 'prices' ? <Loader2 className="w-14 h-14 animate-spin" /> : <Check className="w-14 h-14" />} Save prices
             </button>
           </div>
+          <p className="mt-8 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
+            Saving a model fills these in for you. DeepSeek&apos;s peak-time price is used, so estimates are never too low; outside peak times
+            (most of the day, and all weekend) DeepSeek charges half.
+          </p>
+        </div>
+      )}
+
+      {status && (
+        <div className="mt-14 rounded-12 border border-[var(--lm-line)] p-12 text-[13px]">
+          <div className="flex items-center gap-8 font-medium">
+            <Calculator className="w-14 h-14" aria-hidden /> Cost calculator
+          </div>
+          <p className="mt-4 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
+            How much tokens cost on each model. Read tokens are what the AI is sent (your request and the website&apos;s code); written tokens are
+            the code it writes back.
+          </p>
+          <div className="mt-10 flex flex-wrap items-end gap-8">
+            <label className="flex flex-col gap-4 text-[12px] font-medium">
+              Tokens read
+              <input className="lm-input !h-32 w-[130px]" value={calc.read} onChange={(e) => setCalc({ ...calc, read: e.target.value })} />
+            </label>
+            <label className="flex flex-col gap-4 text-[12px] font-medium">
+              Tokens written
+              <input className="lm-input !h-32 w-[130px]" value={calc.written} onChange={(e) => setCalc({ ...calc, written: e.target.value })} />
+            </label>
+            <div className="flex flex-wrap gap-4 pb-4" role="group" aria-label="Examples">
+              {(
+                [
+                  ['One build', '30k', '8k'],
+                  ['1M tokens', '750k', '250k'],
+                  ['10M tokens', '7.5m', '2.5m'],
+                  ['100M tokens', '75m', '25m'],
+                ] as const
+              ).map(([label, r, w]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setCalc({ read: r, written: w })}
+                  className="h-22 px-8 rounded-full text-[11px] font-medium border border-[var(--lm-line)] text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {(() => {
+            const r = amount(calc.read);
+            const w = amount(calc.written);
+            if (r === null || w === null) return <p className="mt-8 text-[12px] text-[var(--lm-danger-ink)]">Write numbers of tokens, like 30000, 30k or 2m.</p>;
+            const backup = backupList.find((m) => m.id === orModel);
+            return (
+              <div className="mt-10 overflow-x-auto">
+                <table className="w-full text-[12px]">
+                  <thead>
+                    <tr className="text-left text-[var(--lm-ink-3)]">
+                      <th className="py-4 pr-8 font-medium">Model</th>
+                      <th className="py-4 pr-8 font-medium">Price per 1M (read / written)</th>
+                      <th className="py-4 pr-8 font-medium text-right">Peak times</th>
+                      <th className="py-4 font-medium text-right">Other times</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {DEEPSEEK_MODELS.map((m) => (
+                      <tr key={m.id} className="border-t border-[var(--lm-line)]">
+                        <td className="py-6 pr-8">
+                          {m.name}
+                          {m.id === dsModel && <span className="ml-6 text-[11px] text-[var(--lm-ok-ink)]">chosen</span>}
+                        </td>
+                        <td className="py-6 pr-8 tabular-nums">
+                          {perM(m.peak.input)} / {perM(m.peak.output)}
+                        </td>
+                        <td className="py-6 pr-8 text-right tabular-nums font-medium">{est(costOf(r, w, m.peak))}</td>
+                        <td className="py-6 text-right tabular-nums">{est(costOf(r, w, m.offPeak))}</td>
+                      </tr>
+                    ))}
+                    {backup && (
+                      <tr className="border-t border-[var(--lm-line)]">
+                        <td className="py-6 pr-8">
+                          Backup: {backup.name}
+                          <span className="ml-6 text-[11px] text-[var(--lm-ink-3)]">OpenRouter</span>
+                        </td>
+                        <td className="py-6 pr-8 tabular-nums">
+                          {perM(backup.input)} / {perM(backup.output)}
+                        </td>
+                        <td className="py-6 pr-8 text-right tabular-nums font-medium">{est(costOf(r, w, backup))}</td>
+                        <td className="py-6 text-right tabular-nums">{est(costOf(r, w, backup))}</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+                <p className="mt-6 text-[11px] leading-[16px] text-[var(--lm-ink-3)]">
+                  Peak times are 01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday. Text DeepSeek has seen in the last few minutes costs far less
+                  to read again, so real bills are often lower. DeepSeek prices checked {PRICES_CHECKED}
+                  {backupList.length ? '; OpenRouter prices are live.' : '.'}
+                </p>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -533,14 +763,16 @@ export default function CompanyAiAdminCard() {
                 disabled={!!busy}
               />
             </label>
-            <label className="flex flex-col gap-4 text-[12px] font-medium">
-              Per day
-              <input className="lm-input !h-32 w-[120px]" value={person.daily} onChange={(e) => setPerson({ ...person, daily: e.target.value })} placeholder="No limit" disabled={!!busy} />
-            </label>
-            <label className="flex flex-col gap-4 text-[12px] font-medium">
-              Per month
-              <input className="lm-input !h-32 w-[120px]" value={person.monthly} onChange={(e) => setPerson({ ...person, monthly: e.target.value })} placeholder="No limit" disabled={!!busy} />
-            </label>
+            <div className="flex flex-col gap-4 text-[12px] font-medium flex-1 min-w-[240px]">
+              <label htmlFor="company-ai-person-daily">Per day</label>
+              <input id="company-ai-person-daily" className="lm-input !h-32" value={person.daily} onChange={(e) => setPerson({ ...person, daily: e.target.value })} placeholder="No limit" disabled={!!busy} />
+              <LimitPresets value={person.daily} onPick={(v) => setPerson({ ...person, daily: v })} disabled={!!busy} />
+            </div>
+            <div className="flex flex-col gap-4 text-[12px] font-medium flex-1 min-w-[240px]">
+              <label htmlFor="company-ai-person-monthly">Per month</label>
+              <input id="company-ai-person-monthly" className="lm-input !h-32" value={person.monthly} onChange={(e) => setPerson({ ...person, monthly: e.target.value })} placeholder="No limit" disabled={!!busy} />
+              <LimitPresets value={person.monthly} onPick={(v) => setPerson({ ...person, monthly: v })} disabled={!!busy} />
+            </div>
             <button type="submit" className="lm-btn lm-btn-dark !h-32" disabled={!!busy || !person.email.trim()}>
               {busy === `person-${person.email.trim()}` ? <Loader2 className="w-14 h-14 animate-spin" /> : <Check className="w-14 h-14" />} Save
             </button>
@@ -712,5 +944,91 @@ function UsageTable({
         </div>
       )}
     </div>
+  );
+}
+
+/** The chosen DeepSeek model: what it is and what it costs */
+function DeepSeekPrice({ id }: { id: string }) {
+  const m = deepSeekModel(id);
+  const box = 'rounded-10 bg-[var(--lm-chip)] px-10 py-8 text-[12px] leading-[18px] text-[var(--lm-ink-2)]';
+  if (!m) {
+    return (
+      <p className={box}>
+        {isOldDeepSeekModel(id)
+          ? `${id} is an older DeepSeek name. DeepSeek's price page now lists V4.1 Flash and V4 Pro; choose one of them for the newest coding models.`
+          : 'AI Studio has no price for this model. '}
+        {' '}
+        <a href={DEEPSEEK_PRICING_URL} target="_blank" rel="noreferrer" className="underline">
+          DeepSeek&apos;s prices
+        </a>
+      </p>
+    );
+  }
+  return (
+    <div className={box}>
+      <div>
+        <span className="font-medium text-[var(--lm-ink)]">{m.name}</span> ({m.version}). {m.note}
+      </div>
+      <div className="mt-4">
+        Price per million tokens at peak times: <b className="tabular-nums">{perM(m.peak.input)}</b> read, <b className="tabular-nums">{perM(m.peak.output)}</b>{' '}
+        written. Other times half: {perM(m.offPeak.input)} read, {perM(m.offPeak.output)} written. Text DeepSeek saw a moment ago costs{' '}
+        {perM(m.peak.cacheHit)} to read again.
+      </div>
+      <div className="mt-4">
+        One typical build ({formatTokens(BUILD.read)} read, {formatTokens(BUILD.written)} written) costs about{' '}
+        <b className="tabular-nums">{est(costOf(BUILD.read, BUILD.written, m.peak))}</b> at peak and {est(costOf(BUILD.read, BUILD.written, m.offPeak))} at other
+        times. Reads up to {m.context}, writes up to {m.maxOutput} at once.
+      </div>
+      <div className="mt-4 text-[11px] text-[var(--lm-ink-3)]">
+        From{' '}
+        <a href={DEEPSEEK_PRICING_URL} target="_blank" rel="noreferrer" className="underline">
+          DeepSeek&apos;s price page
+        </a>
+        , checked {PRICES_CHECKED}.
+      </div>
+    </div>
+  );
+}
+
+/** The chosen backup model's price, live from OpenRouter */
+function BackupPrice({ model, id }: { model?: BackupModel; id: string }) {
+  const box = 'rounded-10 bg-[var(--lm-chip)] px-10 py-8 text-[12px] leading-[18px] text-[var(--lm-ink-2)]';
+  if (!model) {
+    return (
+      <p className={box}>
+        Couldn&apos;t load OpenRouter&apos;s price for {id} just now. See the model&apos;s page on{' '}
+        <a href="https://openrouter.ai/models?q=deepseek" target="_blank" rel="noreferrer" className="underline">
+          openrouter.ai
+        </a>
+        .
+      </p>
+    );
+  }
+  return (
+    <div className={box}>
+      <div>
+        <span className="font-medium text-[var(--lm-ink)]">{model.name}</span> on OpenRouter. Price per million tokens now:{' '}
+        <b className="tabular-nums">{perM(model.input)}</b> read, <b className="tabular-nums">{perM(model.output)}</b> written, at any time.
+      </div>
+      <div className="mt-4">
+        One typical build costs about <b className="tabular-nums">{est(costOf(BUILD.read, BUILD.written, model))}</b>.
+        {model.context ? ` Reads up to ${formatTokens(model.context)} tokens.` : ''}
+      </div>
+    </div>
+  );
+}
+
+/** What a limit costs if a person uses all of it */
+function LimitCost({ value, model }: { value: string; model: string }) {
+  const n = parseTokens(value);
+  const m = deepSeekModel(model);
+  if (!m || !n) return null;
+  const tokens = Number(n);
+  const cost = costOf(tokens * (1 - WRITTEN_SHARE), tokens * WRITTEN_SHARE, m.peak);
+  return (
+    <span className="text-[11px] font-normal text-[var(--lm-ink-3)]">
+      About {Math.max(1, Math.round(tokens / (BUILD.read + BUILD.written))).toLocaleString()} builds; using all of it costs at most about{' '}
+      <b className="tabular-nums">{est(cost)}</b> per person on {m.name}.
+    </span>
   );
 }

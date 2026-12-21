@@ -17,6 +17,7 @@ import { apiProviderById, type ApiProviderSettings } from './api-providers';
 import { chatClient, describeApiError, type ApiChatModel } from './api-provider-server';
 import { COMPANY_AI_OFF, COMPANY_MODEL_NAME, companyLimitMessage, type CompanyAiStatus } from './company-ai';
 import { decryptKey, ENCRYPTION_ENV } from './workspace-key';
+import { DEFAULT_DEEPSEEK_MODEL, type BackupModel } from './deepseek-models';
 
 const DEEPSEEK_MODELS_URL = 'https://api.deepseek.com/models';
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
@@ -156,12 +157,12 @@ export async function companyChatModel(request: NextRequest, access: AiAccess | 
   const dsSettings: ApiProviderSettings | null = deepseekKey ? { baseURL: deepseek.baseURL, apiKey: deepseekKey, label: COMPANY_MODEL_NAME } : null;
   const orSettings: ApiProviderSettings | null = backupKey ? { baseURL: openrouter.baseURL, apiKey: backupKey, label: COMPANY_MODEL_NAME } : null;
 
-  const dsModel = dsSettings ? chatClient(deepseek, dsSettings).chat(result.deepseek_model || 'deepseek-chat') : null;
+  const dsModel = dsSettings ? chatClient(deepseek, dsSettings).chat(result.deepseek_model || DEFAULT_DEEPSEEK_MODEL) : null;
   const orModel = orSettings ? chatClient(openrouter, orSettings).chat(result.backup_model || 'deepseek/deepseek-chat') : null;
   const main = (dsModel || orModel)!;
   const provider = dsModel ? deepseek : openrouter;
   const settings = (dsSettings || orSettings)!;
-  const modelName = dsModel ? result.deepseek_model || 'deepseek-chat' : result.backup_model || 'deepseek/deepseek-chat';
+  const modelName = dsModel ? result.deepseek_model || DEFAULT_DEEPSEEK_MODEL : result.backup_model || 'deepseek/deepseek-chat';
 
   const model = wrapLanguageModel({ model: main, middleware: companyMiddleware(dsModel ? orModel : null, recorder(sb), !dsModel) });
   // Every request in the build (the plan, the code, finishing a cut-off file) goes through the same model
@@ -210,6 +211,38 @@ export async function checkDeepSeekKey(apiKey: string): Promise<{ ok: true; mode
     return { ok: true, models };
   } catch {
     return { ok: false, error: "Couldn't reach DeepSeek to check the key. Try again in a moment." };
+  }
+}
+
+let backupList: { at: number; models: BackupModel[] } | null = null;
+
+/**
+ * OpenRouter's DeepSeek models with their prices now, in dollars per million tokens, from its public model list
+ * (no key needed). Kept for 10 minutes. Empty when the list can't be read.
+ */
+export async function openRouterDeepSeekModels(): Promise<BackupModel[]> {
+  if (backupList && Date.now() - backupList.at < 10 * 60_000) return backupList.models;
+  try {
+    const res = await fetch(OPENROUTER_MODELS_URL, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
+    if (!res.ok) return backupList?.models ?? [];
+    const json = (await res.json().catch(() => null)) as {
+      data?: { id?: unknown; name?: unknown; context_length?: unknown; pricing?: { prompt?: unknown; completion?: unknown } }[];
+    } | null;
+    const perMillion = (v: unknown) => Math.round(Number(v) * 1_000_000 * 10_000) / 10_000;
+    const models = (json?.data || [])
+      .filter((m) => typeof m?.id === 'string' && m.id.startsWith('deepseek/') && !m.id.endsWith(':free') && /^[A-Za-z0-9._:/-]{1,120}$/.test(m.id))
+      .map((m) => ({
+        id: m.id as string,
+        name: typeof m.name === 'string' ? m.name : (m.id as string),
+        input: perMillion(m.pricing?.prompt),
+        output: perMillion(m.pricing?.completion),
+        context: Number(m.context_length) || 0,
+      }))
+      .filter((m) => Number.isFinite(m.input) && Number.isFinite(m.output) && m.input >= 0 && m.output >= 0);
+    backupList = { at: Date.now(), models };
+    return models;
+  } catch {
+    return backupList?.models ?? [];
   }
 }
 
