@@ -81,7 +81,6 @@ const TESTS: Record<string, (v: Values) => Promise<Result> | Result> = {
   openai: (v) => probe('OpenAI', 'https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${v.OPENAI_API_KEY}` } }),
   gemini: (v) => probe('Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': v.GEMINI_API_KEY } }, (res) => res.ok),
   groq: (v) => probe('Groq', 'https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${v.GROQ_API_KEY}` } }),
-  deepseek: (v) => probe('DeepSeek', 'https://api.deepseek.com/models', { headers: { Authorization: `Bearer ${v.DEEPSEEK_API_KEY}` } }),
   slack: (v) => webhook('Slack webhook', v.SLACK_WEBHOOK_URL, /^hooks\.slack\.com$/),
   twilio: (v) => {
     if (!/^AC[0-9a-f]{32}$/i.test(v.TWILIO_ACCOUNT_SID)) return failed('The Account SID should start with AC followed by 32 letters and numbers.');

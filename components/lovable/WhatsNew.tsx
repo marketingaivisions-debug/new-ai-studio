@@ -53,7 +53,7 @@ export const UPDATES: ProductUpdate[] = [
     date: 'Dec 17, 2026',
     title: 'Your own API keys',
     pill: 'use your own API keys',
-    intro: 'Add your own key for OpenRouter, OpenAI, DeepSeek, Groq and many more, and build with their models.',
+    intro: 'Add your own key for OpenRouter, OpenAI, Groq and many more, and build with their models.',
     points: [{ title: 'Kept in your browser', text: 'Your key is saved only in your browser and sent only with your own builds.' }],
   },
   {

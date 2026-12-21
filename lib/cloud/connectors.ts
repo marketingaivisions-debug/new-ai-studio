@@ -189,16 +189,6 @@ export const CONNECTORS: ConnectorDef[] = [
       'Call Groq only from a serverless function with its OpenAI-compatible API: fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model, messages }) }).',
   },
   {
-    id: 'deepseek',
-    name: 'DeepSeek',
-    category: 'AI',
-    description: 'Use DeepSeek models from the app’s server functions.',
-    docsUrl: 'https://platform.deepseek.com/api_keys',
-    fields: [{ key: 'DEEPSEEK_API_KEY', label: 'API key', kind: 'secret', required: true, placeholder: 'sk-…' }],
-    guide:
-      'Call DeepSeek only from a serverless function with its OpenAI-compatible API: fetch("https://api.deepseek.com/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "deepseek-chat", messages }) }).',
-  },
-  {
     id: 'whatsapp',
     name: 'WhatsApp Cloud API',
     category: 'Messaging',

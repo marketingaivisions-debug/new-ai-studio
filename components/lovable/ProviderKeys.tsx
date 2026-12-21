@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Plug } from 'lucide-react';
-import { API_PROVIDERS, apiProviderSetupVar, type ApiProvider } from '@/lib/ai/api-providers';
+import { API_PROVIDERS, apiProviderSetupVar, isHiddenProvider, type ApiProvider } from '@/lib/ai/api-providers';
 import { maskKey, PROVIDER_KEY_SHAPE, setStoredProviderKey } from '@/lib/ai/client-keys';
 import { useStoredProviderKeys } from './ApiKeySettings';
 
@@ -36,7 +36,7 @@ export default function ProviderKeys({
         </div>
       </div>
       <div className="divide-y divide-[var(--lm-line)]">
-        {API_PROVIDERS.filter((p) => ownerRows || p.kind === 'cloud').map((p) => (
+        {API_PROVIDERS.filter((p) => !isHiddenProvider(p) && (ownerRows || p.kind === 'cloud')).map((p) => (
           <ProviderRow key={p.id} provider={p} ownKey={keys[p.id]} onServer={!!serverReady?.[p.id]} />
         ))}
       </div>

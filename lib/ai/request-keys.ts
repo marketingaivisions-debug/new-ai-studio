@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { API_PROVIDERS } from './api-providers';
+import { API_PROVIDERS, isHiddenProvider } from './api-providers';
 
 /**
  * Bring-your-own-key support.
@@ -24,7 +24,7 @@ export function getUserAnthropicKey(request: Request): string | undefined {
  */
 export const USER_PROVIDER_KEYS_HEADER = 'x-user-provider-keys';
 const PROVIDER_KEY_SHAPE = /^[\x21-\x7e]{8,400}$/;
-const OWN_KEY_PROVIDERS = new Set(API_PROVIDERS.filter((p) => p.kind === 'cloud').map((p) => p.id));
+const OWN_KEY_PROVIDERS = new Set(API_PROVIDERS.filter((p) => p.kind === 'cloud' && !isHiddenProvider(p)).map((p) => p.id));
 
 export function getUserProviderKeys(request: Request): Record<string, string> {
   const raw = request.headers.get(USER_PROVIDER_KEYS_HEADER);

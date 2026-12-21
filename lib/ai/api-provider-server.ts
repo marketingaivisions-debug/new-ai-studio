@@ -16,6 +16,7 @@ import type { LanguageModelV2 } from '@ai-sdk/provider';
 import {
   API_PROVIDERS,
   apiProviderById,
+  isHiddenProvider,
   apiProviderSettings,
   chatModelsFromList,
   parseApiModelId,
@@ -54,7 +55,7 @@ export function configuredApiProviders(env: ServerEnv = process.env): { provider
 
 /** Whether each provider is set up: true or false only, never a key or an address (for /api/ai-config) */
 export function apiProvidersStatus(env: ServerEnv = process.env): Record<string, boolean> {
-  return Object.fromEntries(API_PROVIDERS.map((p) => [p.id, apiProviderSettings(p, env) !== null]));
+  return Object.fromEntries(API_PROVIDERS.filter((p) => !isHiddenProvider(p)).map((p) => [p.id, apiProviderSettings(p, env) !== null]));
 }
 
 // ---------------------------------------------------------------------------

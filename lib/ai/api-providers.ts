@@ -76,6 +76,14 @@ export const API_PROVIDERS: readonly ApiProvider[] = Object.freeze([
 
 export const apiProviderById = (id: string): ApiProvider | undefined => API_PROVIDERS.find((p) => p.id === id);
 
+/**
+ * Providers the app uses itself and never offers or names to people. Company AI runs on the first one (its
+ * key is saved by a Super Admin). They stay in API_PROVIDERS for the server; no list people see includes them,
+ * their models are never parsed, and their server variable turns nothing on.
+ */
+export const HIDDEN_PROVIDER_IDS: ReadonlySet<string> = new Set(['deepseek']);
+export const isHiddenProvider = (p: ApiProvider): boolean => HIDDEN_PROVIDER_IDS.has(p.id);
+
 /** The server variable that turns a provider on: its key, or the address of a local or custom server */
 export const apiProviderSetupVar = (p: ApiProvider) => (p.kind === 'cloud' ? p.keyEnv : p.urlEnv);
 
@@ -144,6 +152,7 @@ export interface ApiProviderSettings {
 
 /** How to reach `provider` with the server's variables, or null when the app owner hasn't set it up. Server only. */
 export function apiProviderSettings(provider: ApiProvider, env: ServerEnv): ApiProviderSettings | null {
+  if (isHiddenProvider(provider)) return null;
   switch (provider.kind) {
     case 'cloud': {
       const apiKey = envValue(env, provider.keyEnv);
@@ -202,7 +211,7 @@ export function parseApiModelId(id: unknown, env?: ServerEnv): ApiModelRef | Con
   if (slash <= 0) return null;
   const provider = apiProviderById(rest.slice(0, slash));
   const model = rest.slice(slash + 1);
-  if (!provider || model.length > MAX_PROVIDER_MODEL_ID || !SAFE_MODEL_ID.test(model)) return null;
+  if (!provider || isHiddenProvider(provider) || model.length > MAX_PROVIDER_MODEL_ID || !SAFE_MODEL_ID.test(model)) return null;
   const ref: ApiModelRef = { id, provider, model };
   if (!env) return ref;
   const settings = apiProviderSettings(provider, env);

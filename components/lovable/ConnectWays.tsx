@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react';
-import { API_PROVIDERS } from '@/lib/ai/api-providers';
+import { API_PROVIDERS, isHiddenProvider } from '@/lib/ai/api-providers';
 import { PROVIDER_KEY_SHAPE, setStoredAnthropicKey, setStoredProviderKey, USER_ANTHROPIC_KEY_HEADER, USER_PROVIDER_KEYS_HEADER } from '@/lib/ai/client-keys';
 import { KEY_PAGES, providerOfKey, startingModel } from '@/lib/ai/connect-keys';
 import SubscriptionSettings from './SubscriptionSettings';
@@ -347,10 +347,10 @@ export function GoogleWay({ onConnected }: WayProps) {
 }
 
 // The ones most people have come first, as buttons; every other provider is behind "More"
-const FIRST = ['openrouter', 'gemini', 'openai', 'groq', 'deepseek'];
+const FIRST = ['openrouter', 'gemini', 'openai', 'groq'];
 const place = (id: string) => (FIRST.includes(id) ? FIRST.indexOf(id) : FIRST.length);
 export const KEY_CHOICES = [
-  ...API_PROVIDERS.filter((p) => p.kind === 'cloud')
+  ...API_PROVIDERS.filter((p) => p.kind === 'cloud' && !isHiddenProvider(p))
     .map((p) => ({ id: p.id, label: p.label }))
     .sort((a, b) => place(a.id) - place(b.id)),
 ];

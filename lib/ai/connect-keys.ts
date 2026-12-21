@@ -28,13 +28,12 @@ export const KEY_PAGES: Record<string, string> = {
   gemini: 'https://aistudio.google.com/apikey',
   openai: 'https://platform.openai.com/api-keys',
   groq: 'https://console.groq.com/keys',
-  deepseek: 'https://platform.deepseek.com/api_keys',
   mistral: 'https://console.mistral.ai/api-keys',
   xai: 'https://console.x.ai',
 };
 
 // Good at writing apps, best first. Matched against the provider's own model ids.
-const GOOD_FOR_APPS = [/claude.*opus/i, /claude.*sonnet/i, /gpt-5(?!.*(nano|mini))/i, /gemini.*pro/i, /deepseek/i, /qwen.*coder/i, /kimi/i, /glm/i, /gpt-oss-120b/i, /large/i];
+const GOOD_FOR_APPS = [/claude.*opus/i, /claude.*sonnet/i, /gpt-5(?!.*(nano|mini))/i, /gemini.*pro/i, /qwen.*coder/i, /kimi/i, /glm/i, /gpt-oss-120b/i, /large/i];
 const NOT_FOR_APPS = /embed|whisper|tts|audio|image|vision-preview|moderation|guard|rerank|realtime|transcribe|dall|sora|veo|imagen/i;
 
 /** The model to start with from a provider's list (they can change it any time in the model menu) */
