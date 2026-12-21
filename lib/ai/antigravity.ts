@@ -23,6 +23,7 @@ import { stripVTControlCharacters } from 'util';
 import { antigravityLimitMessage } from './antigravity-limit';
 import { accountCheckLink, explainSignInFailure, safeSignInOutput } from './antigravity-sign-in-error';
 import { isPlanHome, planDataRoot } from './plan-homes';
+import { isServerBusy, serverBusy } from '../server/server-busy';
 
 export class AntigravityError extends Error {}
 
@@ -127,7 +128,8 @@ function spawnAgy(root: string, args: string[], cwd: string): ChildProcess | nul
   try {
     mkdirSync(env.XDG_RUNTIME_DIR as string, { recursive: true, mode: 0o700 });
   } catch {}
-  const options = { env, cwd, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'] };
+  // Its own process group, so stopping it also stops everything it started (stopAgy)
+  const options = { env, cwd, shell: false, windowsHide: true, detached: !isWin, stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'] };
   if (!keyringAvailable()) return spawn(launch.cmd, [...launch.prefix, ...args], options);
   env.AI_STUDIO_KEYRING_PASSWORD = keyringPassword(root);
   // The password goes in through the environment (never the command line) and is removed before the program starts
@@ -137,12 +139,31 @@ function spawnAgy(root: string, args: string[], cwd: string): ChildProcess | nul
   return spawn('dbus-run-session', ['--', '/bin/sh', '-c', script, 'agy', launch.cmd, ...launch.prefix, ...args], options);
 }
 
+/** Stops the program and everything it started: its private D-Bus session, password store and helpers */
+function stopAgy(child: ChildProcess) {
+  if (!isWin && child.pid) {
+    try {
+      process.kill(-child.pid, 'SIGTERM');
+      const pid = child.pid;
+      setTimeout(() => {
+        try {
+          process.kill(-pid, 'SIGKILL');
+        } catch {}
+      }, 5_000).unref();
+      return;
+    } catch {}
+  }
+  try {
+    child.kill();
+  } catch {}
+}
+
 function runAgy(root: string, args: string[], timeoutMs = 30_000): Promise<{ code: number; out: string } | null> {
   const child = spawnAgy(root, args, root);
   if (!child) return Promise.resolve(null);
   return new Promise((resolve) => {
     let out = '';
-    const timer = setTimeout(() => child.kill(), timeoutMs);
+    const timer = setTimeout(() => stopAgy(child), timeoutMs);
     child.stdin?.end();
     child.stdout?.on('data', (d) => (out = (out + d.toString()).slice(-8000)));
     child.stderr?.on('data', (d) => (out = (out + d.toString()).slice(-8000)));
@@ -208,6 +229,7 @@ export async function antigravityAccountHash(home: string): Promise<string | nul
 // ---------------------------------------------------------------------------
 
 function friendly(message: string): string {
+  if (isServerBusy(message)) return serverBusy('antigravity', message);
   const limit = antigravityLimitMessage(message);
   if (limit) return limit;
   const m = message.trim().split('\n').slice(-4).join('\n') || 'Antigravity reported an error';
@@ -295,7 +317,7 @@ export async function* streamWithAntigravity(opts: {
   });
   const timer = setTimeout(() => {
     failure = new AntigravityError('Timed out waiting for a reply from Antigravity');
-    child.kill();
+    stopAgy(child);
   }, timeoutMs);
 
   const content = `${opts.system}\n\n---\n\n${opts.prompt}\n\nDo not run commands, use tools or read or write files. Reply only with the requested output.`;
@@ -315,7 +337,7 @@ export async function* streamWithAntigravity(opts: {
     if (failure) throw failure;
   } finally {
     clearTimeout(timer);
-    if (child.exitCode === null) child.kill();
+    if (child.exitCode === null) stopAgy(child);
     fs.rm(work, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -418,9 +440,7 @@ function end(f: Flow, phase: Exclude<Phase, 'waiting' | 'checking'>, message: st
   f.code = null;
   for (const t of f.timers.splice(0)) clearTimeout(t);
   if (f.child && f.child.exitCode === null && f.child.signalCode === null) {
-    try {
-      f.child.kill();
-    } catch {}
+    stopAgy(f.child);
   }
   for (const w of f.shown.splice(0)) {
     if (phase === 'connected') w.resolve();

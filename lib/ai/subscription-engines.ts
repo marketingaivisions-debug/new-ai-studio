@@ -23,6 +23,7 @@ import os from 'os';
 import path from 'path';
 import { PROVIDER_KEY_ENV_NAMES } from './api-providers';
 import { planConfigDir, planDataRoot, plansOnServer } from './plan-homes';
+import { isServerBusy, serverBusy } from '../server/server-busy';
 import { ANTIGRAVITY_NOT_ON_SERVER, antigravityStatus, streamWithAntigravity } from './antigravity';
 
 /**
@@ -351,7 +352,8 @@ async function* streamJsonLines(
   child.on('close', (code) => {
     if (buffer) handleLine(buffer);
     if (code !== 0 && !failure && queue.length === 0) {
-      failure = new SubscriptionError(stderr.trim().split('\n').slice(-6).join('\n') || `exited with code ${code}`);
+      const said = stderr.trim().split('\n').slice(-6).join('\n');
+      failure = new SubscriptionError(isServerBusy(said) ? serverBusy(engine, said) : said || `exited with code ${code}`);
     }
     done = true;
     notify();

@@ -1,6 +1,7 @@
 {
   "$schema": "https://schema.railpack.com",
   "deploy": {
-    "aptPackages": ["...", "dbus", "gnome-keyring"]
+    "aptPackages": ["...", "dbus", "gnome-keyring", "tini"],
+    "startCommand": "if command -v tini >/dev/null 2>&1; then exec tini -s -- npm run start; else exec npm run start; fi"
   }
 }
