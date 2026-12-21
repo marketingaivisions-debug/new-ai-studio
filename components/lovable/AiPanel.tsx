@@ -12,6 +12,7 @@ import ModelGrid from './ModelGrid';
 import ProviderKeys from './ProviderKeys';
 import SubscriptionSettings from './SubscriptionSettings';
 import WorkspaceAiCard from './WorkspaceAiCard';
+import PlanAccountActions, { planKindOf } from './PlanAccountActions';
 import { claudeCodeOnly, pausedMessage, useAiAccess, useAiConfig, workspaceAiReady, workspaceBuildsLeft } from './useAiConfig';
 
 const PROVIDERS: { key: 'anthropic' | 'aiGateway' | 'openai' | 'google' | 'groq' | 'morph'; label: string; env: string }[] = [
@@ -146,6 +147,8 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
                     ? `Billed to: ${claudeSource}`
                     : model.startsWith('claude-code/')
                       ? 'Uses your own AI plan'
+                      : model.startsWith('antigravity/')
+                      ? 'Uses your own Google account through Antigravity'
                       : model === FREE_MODEL_ID
                         ? 'Free models on your workspace, rotated automatically'
                         : model.startsWith('codex/')
@@ -166,6 +169,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             )}
             {(model.startsWith('claude-code/') || model.startsWith('codex/') || model.startsWith('antigravity/')) && <StatusPill on onText="Your plan" />}
           </div>
+          {planKindOf(model) && <PlanAccountActions kind={planKindOf(model)!} model={model} onModelChange={onModelChange} />}
         </div>
 
         {workspace && <WorkspaceAiCard access={access} ownKeyFirst={!!userKey} />}

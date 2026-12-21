@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, Copy, ExternalLink, Loader2, LogOut, Terminal } from 'lucide-react';
 import { DEFAULT_STUDIO_MODEL } from '@/config/app.config';
-import { aiConnectionChanged } from './aiConnection';
+import { aiConnectionChanged, onAiConnectionChanged, onPlanSwitch } from './aiConnection';
 import { modelAllowed, useAiAccess } from './useAiConfig';
 
 const CODEX_MODEL = 'codex/default';
@@ -54,6 +54,20 @@ export default function CodexCard({ model, onModelChange }: { model: string; onM
     };
   }, [load]);
 
+  useEffect(() => onAiConnectionChanged(load), [load]);
+
+  // Switch account at the top of the page: this card opens a new ChatGPT sign-in, which replaces the one in use
+  const card = useRef<HTMLDivElement>(null);
+  const startRef = useRef<() => void>(() => {});
+  const ready = !!state;
+  useEffect(() => {
+    if (!ready) return;
+    return onPlanSwitch('chatgpt', (startSignIn) => {
+      card.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (startSignIn) startRef.current();
+    });
+  }, [ready]);
+
   const stopPolling = () => {
     if (poll.current) clearInterval(poll.current);
     poll.current = null;
@@ -94,6 +108,10 @@ export default function CodexCard({ model, onModelChange }: { model: string; onM
     await codexCall('POST', { action: 'cancel' });
   };
 
+  startRef.current = () => {
+    if (!flow && !busy) void start();
+  };
+
   const disconnect = async () => {
     setBusy('disconnect');
     const r = await codexCall('POST', { action: 'disconnect' });
@@ -111,7 +129,7 @@ export default function CodexCard({ model, onModelChange }: { model: string; onM
   const using = model === CODEX_MODEL;
 
   return (
-    <div className="lm-card p-20">
+    <div ref={card} className="lm-card p-20">
       <div className="flex items-start justify-between gap-12">
         <div className="flex items-start gap-12 min-w-0">
           <div className="w-36 h-36 rounded-10 bg-[var(--lm-chip)] flex items-center justify-center shrink-0">

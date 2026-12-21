@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, Loader2, LogOut, RefreshCw, Terminal } from 'lucide-react';
 import { appConfig } from '@/config/app.config';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
 import ModelGrid from './ModelGrid';
-import { aiConnectionChanged } from './aiConnection';
+import { aiConnectionChanged, onAiConnectionChanged, onPlanSwitch } from './aiConnection';
 import { modelAllowed, useAiAccess } from './useAiConfig';
 
 interface EngineStatus {
@@ -68,6 +68,8 @@ export function useSubscriptionStatus() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+  // Signed out somewhere else on the page (the Currently using box): look again
+  useEffect(() => onAiConnectionChanged(refresh), [refresh]);
   return { status, loading, refresh };
 }
 
@@ -129,6 +131,16 @@ function ServerPlan({
   // What they just did; shown only while it still matches the sign-in, which can change somewhere else
   const [notice, setNotice] = useState<{ connected: boolean; text: string } | null>(null);
   const connected = s.installed && s.signedIn === true;
+  const box = useRef<HTMLDivElement>(null);
+  const startRef = useRef<() => void>(() => {});
+  useEffect(
+    () =>
+      onPlanSwitch('plan', (startSignIn) => {
+        box.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (startSignIn) startRef.current();
+      }),
+    [],
+  );
 
   const start = async () => {
     setBusy('start');
@@ -149,6 +161,10 @@ function ServerPlan({
     } finally {
       setBusy(null);
     }
+  };
+
+  startRef.current = () => {
+    if (!flow && !busy) void start();
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -211,7 +227,7 @@ function ServerPlan({
   };
 
   return (
-    <div className="rounded-12 border border-[var(--lm-line)] p-14">
+    <div ref={box} className="rounded-12 border border-[var(--lm-line)] p-14">
       <div className="flex items-center justify-between gap-12">
         <div>
           <div className="text-[14px] font-semibold flex items-center gap-6">
@@ -314,7 +330,7 @@ function ServerPlan({
             <>
               <button className="lm-btn lm-btn-outline !h-32 !px-12" disabled={!!busy} onClick={start}>
                 {busy === 'start' ? <Loader2 className="w-14 h-14 animate-spin" aria-hidden /> : <RefreshCw className="w-14 h-14" aria-hidden />}
-                Sign in again
+                Use a different account
               </button>
               <button className="lm-btn lm-btn-outline !h-32 !px-12" disabled={!!busy} onClick={() => setConfirmOut(true)}>
                 <LogOut className="w-14 h-14" aria-hidden /> Disconnect

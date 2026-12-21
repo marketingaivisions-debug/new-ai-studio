@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, ExternalLink, Loader2, LogOut, Orbit, RefreshCw } from 'lucide-react';
 import { DEFAULT_STUDIO_MODEL } from '@/config/app.config';
-import { aiConnectionChanged, onGoogleSwitch } from './aiConnection';
+import { aiConnectionChanged, onAiConnectionChanged, onPlanSwitch } from './aiConnection';
 import { modelAllowed, useAiAccess } from './useAiConfig';
 
 const AGY_MODEL = 'antigravity/default';
@@ -61,12 +61,19 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
     load();
     return stopPolling;
   }, [load]);
+  useEffect(() => onAiConnectionChanged(load), [load]);
 
-  // Sent here from the chat when the Google account's limit was reached
+  // Sent here from the chat when the Google account's limit was reached, or by Switch account at the top of the page
   const ready = !!state;
+  const startRef = useRef<(action: 'start' | 'switch') => void>(() => {});
+  const connectedNow = !!state?.connected;
   useEffect(() => {
-    if (ready) return onGoogleSwitch(() => card.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-  }, [ready]);
+    if (!ready) return;
+    return onPlanSwitch('google', (startSignIn) => {
+      card.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (startSignIn) startRef.current(connectedNow ? 'switch' : 'start');
+    });
+  }, [ready, connectedNow]);
 
   const watch = (flowId: string) => {
     stopPolling();
@@ -115,6 +122,10 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
     const f = r.data as Flow;
     setFlow(f);
     watch(f.flowId);
+  };
+
+  startRef.current = (action) => {
+    if (!flow && !busy) void start(action);
   };
 
   const sendCode = async () => {

@@ -27,23 +27,39 @@ export function onModelPicked(cb: (model: string) => void) {
   return () => window.removeEventListener(MODEL_PICKED_EVENT, listener);
 }
 
-/** "Use a different Google account", from outside the AI page: the Antigravity card comes into view when it's ready */
-const GOOGLE_SWITCH_EVENT = 'lumen:google-switch';
-let googleSwitchWanted = false;
-export function askToSwitchGoogle() {
-  googleSwitchWanted = true;
-  window.dispatchEvent(new Event(GOOGLE_SWITCH_EVENT));
+/** Something else signed an AI account in or out: cards showing it look again */
+export function onAiConnectionChanged(cb: () => void) {
+  window.addEventListener(AI_CONNECTION_EVENT, cb);
+  return () => window.removeEventListener(AI_CONNECTION_EVENT, cb);
 }
-export function onGoogleSwitch(cb: () => void) {
+
+/** The AI accounts people sign in to themselves: their AI plan, ChatGPT (Codex) and Google (Antigravity) */
+export type PlanKind = 'plan' | 'chatgpt' | 'google';
+
+/**
+ * "Switch account" from outside an account's card (the Currently using box, or the chat when a limit is reached):
+ * the card comes into view when it's ready, and with startSignIn it opens its sign-in for another account.
+ */
+const PLAN_SWITCH_EVENT = 'lumen:plan-switch';
+const switchWanted: Partial<Record<PlanKind, { startSignIn: boolean }>> = {};
+export function askToSwitchPlan(kind: PlanKind, startSignIn = false) {
+  switchWanted[kind] = { startSignIn };
+  window.dispatchEvent(new Event(PLAN_SWITCH_EVENT));
+}
+export function onPlanSwitch(kind: PlanKind, cb: (startSignIn: boolean) => void) {
   const look = () => {
-    if (!googleSwitchWanted) return;
-    googleSwitchWanted = false;
-    cb();
+    const wanted = switchWanted[kind];
+    if (!wanted) return;
+    delete switchWanted[kind];
+    cb(wanted.startSignIn);
   };
   look();
-  window.addEventListener(GOOGLE_SWITCH_EVENT, look);
-  return () => window.removeEventListener(GOOGLE_SWITCH_EVENT, look);
+  window.addEventListener(PLAN_SWITCH_EVENT, look);
+  return () => window.removeEventListener(PLAN_SWITCH_EVENT, look);
 }
+
+/** "Use a different Google account" from the chat: the Antigravity card comes into view */
+export const askToSwitchGoogle = () => askToSwitchPlan('google');
 
 export type ConnectOption = 'plan' | 'chatgpt' | 'google' | 'key' | 'free';
 
