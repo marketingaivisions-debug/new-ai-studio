@@ -171,10 +171,12 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.workspace_ai_key": "Changed the workspace AI key",
   "settings.free_ai_key": "Changed the Free AI OpenRouter key",
   "settings.free_ai": "Changed Free AI",
-  "settings.company_ai_key": "Changed a company AI key (DeepSeek or backup)",
+  "settings.company_ai_key": "Changed a company AI key",
   "settings.company_ai": "Changed company AI or its token limits",
   "user.company_ai_limit": "Changed someone's company AI token limits",
-  "settings.company_ai_prices": "Changed company AI prices",
+  "settings.company_ai_payg": "Changed company AI pay-per-use",
+  "user.company_ai_payg": "Changed someone's pay-per-use access",
+  "user.company_ai_payment": "Recorded a company AI pay-per-use payment",
   "settings.require_claude_code": "Changed the own AI plan rule",
   "settings.require_assigned_ai": "Changed the assigned AI account rule",
   "settings.auto_link_ai": "Changed automatic AI account linking",
@@ -1395,13 +1397,19 @@ function auditDetails(a: AuditRow) {
       d.change === "removed" ? `Removed ${key(d.hint)}` : d.change === "replaced" ? `Replaced ${key(d.from_hint)} with ${key(d.hint)}` : `Connected ${key(d.hint)}`,
     );
   } else if (a.action === "settings.company_ai_key") {
-    const which = d.key === "backup" ? "Backup OpenRouter key" : "DeepSeek key";
-    parts.push(`${which} ${String(d.change || "changed")}${d.hint ? `, ending in ${String(d.hint)}` : ""}${d.model ? ` (model ${String(d.model)})` : ""}`);
+    const which = d.key === "backup" ? "Backup key" : "Main key";
+    parts.push(`${which} ${String(d.change || "changed")}${d.hint ? `, ending in ${String(d.hint)}` : ""}`);
   } else if (a.action === "settings.company_ai" || a.action === "user.company_ai_limit") {
     const t = (v: unknown) => (typeof v === "number" ? v.toLocaleString() : "no limit");
     if ("enabled" in d) parts.push(d.enabled ? "On" : "Off");
     if ("custom" in d && !d.custom) parts.push("Back to everyone's limits");
-    else parts.push(`${t(d.daily_tokens)} tokens a day, ${t(d.monthly_tokens)} a month`);
+    else parts.push(`${t(d.window_tokens)} tokens in any 8 hours, ${t(d.monthly_tokens)} a month`);
+  } else if (a.action === "settings.company_ai_payg") {
+    parts.push(d.enabled ? `On at $${String(d.price_per_million)} per million extra tokens` : "Off");
+  } else if (a.action === "user.company_ai_payg") {
+    parts.push(d.allowed ? "Allowed pay-per-use" : "Not allowed pay-per-use");
+  } else if (a.action === "user.company_ai_payment") {
+    parts.push(`Recorded $${String(d.amount_usd)}`);
   } else if (a.action === "settings.ai_account_removed") {
     if (d.email) parts.push(String(d.email));
   } else if (a.action === "settings.hosting_connected") {

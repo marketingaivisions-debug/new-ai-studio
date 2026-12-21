@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { ArrowLeft, Building2, Check, ChevronRight, Gift, KeyRound, Loader2, LogOut, MessageCircle, Orbit, Sparkles } from 'lucide-react';
 import { onAnthropicKeyChange } from '@/lib/ai/client-keys';
 import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
-import { COMPANY_MODEL_ID, COMPANY_MODEL_NAME } from '@/lib/ai/company-ai';
+import { COMPANY_AI_TITLE, COMPANY_MODEL_ID } from '@/lib/ai/company-ai';
 import { authClient, signOut } from '@/lib/auth/browser';
 import { authEnabled, isPublicPath } from '@/lib/auth/config';
 import { LogoMark } from './Logo';
@@ -149,7 +149,7 @@ export default function ConnectAiGate({ children }: { children: React.ReactNode 
 }
 
 const ROWS: Record<ConnectOption, { title: string; text: string; icon: typeof KeyRound }> = {
-  company: { title: COMPANY_MODEL_NAME, text: 'Included with your workspace, no account or key needed', icon: Building2 },
+  company: { title: COMPANY_AI_TITLE, text: 'Included with your workspace, no account or key needed', icon: Building2 },
   plan: { title: 'Anthropic plan', text: 'Pro, Max, Team or Enterprise', icon: Sparkles },
   chatgpt: { title: 'ChatGPT plan', text: 'Plus, Pro, Business or Enterprise', icon: MessageCircle },
   google: { title: 'Google Antigravity', text: 'Your Gmail or business Google account', icon: Orbit },

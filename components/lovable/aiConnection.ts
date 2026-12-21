@@ -146,7 +146,7 @@ export function chooseCompany(uid: string) {
   } catch {}
 }
 
-/** Company AI (the company's DeepSeek key) when an admin turned it on: connected once the person picked it */
+/** Company AI (the company's own key) when an admin turned it on: connected once the person picked it */
 async function companyFound(access: AiAccessInfo, uid: string): Promise<Found> {
   const company = await loadCompanyAi(true);
   const usable = !!company?.available && modelAllowed(access, COMPANY_MODEL_ID);

@@ -242,13 +242,15 @@ export function useCompanyAi(fresh = false) {
   return { company, reload };
 }
 
-/** "120K of 500K tokens left today · 1.2M of 5M left this month", or that there's no limit */
+/** "120K of 500K tokens left in the last 8 hours · 1.2M of 5M left this month", or that there's no limit */
 export function companyUsageText(c: CompanyAiStatus | null): string {
   if (!c) return '';
   const parts: string[] = [];
-  if (c.dailyTokens != null) parts.push(`${formatTokens(Math.max(0, c.dailyTokens - c.usedToday))} of ${formatTokens(c.dailyTokens)} tokens left today`);
+  if (c.windowTokens != null) parts.push(`${formatTokens(Math.max(0, c.windowTokens - c.usedWindow))} of ${formatTokens(c.windowTokens)} tokens left for the next 8 hours`);
   if (c.monthlyTokens != null) parts.push(`${formatTokens(Math.max(0, c.monthlyTokens - c.usedMonth))} of ${formatTokens(c.monthlyTokens)} left this month`);
-  return parts.length ? parts.join(' · ') + '.' : `No token limit. ${formatTokens(c.usedMonth)} tokens used this month.`;
+  if (c.paygAllowed && c.paygPricePerMillion > 0) parts.push(`Pay-per-use on: $${c.paygPricePerMillion.toFixed(2)} per million extra tokens`);
+  if (c.owed > 0) parts.push(`$${c.owed.toFixed(2)} owed for pay-per-use`);
+  return parts.length ? parts.join(' · ') + '.' : 'No token limit.';
 }
 
 /** "7 of 10 free builds left today", or that there's no limit */

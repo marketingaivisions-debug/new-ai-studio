@@ -4,7 +4,7 @@
 import { apiModelDisplayName, isApiModelId, parseApiModelId } from '@/lib/ai/api-providers';
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { isFreeModel, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
-import { isCompanyModel, COMPANY_MODEL_NAME } from '@/lib/ai/company-ai';
+import { isCompanyModel, companyModelName } from '@/lib/ai/company-ai';
 import { brandedStudioName } from '@/lib/ai/brand';
 
 /**
@@ -296,14 +296,14 @@ export function modelAccessKey(modelId: string): string {
 /** A readable name for a model access key: "Fable 5.2", "GPT-5". */
 export function modelAccessName(key: string): string {
   if (isFreeModel(key)) return FREE_MODEL_NAME;
-  if (isCompanyModel(key)) return COMPANY_MODEL_NAME;
+  if (isCompanyModel(key)) return companyModelName(key);
   return STUDIO_MODELS.find((m) => m.id === key)?.name || appConfig.ai.modelDisplayNames[key] || apiModelDisplayName(key) || key;
 }
 
 /** The name people see for a model id: "Opus 5.5", "GPT-5", "anthropic/claude-sonnet-4.5 (OpenRouter)". */
 export function modelDisplayName(modelId: string): string {
   if (isFreeModel(modelId)) return FREE_MODEL_NAME;
-  if (isCompanyModel(modelId)) return COMPANY_MODEL_NAME;
+  if (isCompanyModel(modelId)) return companyModelName(modelId);
   return appConfig.ai.modelDisplayNames[modelId] || apiModelDisplayName(modelId) || modelId;
 }
 

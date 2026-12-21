@@ -7,7 +7,7 @@ import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import { isFreeModel, FREE_MODEL_ID, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
-import { isCompanyModel, COMPANY_MODEL_ID, COMPANY_MODEL_NAME } from '@/lib/ai/company-ai';
+import { isCompanyModel, COMPANY_MODEL_IDS, COMPANY_TIER_NAMES } from '@/lib/ai/company-ai';
 import { brandedStudioName } from '@/lib/ai/brand';
 import { buildsWithWorkspaceKey, claudeCodeOnly, companyUsageText, freeUsageText, useCompanyAi, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
 
@@ -66,8 +66,9 @@ export default function ModelPicker({
   const agyRow = agyReady && modelAllowed(access, 'antigravity/default');
   // Free AI: when an admin turned it on and this person's role may use it
   const freeOnly = !!free?.available && modelAllowed(access, FREE_MODEL_ID);
-  // Company AI: the company's DeepSeek key, when an admin turned it on (it shares the tab with Free AI)
-  const companyOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_ID);
+  // Company AI: the company's own key, when an admin turned it on (it shares the tab with Free AI)
+  const companyOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_IDS.core);
+  const companyProOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_IDS.pro);
   const freeOpen = freeOnly || companyOpen;
   const ownAnthropicKey = useStoredAnthropicKey(); // re-render when this browser's own key is saved or removed
   // Providers this person added their own key for (More, AI): theirs to use even when the server offers Claude only
@@ -349,7 +350,8 @@ export default function ModelPicker({
               <p className="px-10 py-12 text-[13px] text-[var(--lm-ink-2)]">Your admin has turned off every model here for your account.</p>
             ) : activeTab === 'free' ? (
               <>
-                {companyOpen && row(COMPANY_MODEL_ID, COMPANY_MODEL_NAME, team ? 'DeepSeek on the company key, OpenRouter as backup' : 'Included with your workspace')}
+                {companyOpen && row(COMPANY_MODEL_IDS.core, COMPANY_TIER_NAMES.core, 'Included with your workspace')}
+                {companyProOpen && row(COMPANY_MODEL_IDS.pro, COMPANY_TIER_NAMES.pro, 'Included with your workspace')}
                 {freeOnly && row(FREE_MODEL_ID, FREE_MODEL_NAME, 'Free builds every day, on your workspace')}
               </>
             ) : activeTab === 'other' ? (

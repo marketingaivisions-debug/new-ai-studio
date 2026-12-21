@@ -1,12 +1,14 @@
 /**
- * Company AI on the server: builds on the company's DeepSeek key, and on the company's OpenRouter key when DeepSeek
- * can't answer (refused key, no balance left, busy, down). A Super Admin saves both keys in Admin -> Settings,
- * encrypted by this server (lib/ai/workspace-key.ts): the database only ever holds ciphertext.
+ * Company AI on the server: AI STUDIO CORE and AI STUDIO PRO, built on the company's main key, and on the company's
+ * OpenRouter key when the main one can't answer (refused key, no balance left, busy, down). A Super Admin saves both
+ * keys in Admin -> Settings, encrypted by this server (lib/ai/workspace-key.ts): the database only holds ciphertext.
  *
- * Tokens: every request with company AI adds the tokens the AI read and wrote to the person's count for the day
- * (record_company_ai_tokens), from the provider's own usage report, or estimated from the text (4 characters a
- * token) when there is none. A build is refused once the person's daily or monthly tokens are used up
- * (use_company_ai). A build that starts under the limit finishes, so the last one can go a little over.
+ * Each model maps to a provider model here (lib/ai/deepseek-models.ts); nothing of that name reaches a browser.
+ *
+ * Tokens: every request adds the tokens it read and wrote to the person's count (record_company_ai_tokens), from the
+ * provider's own usage report, or estimated from the text (4 characters a token) when there is none. The cost to the
+ * company is worked out here from the price table (main) or OpenRouter's live price (backup). A build is refused once
+ * the person's 8-hour or monthly tokens are used up (use_company_ai), unless pay-per-use applies to them.
  */
 import type { NextRequest } from 'next/server';
 import type { OpenAIProvider } from '@ai-sdk/openai';
@@ -15,27 +17,54 @@ import { wrapLanguageModel } from 'ai';
 import { authForRequest, type AiAccess } from '@/lib/auth/server';
 import { apiProviderById, type ApiProviderSettings } from './api-providers';
 import { chatClient, describeApiError, type ApiChatModel } from './api-provider-server';
-import { COMPANY_AI_OFF, COMPANY_MODEL_NAME, companyLimitMessage, type CompanyAiStatus } from './company-ai';
+import {
+  COMPANY_AI_OFF,
+  COMPANY_TIER_NAMES,
+  companyLimitMessage,
+  companyTier,
+  type CompanyAiStatus,
+  type CompanyTier,
+} from './company-ai';
+import { costOf, deepSeekModel, type BackupModel } from './deepseek-models';
 import { decryptKey, ENCRYPTION_ENV } from './workspace-key';
-import { DEFAULT_DEEPSEEK_MODEL, type BackupModel } from './deepseek-models';
 
 const DEEPSEEK_MODELS_URL = 'https://api.deepseek.com/models';
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 
+/** The provider's model name for each tier */
+export const TIER_API_MODEL: Record<CompanyTier, string> = { core: 'deepseek-flash', pro: 'deepseek-v4-pro' };
+
+/**
+ * Which OpenRouter model stands in for each tier when the main key can't answer: the plain model id, else the newest
+ * dated one with no ":batch" or ":tee" suffix (those are other products with other prices).
+ */
+const TIER_BACKUP_IDS: Record<CompanyTier, { exact: string; dated: RegExp }> = {
+  core: { exact: 'deepseek/deepseek-v4.1-flash', dated: /^deepseek\/deepseek-v4\.1-flash-\d+$/ },
+  pro: { exact: 'deepseek/deepseek-v4-pro', dated: /^deepseek\/deepseek-v4-pro-\d+$/ },
+};
+
+export function pickBackupModel(models: BackupModel[], tier: CompanyTier): BackupModel | undefined {
+  const { exact, dated } = TIER_BACKUP_IDS[tier];
+  const plain = models.find((m) => m.id === exact);
+  if (plain) return plain;
+  return models.filter((m) => dated.test(m.id)).sort((a, b) => b.id.localeCompare(a.id))[0];
+}
+
 type UseResult = {
   ok: boolean;
   reason?: string;
-  period?: 'day' | 'month';
+  period?: 'window' | 'month';
+  used?: number;
   limit?: number | null;
+  payg?: boolean;
   deepseek_ciphertext?: string | null;
-  deepseek_model?: string;
   backup_ciphertext?: string | null;
-  backup_model?: string;
 };
 
 type Supabase = NonNullable<ReturnType<typeof authForRequest>>;
 
 type Tokens = { input: number; output: number };
+type Prices = { input: number; output: number };
 
 /** Tokens read and written: the provider's report, or about 4 characters a token when it sent none */
 function counted(usage: LanguageModelV2Usage | undefined, prompt: unknown, outChars: number): Tokens {
@@ -49,11 +78,20 @@ function counted(usage: LanguageModelV2Usage | undefined, prompt: unknown, outCh
 const textChars = (content: ReadonlyArray<{ type: string; text?: string }> | undefined) =>
   (content || []).reduce((n, p) => n + (p.type === 'text' || p.type === 'reasoning' ? (p.text?.length ?? 0) : 0), 0);
 
-function recorder(sb: Supabase) {
+/** Adds one request's tokens and cost to the person's count. Cost: the main or backup price, per million tokens. */
+function recorder(sb: Supabase, payg: boolean, prices: { main: Prices; backup: Prices | null }) {
   return ({ input, output }: Tokens, backup: boolean) => {
     if (!(input + output > 0)) return;
+    const p = backup && prices.backup ? prices.backup : prices.main;
+    const cost = costOf(Math.ceil(input), Math.ceil(output), p);
     void Promise.resolve(
-      sb.rpc('record_company_ai_tokens', { p_input: Math.ceil(input), p_output: Math.ceil(output), p_backup: backup }),
+      sb.rpc('record_company_ai_tokens', {
+        p_input: Math.ceil(input),
+        p_output: Math.ceil(output),
+        p_backup: backup,
+        p_payg: payg,
+        p_cost: cost,
+      }),
     ).then(
       ({ error }) => error && console.error('[company-ai] Could not count tokens:', error.message),
       (e) => console.error('[company-ai] Could not count tokens:', e instanceof Error ? e.message : e),
@@ -72,7 +110,7 @@ export function companyMiddleware(
 ): LanguageModelV2Middleware {
   const fallBack = (error: unknown) => {
     if (!backup) throw error;
-    console.warn('[company-ai] DeepSeek did not answer; using the backup OpenRouter key.', describe(error));
+    console.warn('[company-ai] The main model did not answer; using the backup.', describe(error));
     return backup;
   };
   return {
@@ -123,63 +161,88 @@ const describe = (error: unknown) => {
 };
 
 /**
- * The AI model for one request with company AI, or why it can't be used. `count`: this request is a new build.
- * Call it after checkAiAccess.
+ * The AI model for one request with company AI (`model`: company/core or company/pro), or why it can't be used.
+ * `count`: this request is a new build. Call it after checkAiAccess.
  */
-export async function companyChatModel(request: NextRequest, access: AiAccess | null, { count }: { count: boolean }): Promise<ApiChatModel> {
+export async function companyChatModel(
+  request: NextRequest,
+  access: AiAccess | null,
+  { count, model }: { count: boolean; model: string },
+): Promise<ApiChatModel> {
+  const tier = companyTier(model);
+  const name = COMPANY_TIER_NAMES[tier];
   const sb = access ? authForRequest(request) : null;
-  if (!sb) return { ok: false, status: 401, error: `Sign in to AI Studio to use ${COMPANY_MODEL_NAME}.`, reason: 'signed_out' };
+  if (!sb) return { ok: false, status: 401, error: `Sign in to AI Studio to use ${name}.`, reason: 'signed_out' };
   const { data, error } = await sb.rpc('use_company_ai', { p_count: count });
   const result = (error ? null : data) as UseResult | null;
-  if (!result) return { ok: false, status: 503, error: `Could not check your ${COMPANY_MODEL_NAME} tokens. Try again in a moment.`, reason: 'company_ai_unknown' };
+  if (!result) return { ok: false, status: 503, error: `Could not check your ${name} tokens. Try again in a moment.`, reason: 'company_ai_unknown' };
   if (!result.ok) {
     if (result.reason === 'limit_reached') {
-      return { ok: false, status: 429, error: companyLimitMessage(result.period === 'month' ? 'month' : 'day', result.limit), reason: 'company_ai_limit' };
+      return {
+        ok: false,
+        status: 429,
+        error: companyLimitMessage(result.period === 'month' ? 'month' : 'window', name, result.limit),
+        reason: 'company_ai_limit',
+      };
     }
     return { ok: false, status: 403, error: COMPANY_AI_OFF, reason: result.reason || 'company_ai_off' };
   }
 
-  const deepseekKey = decryptKey(result.deepseek_ciphertext);
+  const mainKey = decryptKey(result.deepseek_ciphertext);
   const backupKey = decryptKey(result.backup_ciphertext);
-  if (!deepseekKey && !backupKey) {
-    console.error(`[company-ai] This server can't read the saved company keys: check ${ENCRYPTION_ENV}.`);
+  const deepseek = apiProviderById('deepseek')!;
+  const openrouter = apiProviderById('openrouter')!;
+  if (deepseek.kind !== 'cloud' || openrouter.kind !== 'cloud') throw new Error('The main and backup providers must be cloud providers.');
+
+  // The backup's model for this tier, from OpenRouter's live list
+  const backupModel: BackupModel | undefined = backupKey ? pickBackupModel(await openRouterDeepSeekModels(), tier) : undefined;
+  const mainSettings: ApiProviderSettings | null = mainKey ? { baseURL: deepseek.baseURL, apiKey: mainKey, label: name } : null;
+  const backupSettings: ApiProviderSettings | null = backupKey && backupModel ? { baseURL: openrouter.baseURL, apiKey: backupKey, label: name } : null;
+  if (!mainSettings && !backupSettings) {
+    console.error(`[company-ai] ${name} has no usable key: check the saved keys and ${ENCRYPTION_ENV}.`);
     return {
       ok: false,
       status: 503,
-      error: `${COMPANY_MODEL_NAME} can't be used right now. Ask your admin to check it in Admin → Settings.`,
+      error: `${name} can't be used right now. Ask your admin to check it in Admin → Settings.`,
       reason: 'company_ai_unreadable',
     };
   }
 
-  const deepseek = apiProviderById('deepseek')!;
-  const openrouter = apiProviderById('openrouter')!;
-  if (deepseek.kind !== 'cloud' || openrouter.kind !== 'cloud') throw new Error('DeepSeek and OpenRouter must be cloud providers.');
-  const dsSettings: ApiProviderSettings | null = deepseekKey ? { baseURL: deepseek.baseURL, apiKey: deepseekKey, label: COMPANY_MODEL_NAME } : null;
-  const orSettings: ApiProviderSettings | null = backupKey ? { baseURL: openrouter.baseURL, apiKey: backupKey, label: COMPANY_MODEL_NAME } : null;
+  const mainModel = mainSettings ? chatClient(deepseek, mainSettings).chat(TIER_API_MODEL[tier]) : null;
+  const backupChat = backupSettings && backupModel ? chatClient(openrouter, backupSettings).chat(backupModel.id) : null;
+  const main = (mainModel || backupChat)!;
+  const provider = mainModel ? deepseek : openrouter;
+  const settings = (mainSettings || backupSettings)!;
+  const apiName = mainModel ? TIER_API_MODEL[tier] : backupModel!.id;
 
-  const dsModel = dsSettings ? chatClient(deepseek, dsSettings).chat(result.deepseek_model || DEFAULT_DEEPSEEK_MODEL) : null;
-  const orModel = orSettings ? chatClient(openrouter, orSettings).chat(result.backup_model || 'deepseek/deepseek-chat') : null;
-  const main = (dsModel || orModel)!;
-  const provider = dsModel ? deepseek : openrouter;
-  const settings = (dsSettings || orSettings)!;
-  const modelName = dsModel ? result.deepseek_model || DEFAULT_DEEPSEEK_MODEL : result.backup_model || 'deepseek/deepseek-chat';
-
-  const model = wrapLanguageModel({ model: main, middleware: companyMiddleware(dsModel ? orModel : null, recorder(sb), !dsModel) });
+  const mainPrice = deepSeekModel(TIER_API_MODEL[tier])!.peak;
+  const backupPrice = backupModel ? { input: backupModel.input, output: backupModel.output } : null;
+  const record = recorder(sb, !!result.payg, { main: mainPrice, backup: backupPrice });
+  const wrapped = wrapLanguageModel({ model: main, middleware: companyMiddleware(mainModel ? backupChat : null, record, !mainModel) });
   // Every request in the build (the plan, the code, finishing a cut-off file) goes through the same model
-  const client = Object.assign(() => model, chatClient(provider, settings), { chat: () => model, languageModel: () => model }) as unknown as OpenAIProvider;
+  const client = Object.assign(() => wrapped, { chat: () => wrapped, languageModel: () => wrapped }) as unknown as OpenAIProvider;
   return {
     ok: true,
-    ref: { id: `api:${provider.id}/${modelName}`, provider, model: modelName },
-    label: COMPANY_MODEL_NAME,
+    ref: { id: `api:${provider.id}/${apiName}`, provider, model: apiName },
+    label: name,
     client,
-    model,
+    model: wrapped,
     explain: (e) => describeApiError(e, provider, settings),
   };
 }
 
-/** The signed-in person's company AI: open to them or not, their limits and what they used */
+/** The signed-in person's company AI: open to them or not, their limits, what they used and what they owe */
 export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus> {
-  const none: CompanyAiStatus = { available: false, dailyTokens: null, monthlyTokens: null, usedToday: 0, usedMonth: 0 };
+  const none: CompanyAiStatus = {
+    available: false,
+    windowTokens: null,
+    monthlyTokens: null,
+    usedWindow: 0,
+    usedMonth: 0,
+    paygAllowed: false,
+    paygPricePerMillion: 0,
+    owed: 0,
+  };
   const sb = authForRequest(request);
   if (!sb) return none;
   const { data, error } = await sb.rpc('my_company_ai');
@@ -188,29 +251,30 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   return {
     available: d.available === true,
-    dailyTokens: num(d.daily_tokens),
+    windowTokens: num(d.window_tokens),
     monthlyTokens: num(d.monthly_tokens),
-    usedToday: Number(d.used_today) || 0,
+    usedWindow: Number(d.used_window) || 0,
     usedMonth: Number(d.used_month) || 0,
+    paygAllowed: d.payg_allowed === true,
+    paygPricePerMillion: Number(d.payg_price_per_million) || 0,
+    owed: Number(d.owed) || 0,
   };
 }
 
 /** The shape of a DeepSeek key, checked before it is sent anywhere */
 export const looksLikeDeepSeekKey = (k: string) => /^sk-[A-Za-z0-9_-]{16,300}$/.test(k) && !/^sk-(ant|or)-/.test(k);
 
-/** Asks DeepSeek whether the key works by listing its models, which costs nothing. Returns the model names. */
-export async function checkDeepSeekKey(apiKey: string): Promise<{ ok: true; models: string[] } | { ok: false; error: string }> {
+/** Asks the main provider whether the key works by listing its models, which costs nothing */
+export async function checkDeepSeekKey(apiKey: string): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const res = await fetch(DEEPSEEK_MODELS_URL, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000), redirect: 'error' });
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, error: 'DeepSeek rejected this key. Check that you copied all of it, and that it has not been deleted.' };
+      return { ok: false, error: "The key was refused. Check that you copied all of it, and that it hasn't been deleted." };
     }
-    if (!res.ok) return { ok: false, error: `DeepSeek answered with an error (${res.status}). Try again in a moment.` };
-    const json = (await res.json().catch(() => null)) as { data?: { id?: unknown }[] } | null;
-    const models = (json?.data || []).map((m) => (typeof m?.id === 'string' ? m.id : '')).filter((id) => /^[A-Za-z0-9._:/-]{1,120}$/.test(id));
-    return { ok: true, models };
+    if (!res.ok) return { ok: false, error: `The key could not be checked (error ${res.status}). Try again in a moment.` };
+    return { ok: true };
   } catch {
-    return { ok: false, error: "Couldn't reach DeepSeek to check the key. Try again in a moment." };
+    return { ok: false, error: "Couldn't reach the service to check the key. Try again in a moment." };
   }
 }
 
@@ -243,18 +307,5 @@ export async function openRouterDeepSeekModels(): Promise<BackupModel[]> {
     return models;
   } catch {
     return backupList?.models ?? [];
-  }
-}
-
-/** Whether OpenRouter has this model (its public list), or null when the list can't be read */
-export async function openRouterHasModel(id: string): Promise<boolean | null> {
-  try {
-    const res = await fetch(OPENROUTER_MODELS_URL, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
-    if (!res.ok) return null;
-    const json = (await res.json().catch(() => null)) as { data?: { id?: unknown }[] } | null;
-    if (!Array.isArray(json?.data)) return null;
-    return json.data.some((m) => m?.id === id);
-  } catch {
-    return null;
   }
 }
