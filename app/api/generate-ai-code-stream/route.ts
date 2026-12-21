@@ -17,6 +17,8 @@ import { isFreeModel } from '@/lib/ai/free-ai';
 import { hideProviderNames } from '@/lib/ai/brand';
 import { cleanBrief, DESIGN_QUALITY_RULES, POLISH_EDIT_SYSTEM, POLISH_SYSTEM, polishEditInput, shouldPolish, withBrief } from '@/lib/ai/prompt-polish';
 import { freeChatModel } from '@/lib/ai/free-ai-server';
+import { isCompanyModel } from '@/lib/ai/company-ai';
+import { companyChatModel } from '@/lib/ai/company-ai-server';
 import { getSupabaseContext, listTables, supabaseSystemPrompt, type TableInfo } from '@/lib/cloud/supabase';
 import { CONNECTORS, connectorsSystemPrompt } from '@/lib/cloud/connectors';
 import { chatExtrasPrompt, parseChatExtras } from '@/lib/ai/chat-extras';
@@ -162,7 +164,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: access.error, reason: access.reason }, { status: access.status });
     }
     // Customers building on the workspace's keys see AI Studio's names only, also in error messages (lib/ai/brand.ts)
-    const hideNames = access.access?.role === 'customer' && (model.startsWith('anthropic/') || isFreeModel(model));
+    const hideNames = access.access?.role === 'customer' && (model.startsWith('anthropic/') || isFreeModel(model) || isCompanyModel(model));
     // With their own AI plan: the AI account they connected must not be someone else's (one account per person)
     if (model.startsWith('claude-code/') && access.access) {
       const account = await checkAiAccount(request);
@@ -223,7 +225,9 @@ export async function POST(request: NextRequest) {
       ? apiChatModel(model, apiEnvForRequest(request).env)
       : isFreeModel(model)
         ? await freeChatModel(request, access.access, { count: true })
-        : null;
+        : isCompanyModel(model)
+          ? await companyChatModel(request, access.access, { count: true })
+          : null;
     if (apiModel && !apiModel.ok) {
       return NextResponse.json({ success: false, error: apiModel.error, reason: apiModel.reason }, { status: apiModel.status });
     }

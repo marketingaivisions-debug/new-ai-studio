@@ -8,6 +8,8 @@ import { apiChatModel, apiEnvForRequest, type ApiChatModelReady } from '@/lib/ai
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
 import { freeChatModel } from '@/lib/ai/free-ai-server';
+import { isCompanyModel } from '@/lib/ai/company-ai';
+import { companyChatModel } from '@/lib/ai/company-ai-server';
 import { isInternalCall } from '@/lib/ai/request-keys';
 import { anthropicForBuild } from '@/lib/ai/workspace-key';
 import { generateWithSubscription, parseSubscriptionModel, subscriptionsAllowed } from '@/lib/ai/subscription-engines';
@@ -140,7 +142,9 @@ export async function POST(request: NextRequest) {
       ? apiChatModel(model, apiEnvForRequest(request).env)
       : isFreeModel(model)
         ? await freeChatModel(request, access.access, { count: false })
-        : null;
+        : isCompanyModel(model)
+          ? await companyChatModel(request, access.access, { count: false })
+          : null;
     if (apiModel && !apiModel.ok) {
       return NextResponse.json({ success: false, error: apiModel.error, reason: apiModel.reason }, { status: apiModel.status });
     }

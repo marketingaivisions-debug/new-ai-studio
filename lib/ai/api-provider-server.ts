@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import { createOpenAI, type OpenAIProvider } from '@ai-sdk/openai';
 import { APICallError, RetryError } from 'ai';
+import type { LanguageModelV2 } from '@ai-sdk/provider';
 import {
   API_PROVIDERS,
   apiProviderById,
@@ -26,7 +27,8 @@ import {
 } from './api-providers';
 import { getUserProviderKeys } from './request-keys';
 
-type ChatModel = ReturnType<OpenAIProvider['chat']>;
+/** A Chat Completions model, or one wrapped around it (company AI's backup: lib/ai/company-ai-server.ts) */
+type ChatModel = LanguageModelV2;
 
 /** The providers the app owner set up on this server, with how to reach each */
 /**
@@ -159,7 +161,7 @@ function providerFetch(provider: ApiProvider, settings: ApiProviderSettings): ty
 }
 
 /** A provider's client. Calling it, or languageModel(), makes a Chat Completions model, never a Responses API one. */
-function chatClient(provider: ApiProvider, settings: ApiProviderSettings, rewrite?: (body: string) => string): OpenAIProvider {
+export function chatClient(provider: ApiProvider, settings: ApiProviderSettings, rewrite?: (body: string) => string): OpenAIProvider {
   const base = providerFetch(provider, settings);
   const openai = createOpenAI({
     name: provider.id,

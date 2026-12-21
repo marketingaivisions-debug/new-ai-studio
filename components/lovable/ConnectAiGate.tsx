@@ -2,15 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { ArrowLeft, Check, ChevronRight, Gift, KeyRound, Loader2, LogOut, MessageCircle, Orbit, Sparkles } from 'lucide-react';
+import { ArrowLeft, Building2, Check, ChevronRight, Gift, KeyRound, Loader2, LogOut, MessageCircle, Orbit, Sparkles } from 'lucide-react';
 import { onAnthropicKeyChange } from '@/lib/ai/client-keys';
 import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
+import { COMPANY_MODEL_ID, COMPANY_MODEL_NAME } from '@/lib/ai/company-ai';
 import { authClient, signOut } from '@/lib/auth/browser';
 import { authEnabled, isPublicPath } from '@/lib/auth/config';
 import { LogoMark } from './Logo';
-import { AI_CONNECTION_EVENT, chooseFree, findConnection, hasOwnKey, lastReady, READY_FOR_MS, rememberReady, switchModel, type Connection, type ConnectOption } from './aiConnection';
+import { AI_CONNECTION_EVENT, chooseCompany, chooseFree, findConnection, hasOwnKey, lastReady, READY_FOR_MS, rememberReady, switchModel, type Connection, type ConnectOption } from './aiConnection';
 import { ChatGptWay, ComputerPlan, GoogleWay, KEY_CHOICES, KeyWay, PlanWay } from './ConnectWays';
-import { freeUsageText, loadAiAccess, useFreeAi, type AiAccessInfo } from './useAiConfig';
+import { companyUsageText, freeUsageText, loadAiAccess, useCompanyAi, useFreeAi, type AiAccessInfo } from './useAiConfig';
 
 /**
  * The connect step. A customer who signs in picks the AI they build with (their own plan, ChatGPT, Google, an API
@@ -148,6 +149,7 @@ export default function ConnectAiGate({ children }: { children: React.ReactNode 
 }
 
 const ROWS: Record<ConnectOption, { title: string; text: string; icon: typeof KeyRound }> = {
+  company: { title: COMPANY_MODEL_NAME, text: 'Included with your workspace, no account or key needed', icon: Building2 },
   plan: { title: 'Anthropic plan', text: 'Pro, Max, Team or Enterprise', icon: Sparkles },
   chatgpt: { title: 'ChatGPT plan', text: 'Plus, Pro, Business or Enterprise', icon: MessageCircle },
   google: { title: 'Google Antigravity', text: 'Your Gmail or business Google account', icon: Orbit },
@@ -170,10 +172,15 @@ function Chooser({
 }) {
   const [way, setWay] = useState<ConnectOption | null>(null);
   const { free } = useFreeAi();
+  const { company } = useCompanyAi();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [way]);
 
   const pick = (o: ConnectOption) => {
+    if (o === 'company') {
+      chooseCompany(uid);
+      return onConnected(COMPANY_MODEL_ID);
+    }
     if (o !== 'free') return setWay(o);
     chooseFree(uid);
     onConnected(FREE_MODEL_ID);
@@ -206,7 +213,7 @@ function Chooser({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-[15px] font-semibold">{title}</span>
-                      <span className="block mt-2 text-[13px] leading-[18px] text-[var(--lm-ink-2)]">{o === 'free' && free ? freeUsageText(free) : text}</span>
+                      <span className="block mt-2 text-[13px] leading-[18px] text-[var(--lm-ink-2)]">{o === 'free' && free ? freeUsageText(free) : o === 'company' && company ? `${text}. ${companyUsageText(company)}` : text}</span>
                     </span>
                     <ChevronRight className="w-18 h-18 shrink-0 text-[var(--lm-ink-3)]" aria-hidden />
                   </button>

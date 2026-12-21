@@ -7,8 +7,9 @@ import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import { isFreeModel, FREE_MODEL_ID, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
+import { isCompanyModel, COMPANY_MODEL_ID, COMPANY_MODEL_NAME } from '@/lib/ai/company-ai';
 import { brandedStudioName } from '@/lib/ai/brand';
-import { buildsWithWorkspaceKey, claudeCodeOnly, freeUsageText, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
+import { buildsWithWorkspaceKey, claudeCodeOnly, companyUsageText, freeUsageText, useCompanyAi, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
 
 /** How the model is paid for: the person's own plan, an API key, or another provider */
 type Tab = 'claude-code' | 'free' | 'anthropic' | 'other';
@@ -21,7 +22,7 @@ const TABS: { key: Tab; label: string; note: string }[] = [
 ];
 
 const tabOf = (id: string): Tab =>
-  id.startsWith('claude-code/') || id.startsWith('antigravity/') || (id.startsWith('codex/') && !OTHER_PROVIDERS_ON) ? 'claude-code' : isFreeModel(id) ? 'free' : id.startsWith('anthropic/') ? 'anthropic' : 'other';
+  id.startsWith('claude-code/') || id.startsWith('antigravity/') || (id.startsWith('codex/') && !OTHER_PROVIDERS_ON) ? 'claude-code' : isFreeModel(id) || isCompanyModel(id) ? 'free' : id.startsWith('anthropic/') ? 'anthropic' : 'other';
 
 /** The most models one provider shows at once; searching finds the rest */
 const MAX_SHOWN = 100;
@@ -44,6 +45,7 @@ export default function ModelPicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { access, reload } = useAiAccess();
   const { free, reload: reloadFree } = useFreeAi();
+  const { company, reload: reloadCompany } = useCompanyAi();
   // Codex on this person's own ChatGPT account, when they connected it under More, in AI (AI plans on the server)
   const [codexReady, setCodexReady] = useState(false);
   const [agyReady, setAgyReady] = useState(false);
@@ -63,7 +65,10 @@ export default function ModelPicker({
   const codexRow = codexReady && modelAllowed(access, 'codex/default');
   const agyRow = agyReady && modelAllowed(access, 'antigravity/default');
   // Free AI: when an admin turned it on and this person's role may use it
-  const freeOpen = !!free?.available && modelAllowed(access, FREE_MODEL_ID);
+  const freeOnly = !!free?.available && modelAllowed(access, FREE_MODEL_ID);
+  // Company AI: the company's DeepSeek key, when an admin turned it on (it shares the tab with Free AI)
+  const companyOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_ID);
+  const freeOpen = freeOnly || companyOpen;
   const ownAnthropicKey = useStoredAnthropicKey(); // re-render when this browser's own key is saved or removed
   // Providers this person added their own key for (More, AI): theirs to use even when the server offers Claude only
   const ownProviderKeys = Object.keys(useStoredProviderKeys()).length > 0;
@@ -86,7 +91,13 @@ export default function ModelPicker({
     )
     .map((t) =>
     t.key === 'free'
-      ? { ...t, note: `Free builds every day on your workspace. ${freeUsageText(free)}` }
+      ? companyOpen
+        ? {
+            ...t,
+            label: 'Included',
+            note: `Included with your workspace. ${companyUsageText(company)}${freeOnly ? ` Free AI: ${freeUsageText(free)}` : ''}`,
+          }
+        : { ...t, note: `Free builds every day on your workspace. ${freeUsageText(free)}` }
       : t.key === 'anthropic' && workspace
       ? {
           ...t,
@@ -154,6 +165,7 @@ export default function ModelPicker({
     if (open) {
       reload();
       reloadFree();
+      reloadCompany();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -336,7 +348,10 @@ export default function ModelPicker({
             {noneHere ? (
               <p className="px-10 py-12 text-[13px] text-[var(--lm-ink-2)]">Your admin has turned off every model here for your account.</p>
             ) : activeTab === 'free' ? (
-              row(FREE_MODEL_ID, FREE_MODEL_NAME, 'Free builds every day, on your workspace')
+              <>
+                {companyOpen && row(COMPANY_MODEL_ID, COMPANY_MODEL_NAME, team ? 'DeepSeek on the company key, OpenRouter as backup' : 'Included with your workspace')}
+                {freeOnly && row(FREE_MODEL_ID, FREE_MODEL_NAME, 'Free builds every day, on your workspace')}
+              </>
             ) : activeTab === 'other' ? (
               <>
                 {others.map((m) => row(m.id, appConfig.ai.modelDisplayNames[m.id] || m.id, m.note))}

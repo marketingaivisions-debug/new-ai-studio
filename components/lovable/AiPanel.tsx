@@ -8,6 +8,7 @@ import CodexCard from './CodexCard';
 import AntigravityCard from './AntigravityCard';
 import FreeAiCard from './FreeAiCard';
 import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
+import { COMPANY_MODEL_ID } from '@/lib/ai/company-ai';
 import ModelGrid from './ModelGrid';
 import ProviderKeys from './ProviderKeys';
 import SubscriptionSettings from './SubscriptionSettings';
@@ -151,6 +152,8 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
                       ? 'Uses your own Google account through Antigravity'
                       : model === FREE_MODEL_ID
                         ? 'Free models on your workspace, rotated automatically'
+                        : model === COMPANY_MODEL_ID
+                        ? 'Included with your workspace'
                         : model.startsWith('codex/')
                         ? 'Uses your own ChatGPT plan through Codex'
                         : apiProvider?.kind === 'local'

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getStoredAnthropicKey, getStoredProviderKeys } from '@/lib/ai/client-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel, type FreeAiStatus } from '@/lib/ai/free-ai';
+import { formatTokens, isCompanyModel, type CompanyAiStatus } from '@/lib/ai/company-ai';
 import { DEFAULT_STUDIO_MODEL, OTHER_MODELS, STUDIO_MODELS, modelAccessKey, normalizeModel, studioModel } from '@/config/app.config';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
@@ -171,6 +172,7 @@ export function fitModelToAccess(a: AiAccessInfo | null, model: string): string 
     !model.startsWith('codex/') &&
     !model.startsWith('antigravity/') &&
     !isFreeModel(model) &&
+    !isCompanyModel(model) &&
     !(model.startsWith('anthropic/') && workspaceAiReady(a)) &&
     !ownKeyFor(model);
   const m = ownPlanNeeded ? toClaudeCodeModel(model) : model;
@@ -209,6 +211,44 @@ export function useFreeAi(fresh = false) {
   }, [fresh]);
   const reload = useCallback(() => loadFreeAi(true).then(setFree), []);
   return { free, reload };
+}
+
+// ---------------------------------------------------------------------------
+// Company AI (lib/ai/company-ai.ts): the company's DeepSeek key, within the token limits an admin set
+// ---------------------------------------------------------------------------
+
+let companyRequest: Promise<CompanyAiStatus | null> | null = null;
+
+export function loadCompanyAi(force = false): Promise<CompanyAiStatus | null> {
+  if (!authEnabled) return Promise.resolve(null);
+  if (!companyRequest || force) {
+    companyRequest = fetch('/api/company-ai', { cache: 'no-store' })
+      .then((r) => (r.ok ? (r.json() as Promise<CompanyAiStatus>) : null))
+      .catch(() => null);
+  }
+  return companyRequest;
+}
+
+export function useCompanyAi(fresh = false) {
+  const [company, setCompany] = useState<CompanyAiStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadCompanyAi(fresh).then((c) => alive && setCompany(c));
+    return () => {
+      alive = false;
+    };
+  }, [fresh]);
+  const reload = useCallback(() => loadCompanyAi(true).then(setCompany), []);
+  return { company, reload };
+}
+
+/** "120K of 500K tokens left today · 1.2M of 5M left this month", or that there's no limit */
+export function companyUsageText(c: CompanyAiStatus | null): string {
+  if (!c) return '';
+  const parts: string[] = [];
+  if (c.dailyTokens != null) parts.push(`${formatTokens(Math.max(0, c.dailyTokens - c.usedToday))} of ${formatTokens(c.dailyTokens)} tokens left today`);
+  if (c.monthlyTokens != null) parts.push(`${formatTokens(Math.max(0, c.monthlyTokens - c.usedMonth))} of ${formatTokens(c.monthlyTokens)} left this month`);
+  return parts.length ? parts.join(' · ') + '.' : `No token limit. ${formatTokens(c.usedMonth)} tokens used this month.`;
 }
 
 /** "7 of 10 free builds left today", or that there's no limit */

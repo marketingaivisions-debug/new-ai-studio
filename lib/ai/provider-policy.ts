@@ -16,6 +16,7 @@
  */
 import { isApiModelId, parseApiModelId } from './api-providers';
 import { isFreeModel } from './free-ai';
+import { isCompanyModel } from './company-ai';
 
 export const OTHER_PROVIDERS_ON = (process.env.NEXT_PUBLIC_AI_STUDIO_OTHER_PROVIDERS || '').trim().toLowerCase() === 'on';
 
@@ -37,7 +38,7 @@ export const isAntigravityModelId = (modelId: unknown): boolean => modelId === '
 export function providerAllowed(modelId: unknown, ownKeys?: ReadonlySet<string>): boolean {
   // Free AI: the company's OpenRouter key, turned on by an admin (checked with the database before use)
   // Codex: the person's own ChatGPT account, like their own Claude plan
-  if (OTHER_PROVIDERS_ON || isClaudeModelId(modelId) || isFreeModel(modelId) || isCodexModelId(modelId) || isAntigravityModelId(modelId)) return true;
+  if (OTHER_PROVIDERS_ON || isClaudeModelId(modelId) || isFreeModel(modelId) || isCompanyModel(modelId) || isCodexModelId(modelId) || isAntigravityModelId(modelId)) return true;
   const ref = ownKeys?.size ? parseApiModelId(modelId) : null;
   return !!ref && ownKeys!.has(ref.provider.id);
 }

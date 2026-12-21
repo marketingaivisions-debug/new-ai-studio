@@ -5,6 +5,7 @@ import { CLAUDE_ONLY_MESSAGE, providerAllowed } from '@/lib/ai/provider-policy';
 import { getUserAnthropicKey, getUserProviderKeys } from '@/lib/ai/request-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
+import { isCompanyModel } from '@/lib/ai/company-ai';
 import { TRIAL_ENDED_MESSAGE, type Trial } from '@/lib/trials';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, type LumenRole } from './config';
 
@@ -122,7 +123,7 @@ export async function checkAiAccess(
     };
   }
   // Their own API key (Anthropic, or another provider's, saved in their browser) is their own account too
-  // Free AI is a daily allowance an admin turned on for everyone, so the own-plan rule allows it too
+  // Free AI and company AI are allowances an admin turned on for everyone, so the own-plan rule allows them too
   if (
     access.role === 'customer' &&
     access.require_claude_code &&
@@ -130,6 +131,7 @@ export async function checkAiAccess(
     !model.startsWith('codex/') &&
     !model.startsWith('antigravity/') &&
     !isFreeModel(model) &&
+    !isCompanyModel(model) &&
     !usesWorkspaceKey(access, model) &&
     !usesOwnKey(request, model)
   ) {

@@ -41,6 +41,7 @@ import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
 import HostingCard from "@/components/lovable/HostingCard";
 import FreeAiAdminCard from "@/components/lovable/FreeAiAdminCard";
+import CompanyAiAdminCard from "@/components/lovable/CompanyAiAdminCard";
 import { formatWhen, trialLength, type TrialUnit } from "@/lib/trials";
 import { TrialChip, TrialsTab, UserTrialSection, useTrialsFor } from "@/components/lovable/TrialsAdmin";
 import { usePlanMode } from "@/components/lovable/usePlanMode";
@@ -170,6 +171,10 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.workspace_ai_key": "Changed the workspace AI key",
   "settings.free_ai_key": "Changed the Free AI OpenRouter key",
   "settings.free_ai": "Changed Free AI",
+  "settings.company_ai_key": "Changed a company AI key (DeepSeek or backup)",
+  "settings.company_ai": "Changed company AI or its token limits",
+  "user.company_ai_limit": "Changed someone's company AI token limits",
+  "settings.company_ai_prices": "Changed company AI prices",
   "settings.require_claude_code": "Changed the own AI plan rule",
   "settings.require_assigned_ai": "Changed the assigned AI account rule",
   "settings.auto_link_ai": "Changed automatic AI account linking",
@@ -1389,6 +1394,14 @@ function auditDetails(a: AuditRow) {
     parts.push(
       d.change === "removed" ? `Removed ${key(d.hint)}` : d.change === "replaced" ? `Replaced ${key(d.from_hint)} with ${key(d.hint)}` : `Connected ${key(d.hint)}`,
     );
+  } else if (a.action === "settings.company_ai_key") {
+    const which = d.key === "backup" ? "Backup OpenRouter key" : "DeepSeek key";
+    parts.push(`${which} ${String(d.change || "changed")}${d.hint ? `, ending in ${String(d.hint)}` : ""}${d.model ? ` (model ${String(d.model)})` : ""}`);
+  } else if (a.action === "settings.company_ai" || a.action === "user.company_ai_limit") {
+    const t = (v: unknown) => (typeof v === "number" ? v.toLocaleString() : "no limit");
+    if ("enabled" in d) parts.push(d.enabled ? "On" : "Off");
+    if ("custom" in d && !d.custom) parts.push("Back to everyone's limits");
+    else parts.push(`${t(d.daily_tokens)} tokens a day, ${t(d.monthly_tokens)} a month`);
   } else if (a.action === "settings.ai_account_removed") {
     if (d.email) parts.push(String(d.email));
   } else if (a.action === "settings.hosting_connected") {
@@ -1448,6 +1461,8 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
       )}
 
       <WorkspaceKeyCard go={go} />
+
+      <CompanyAiAdminCard />
 
       <FreeAiAdminCard />
 

@@ -2,8 +2,9 @@
 
 import { getStoredAnthropicKey, getStoredProviderKeys } from '@/lib/ai/client-keys';
 import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
+import { COMPANY_MODEL_ID } from '@/lib/ai/company-ai';
 import { authClient } from '@/lib/auth/browser';
-import { loadFreeAi, modelAllowed, rememberModel, workspaceAiReady, type AiAccessInfo } from './useAiConfig';
+import { loadCompanyAi, loadFreeAi, modelAllowed, rememberModel, workspaceAiReady, type AiAccessInfo } from './useAiConfig';
 
 /**
  * Whether the signed-in person has an AI to build with, for the connect step customers must finish before they
@@ -61,7 +62,7 @@ export function onPlanSwitch(kind: PlanKind, cb: (startSignIn: boolean) => void)
 /** "Use a different Google account" from the chat: the Antigravity card comes into view */
 export const askToSwitchGoogle = () => askToSwitchPlan('google');
 
-export type ConnectOption = 'plan' | 'chatgpt' | 'google' | 'key' | 'free';
+export type ConnectOption = 'company' | 'plan' | 'chatgpt' | 'google' | 'key' | 'free';
 
 export interface Connection {
   /** null: couldn't be checked, so nobody is kept out over it */
@@ -138,10 +139,28 @@ async function freeFound(access: AiAccessInfo, uid: string): Promise<Found> {
   return { option: 'free', usable, connected: usable && freeChosen(uid) };
 }
 
+const companyKey = (uid: string) => `lumen.companyChosen.${uid}`;
+export function chooseCompany(uid: string) {
+  try {
+    localStorage.setItem(companyKey(uid), '1');
+  } catch {}
+}
+
+/** Company AI (the company's DeepSeek key) when an admin turned it on: connected once the person picked it */
+async function companyFound(access: AiAccessInfo, uid: string): Promise<Found> {
+  const company = await loadCompanyAi(true);
+  const usable = !!company?.available && modelAllowed(access, COMPANY_MODEL_ID);
+  let chosen = false;
+  try {
+    chosen = localStorage.getItem(companyKey(uid)) === '1';
+  } catch {}
+  return { option: 'company', usable, connected: usable && chosen };
+}
+
 /** The person's own API key is saved in this browser */
 export const hasOwnKey = () => !!getStoredAnthropicKey() || Object.keys(getStoredProviderKeys()).length > 0;
 
-const ORDER: ConnectOption[] = ['plan', 'chatgpt', 'google', 'key', 'free'];
+const ORDER: ConnectOption[] = ['company', 'plan', 'chatgpt', 'google', 'key', 'free'];
 
 /** Looks at every way to connect at once, and answers as soon as one of them is connected */
 export function findConnection(access: AiAccessInfo, uid: string): Promise<Connection> {
@@ -150,7 +169,7 @@ export function findConnection(access: AiAccessInfo, uid: string): Promise<Conne
   if (hasOwnKey() || workspaceAiReady(access)) return Promise.resolve(ready);
 
   return new Promise((resolve) => {
-    const looks = [planFound(), freeFound(access, uid)];
+    const looks = [planFound(), freeFound(access, uid), companyFound(access, uid)];
     if (modelAllowed(access, 'codex/default')) looks.push(accountFound('chatgpt', '/api/codex-plan'));
     if (modelAllowed(access, 'antigravity/default')) looks.push(accountFound('google', '/api/antigravity-plan'));
     for (const look of looks) void look.then((f) => f.connected && resolve(ready));
