@@ -274,7 +274,7 @@ function Presets({ presets, value, onPick, disabled }: { presets: [string, strin
             disabled={disabled}
             aria-pressed={on}
             onClick={() => onPick(v)}
-            className={`h-22 px-8 rounded-full text-[11px] font-medium border transition-colors ${
+            className={`h-22 px-8 rounded-full text-[11px] font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
               on
                 ? 'bg-[var(--lm-ink)] text-[var(--lm-bg)] border-[var(--lm-ink)]'
                 : 'border-[var(--lm-line)] text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)]'
@@ -483,9 +483,14 @@ export default function CompanyAiAdminCard() {
   };
 
   const savePerson = async (p: Person) => {
+    if (!editCustom) {
+      // Back to the limits for each person
+      await run('person', 'POST', { action: 'person', email: p.email, custom: false, windowTokens: null, monthlyTokens: null }, '', `${p.email} now uses the limits for each person.`);
+      return;
+    }
     const l = readLimits(editWindow, editMonth);
     if (!l) return;
-    await run('person', 'POST', { action: 'person', email: p.email, custom: editCustom, windowTokens: l[0], monthlyTokens: l[1] }, '', `Limits saved for ${p.email}.`);
+    await run('person', 'POST', { action: 'person', email: p.email, custom: true, windowTokens: l[0], monthlyTokens: l[1] }, '', `Own limits saved for ${p.email}.`);
   };
 
   const togglePayg = (p: Person) =>
@@ -1082,19 +1087,29 @@ export default function CompanyAiAdminCard() {
                               <input type="checkbox" checked={editCustom} onChange={(e) => setEditCustom(e.target.checked)} />
                               Give this person their own limits (otherwise the limits for each person apply)
                             </label>
+                            {p.role === 'super_admin' && (
+                              <div className="rounded-[8px] border border-[var(--lm-line)] px-12 py-8 text-[12px] text-[var(--lm-ink-2)]">
+                                This person is a Super Admin. Super Admins are never limited, so limits saved here only apply if their role changes.
+                              </div>
+                            )}
+                            {!editCustom && (
+                              <div className="text-[12px] text-[var(--lm-ink-3)]">
+                                Uses the limits for each person. Pick a number or type one below to give this person their own.
+                              </div>
+                            )}
                             <div className="grid gap-12 md:grid-cols-2">
                               <div className="space-y-6">
                                 <div className="text-[12px] text-[var(--lm-ink-3)]">Any 8 hours (empty = no limit)</div>
-                                <input value={editWindow} onChange={(e) => setEditWindow(e.target.value)} disabled={!editCustom} className={`${field} w-full`} aria-label="Limit for any 8 hours" />
+                                <input value={editWindow} onChange={(e) => { setEditWindow(e.target.value); setEditCustom(true); }} className={`${field} w-full`} aria-label="Limit for any 8 hours" />
                                 {editCustom && <LimitHint value={editWindow} saved={p.custom ? p.window_tokens : undefined} />}
-                                <Presets presets={EIGHT_HOUR_PRESETS} value={editWindow} onPick={setEditWindow} disabled={!editCustom} />
-                                {editCustom && <WindowAdvice windowValue={editWindow} monthValue={editMonth} onUse={setEditWindow} />}
+                                <Presets presets={EIGHT_HOUR_PRESETS} value={editWindow} onPick={(v) => { setEditWindow(v); setEditCustom(true); }} />
+                                {editCustom && <WindowAdvice windowValue={editWindow} monthValue={editMonth} onUse={(v) => { setEditWindow(v); setEditCustom(true); }} />}
                               </div>
                               <div className="space-y-6">
                                 <div className="text-[12px] text-[var(--lm-ink-3)]">Each month (empty = no limit)</div>
-                                <input value={editMonth} onChange={(e) => setEditMonth(e.target.value)} disabled={!editCustom} className={`${field} w-full`} aria-label="Monthly limit" />
+                                <input value={editMonth} onChange={(e) => { setEditMonth(e.target.value); setEditCustom(true); }} className={`${field} w-full`} aria-label="Monthly limit" />
                                 {editCustom && <LimitHint value={editMonth} saved={p.custom ? p.monthly_tokens : undefined} />}
-                                <Presets presets={MONTH_PRESETS} value={editMonth} onPick={setEditMonth} disabled={!editCustom} />
+                                <Presets presets={MONTH_PRESETS} value={editMonth} onPick={(v) => { setEditMonth(v); setEditCustom(true); }} />
                               </div>
                             </div>
                             <div className="flex flex-wrap gap-8">
