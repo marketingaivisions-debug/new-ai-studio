@@ -197,6 +197,8 @@ function AISandboxPage() {
   const [urlInput, setUrlInput] = useState('');
   const [urlStatus, setUrlStatus] = useState<string[]>([]);
   const [showHomeScreen, setShowHomeScreen] = useState(true);
+  /** A website address from the link, waiting for the person to click Start */
+  const [linkedSite, setLinkedSite] = useState<string | null>(null);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['app', 'src', 'src/components']));
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [homeScreenFading, setHomeScreenFading] = useState(false);
@@ -765,8 +767,11 @@ function AISandboxPage() {
       const templateParam = searchParams.get('template');
       const detailsParam = searchParams.get('details');
       
-      // Then check session storage as fallback
-      const storedUrl = reopenId ? null : urlParam || sessionStorage.getItem('targetUrl');
+      // A website the person sent with a click on the home page starts at once. A website address that only came in
+      // the link waits for the person to click Start: opening a link never starts a build on its own.
+      const clickedUrl = reopenId ? null : sessionStorage.getItem('targetUrl');
+      if (urlParam && !clickedUrl) setLinkedSite(urlParam);
+      const storedUrl = clickedUrl;
       const storedStyle = templateParam || sessionStorage.getItem('selectedStyle');
       const storedModel = sessionStorage.getItem('selectedModel');
       const storedInstructions = sessionStorage.getItem('additionalInstructions');
@@ -2317,6 +2322,22 @@ Tip: I automatically detect and install npm packages from your code imports (lik
               />
             )}
             
+            {/* A website address that came in the link: rebuilt only when the person clicks Start */}
+            {linkedSite && !generationProgress.isGenerating && (
+              <div role="status" className="absolute top-12 left-12 right-12 z-20 flex items-center gap-10 px-12 py-10 rounded-12 border border-[var(--lm-line-2)] bg-[var(--lm-surface)] shadow-[0_6px_24px_rgba(0,0,0,0.12)] text-[13px] leading-[19px]">
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold text-[var(--lm-ink)]">Rebuild this website? Nothing is built until you click Start.</div>
+                  <div className="text-[var(--lm-ink-3)] truncate" title={linkedSite}>{linkedSite}</div>
+                </div>
+                <button type="button" className="lm-btn lm-btn-accent !h-30 !px-10 shrink-0" onClick={startLinkedSite}>
+                  Start
+                </button>
+                <button type="button" className="lm-ptb-btn !w-26 !h-26 shrink-0" onClick={() => setLinkedSite(null)} aria-label="Not now">
+                  <LmX className="w-13 h-13" />
+                </button>
+              </div>
+            )}
+
             {/* What the preview reported: missing parts or a mistake, with a button that writes the fix request */}
             {previewIssue && !opening && !generationProgress.isGenerating && (!codeApplicationState.stage || codeApplicationState.stage === 'complete') && (
               <div role="status" className="absolute top-12 left-12 right-12 z-20 flex items-start gap-10 px-12 py-10 rounded-12 border border-[var(--lm-line-2)] bg-[var(--lm-surface)] shadow-[0_6px_24px_rgba(0,0,0,0.12)] text-[13px] leading-[19px]">
@@ -2441,6 +2462,21 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             <div className="text-[var(--lm-ink-3)]">
               <div className="w-16 h-16 border-2 border-[var(--lm-ink-3)] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
               <p className="text-sm">Loading preview...</p>
+            </div>
+          ) : linkedSite ? (
+            <div className="text-center flex flex-col items-center gap-10 max-w-[420px]">
+              <LogoMark size={40} />
+              <p className="text-[16px] font-medium text-[var(--lm-ink)]">Rebuild this website?</p>
+              <p className="text-[13px] text-[var(--lm-ink-3)] break-all">{linkedSite}</p>
+              <div className="flex gap-8">
+                <button type="button" className="lm-btn lm-btn-accent !h-34 !px-14" onClick={startLinkedSite}>
+                  Start
+                </button>
+                <button type="button" className="lm-btn !h-34 !px-14" onClick={() => setLinkedSite(null)}>
+                  Not now
+                </button>
+              </div>
+              <p className="text-[12px] text-[var(--lm-ink-3)]">Nothing is built until you click Start.</p>
             </div>
           ) : (
             <div className="text-center flex flex-col items-center gap-10">
@@ -3466,6 +3502,17 @@ Tip: I automatically detect and install npm packages from your code imports (lik
   const handleHomeScreenSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     await startGeneration();
+  };
+
+  /** The person clicked Start for a website address that came in the link: rebuild it now */
+  const startLinkedSite = () => {
+    const site = linkedSite;
+    if (!site) return;
+    setLinkedSite(null);
+    sessionStorage.setItem('autoStart', 'true');
+    setHasInitialSubmission(true);
+    setShowHomeScreen(false);
+    setHomeUrlInput(site);
   };
 
   const startGeneration = async () => {

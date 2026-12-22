@@ -82,3 +82,26 @@ export interface BackupModel {
   output: number;
   context: number;
 }
+
+/**
+ * Whether this moment is in DeepSeek's peak hours (01:00-04:00 and 06:00-10:00 UTC, Monday to Friday). Chinese public
+ * holidays are off-peak but not known here, so on those days the recorded cost is a little higher than the real one.
+ */
+export function isPeakTime(at: Date = new Date()): boolean {
+  const day = at.getUTCDay();
+  if (day === 0 || day === 6) return false;
+  const h = at.getUTCHours();
+  return (h >= 1 && h < 4) || (h >= 6 && h < 10);
+}
+
+/** The prices in effect at that moment */
+export const pricesAt = (m: DeepSeekModel, at: Date = new Date()): TokenPrices => (isPeakTime(at) ? m.peak : m.offPeak);
+
+/**
+ * Dollars for one request: tokens read (of which `cached` were already in DeepSeek's cache, billed at the cache price
+ * when the price list has one) and tokens written.
+ */
+export const costWithCache = (read: number, cached: number, written: number, p: { input: number; output: number; cacheHit?: number }) => {
+  const hit = p.cacheHit !== undefined ? Math.min(Math.max(cached, 0), read) : 0;
+  return ((read - hit) * p.input + hit * (p.cacheHit ?? 0) + written * p.output) / 1_000_000;
+};

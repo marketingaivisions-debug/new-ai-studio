@@ -175,6 +175,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.company_ai": "Changed company AI or its token limits",
   "user.company_ai_limit": "Changed someone's company AI token limits",
   "settings.company_ai_payg": "Changed company AI pay-per-use",
+  "settings.company_ai_team": "Changed company-wide AI limits",
   "user.company_ai_payg": "Changed someone's pay-per-use access",
   "user.company_ai_payment": "Recorded a company AI pay-per-use payment",
   "settings.require_claude_code": "Changed the own AI plan rule",
@@ -1405,9 +1406,13 @@ function auditDetails(a: AuditRow) {
     if ("custom" in d && !d.custom) parts.push("Back to everyone's limits");
     else parts.push(`${t(d.window_tokens)} tokens in any 8 hours, ${t(d.monthly_tokens)} a month`);
   } else if (a.action === "settings.company_ai_payg") {
-    parts.push(d.enabled ? `On at $${String(d.price_per_million)} per million extra tokens` : "Off");
+    const pro = d.price_pro != null && d.price_pro !== d.price_per_million ? `, PRO ${String(d.price_pro)}` : "";
+    parts.push(d.enabled ? `On at ${String(d.price_per_million)} per million extra tokens${pro}` : "Off");
+  } else if (a.action === "settings.company_ai_team") {
+    const t = (v: unknown) => (typeof v === "number" ? v.toLocaleString() : "no limit");
+    parts.push(`Everyone together: ${t(d.window_tokens)} tokens in any 8 hours, ${t(d.monthly_tokens)} a month, spend stop ${d.budget_usd != null ? "$" + String(d.budget_usd) : "none"}`);
   } else if (a.action === "user.company_ai_payg") {
-    parts.push(d.allowed ? "Allowed pay-per-use" : "Not allowed pay-per-use");
+    parts.push(d.allowed ? `Allowed pay-per-use${d.cap_usd != null ? `, credit limit ${String(d.cap_usd)}` : ""}` : "Not allowed pay-per-use");
   } else if (a.action === "user.company_ai_payment") {
     parts.push(`Recorded $${String(d.amount_usd)}`);
   } else if (a.action === "settings.ai_account_removed") {

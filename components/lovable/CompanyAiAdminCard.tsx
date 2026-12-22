@@ -2,8 +2,10 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Calculator, Check, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import { Calculator, Check, Download, Loader2, RefreshCw, Trash2, UserPlus } from 'lucide-react';
 import { COMPANY_AI_TITLE, formatTokens } from '@/lib/ai/company-ai';
+
+type Prices = { input: number; output: number; cacheHit?: number };
 
 /** One model as the admin sees it: AI STUDIO CORE or AI STUDIO PRO, with the prices (dollars per million tokens) */
 type Tier = {
@@ -12,8 +14,8 @@ type Tier = {
   context: string;
   maxOutput: string;
   note: string;
-  peak: { input: number; output: number };
-  offPeak: { input: number; output: number };
+  peak: Prices;
+  offPeak: Prices;
   backup: { input: number; output: number } | null;
 };
 
@@ -26,6 +28,7 @@ type Person = {
   tokens_month: number;
   payg_tokens_month: number;
   payg_month: number;
+  cost_month?: number;
   owed: number;
   builds_month: number;
   last_used_at: string | null;
@@ -33,7 +36,10 @@ type Person = {
   monthly_tokens: number | null;
   custom: boolean;
   payg_allowed: boolean;
+  payg_cap_usd?: number | null;
 };
+
+type TierUse = { tier: 'core' | 'pro' | 'unknown'; requests: number; input: number; output: number; cost: number };
 
 /** What GET /api/admin/company-ai returns. No key itself ever comes back. */
 type Status = {
@@ -46,20 +52,33 @@ type Status = {
   enabled: boolean;
   window_tokens: number | null;
   monthly_tokens: number | null;
+  team_window_tokens?: number | null;
+  team_monthly_tokens?: number | null;
+  monthly_budget_usd?: number | null;
+  team_block?: 'budget' | 'team_window' | 'team_month' | null;
   payg_enabled: boolean;
   payg_price_per_million: number;
+  payg_price_pro?: number | null;
   tokens_window: number;
   cost_window: number;
   cost_today: number;
   cost_month: number;
   tokens_month: number;
+  tokens_month_all?: number;
+  input_month?: number;
+  output_month?: number;
+  payg_tokens_month?: number;
   payg_month: number;
+  cost_payg_month?: number;
+  paid_month?: number;
+  by_tier?: TierUse[];
   owed_total: number;
   builds_month: number;
   people_month: number;
   backup_requests_today: number;
   encryption: 'ready' | 'missing' | 'too_short';
   encryptionEnv: string;
+  peak_now?: boolean;
   people: Person[];
   tiers: Tier[];
 };
@@ -87,18 +106,20 @@ async function call(method: 'GET' | 'POST' | 'DELETE', body?: Record<string, unk
   }
 }
 
-/** "$0", "<$0.01", "$1.23" */
-const money = (n: number | null | undefined) => {
-  const v = Number(n) || 0;
-  return v === 0 ? '$0' : v < 0.01 ? '<$0.01' : `$${v.toFixed(2)}`;
+const n = (v: unknown) => Number(v) || 0;
+
+/** "$0", "<$0.01", "$1.23", "$1,234.56" */
+const money = (v: number | null | undefined) => {
+  const x = n(v);
+  return x === 0 ? '$0' : x < 0.01 ? '<$0.01' : `$${x.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
 /** Dollars per million tokens: "$0.30", "$0.006" */
-const perM = (n: number) => `$${n >= 0.1 ? n.toFixed(2) : String(Number(n.toFixed(4)))}`;
+const perM = (v: number) => `$${v >= 0.1 ? v.toFixed(2) : String(Number(v.toFixed(4)))}`;
 
 /** Dollars for an estimate: "$0.0123", "$1.20", "$1,234" */
-const est = (n: number) =>
-  n === 0 ? '$0' : n < 0.1 ? `$${n.toFixed(4)}` : n < 1000 ? `$${n.toFixed(2)}` : `$${Math.round(n).toLocaleString()}`;
+const est = (v: number) =>
+  v === 0 ? '$0' : Math.abs(v) < 0.1 ? `$${v.toFixed(4)}` : Math.abs(v) < 1000 ? `$${v.toFixed(2)}` : `$${Math.round(v).toLocaleString()}`;
 
 const hourLabel = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric' });
 const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -108,7 +129,7 @@ const ago = (iso: string | null) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
 
-/** "30k", "2m", "1,000" -> a number of tokens; null when it isn't a number. Empty means no limit (handled by the caller). */
+/** "30k", "2M", "1,000" -> a number of tokens; null when it isn't a number. Empty means no limit (handled by the caller). */
 function amount(v: string): number | null {
   const s = v.replace(/[,\s_]/g, '').toLowerCase();
   const m = s.match(/^(\d+(?:\.\d+)?)([kmb])?$/);
@@ -116,30 +137,79 @@ function amount(v: string): number | null {
   return Math.round(Number(m[1]) * (m[2] === 'k' ? 1e3 : m[2] === 'm' ? 1e6 : m[2] === 'b' ? 1e9 : 1));
 }
 
-/** 1000000 -> "1m", 500000 -> "500k" */
-function toInput(n: number | null | undefined): string {
-  if (n == null) return '';
-  const v = Number(n);
-  if (v >= 1e9 && v % 1e9 === 0) return `${v / 1e9}b`;
-  if (v >= 1e6 && v % 1e6 === 0) return `${v / 1e6}m`;
-  if (v >= 1e3 && v % 1e3 === 0) return `${v / 1e3}k`;
-  return String(v);
+/** 1000000 -> "1M", 500000 -> "500K" */
+function toInput(v: number | null | undefined): string {
+  if (v == null) return '';
+  const x = Number(v);
+  if (x >= 1e9 && x % 1e9 === 0) return `${x / 1e9}B`;
+  if (x >= 1e6 && x % 1e6 === 0) return `${x / 1e6}M`;
+  if (x >= 1e3 && x % 1e3 === 0) return `${x / 1e3}K`;
+  return String(x);
+}
+
+/** Dollars typed in a box: a number, null when empty, NaN when it isn't one */
+const dollarsIn = (v: string) => (v.trim() === '' ? null : Number(v.replace(/[$\s,]/g, '')));
+const toDollarsInput = (v: number | null | undefined) => (v == null ? '' : String(Number(v)));
+
+/** What a limit box will save, under the box: "= 5,000,000 tokens", "No limit", or what's wrong */
+function LimitHint({ value, saved }: { value: string; saved: number | null | undefined }) {
+  const t = value.trim();
+  const v = t ? amount(t) : null;
+  const changed = saved !== undefined && (t ? v : null) !== (saved === null ? null : Number(saved));
+  return (
+    <div className="text-[11px] text-[var(--lm-ink-3)]">
+      {t && v === null ? (
+        <span className="text-[var(--lm-danger-ink,#b91c1c)]">Type a number like 500K or 2M</span>
+      ) : t ? (
+        `= ${v!.toLocaleString()} tokens`
+      ) : (
+        'No limit'
+      )}
+      {changed && !(t && v === null) && <span className="ml-6 text-[var(--lm-warn-ink,#b45309)]">· not saved yet</span>}
+    </div>
+  );
+}
+
+/** A thin bar for "used of limit" */
+function Meter({ used, limit }: { used: number; limit: number | null | undefined }) {
+  if (limit == null || Number(limit) <= 0) return null;
+  const share = Math.min(1, used / Number(limit));
+  const color = share >= 1 ? 'var(--lm-danger,#dc2626)' : share >= 0.8 ? 'var(--lm-warn-ink,#d97706)' : 'var(--lm-ink-2)';
+  return (
+    <div className="mt-4 h-4 rounded-full bg-[var(--lm-chip)] overflow-hidden" role="meter" aria-valuemin={0} aria-valuemax={Number(limit)} aria-valuenow={used}>
+      <div className="h-full rounded-full" style={{ width: `${Math.max(share * 100, used > 0 ? 2 : 0)}%`, background: color }} />
+    </div>
+  );
 }
 
 const EIGHT_HOUR_PRESETS: [label: string, value: string][] = [
-  ['100K', '100k'],
-  ['500K', '500k'],
-  ['1M', '1m'],
-  ['2M', '2m'],
-  ['5M', '5m'],
+  ['100K', '100K'],
+  ['500K', '500K'],
+  ['1M', '1M'],
+  ['2M', '2M'],
+  ['5M', '5M'],
   ['No limit', ''],
 ];
 const MONTH_PRESETS: [label: string, value: string][] = [
-  ['1M', '1m'],
-  ['5M', '5m'],
-  ['10M', '10m'],
-  ['50M', '50m'],
-  ['100M', '100m'],
+  ['1M', '1M'],
+  ['5M', '5M'],
+  ['10M', '10M'],
+  ['50M', '50M'],
+  ['100M', '100M'],
+  ['No limit', ''],
+];
+const TEAM_WINDOW_PRESETS: [label: string, value: string][] = [
+  ['5M', '5M'],
+  ['10M', '10M'],
+  ['25M', '25M'],
+  ['50M', '50M'],
+  ['No limit', ''],
+];
+const TEAM_MONTH_PRESETS: [label: string, value: string][] = [
+  ['50M', '50M'],
+  ['100M', '100M'],
+  ['500M', '500M'],
+  ['1B', '1B'],
   ['No limit', ''],
 ];
 
@@ -176,11 +246,19 @@ const button =
   'h-36 px-14 rounded-[8px] text-[13px] font-medium border border-[var(--lm-line)] text-[var(--lm-ink)] hover:bg-[var(--lm-chip)] disabled:opacity-50';
 const primaryButton =
   'h-36 px-14 rounded-[8px] text-[13px] font-medium bg-[var(--lm-ink)] text-[var(--lm-bg)] disabled:opacity-50';
+const card = 'rounded-[12px] border border-[var(--lm-line)] p-18 space-y-18';
+const h3 = 'text-[15px] font-semibold text-[var(--lm-ink)]';
+const note = 'text-[12px] leading-[18px] text-[var(--lm-ink-3)]';
+
+/** Rows of a CSV file; values with commas or quotes are quoted */
+const csv = (rows: (string | number)[][]) =>
+  rows.map((r) => r.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c))).join(',')).join('\n');
 
 /**
  * Admin → Settings: company AI. Two models, AI STUDIO CORE and AI STUDIO PRO, run on the company's main key. A backup
- * key takes over when the main one can't answer. Everyone has a limit for any rolling 8 hours and for each month, and
- * can go past it on pay-per-use when an admin allows it and it is turned on (app/api/admin/company-ai).
+ * key takes over when the main one can't answer. Each person has a limit for any rolling 8 hours and for each month,
+ * everyone together can have limits too, and a monthly spend stop protects the bill. People can go past their limits on
+ * pay-per-use when an admin allows it, up to their credit limit (app/api/admin/company-ai).
  */
 export default function CompanyAiAdminCard() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -192,14 +270,22 @@ export default function CompanyAiAdminCard() {
 
   const [windowInput, setWindowInput] = useState('');
   const [monthInput, setMonthInput] = useState('');
+  const [teamWindowInput, setTeamWindowInput] = useState('');
+  const [teamMonthInput, setTeamMonthInput] = useState('');
+  const [budgetInput, setBudgetInput] = useState('');
   const [paygInput, setPaygInput] = useState('');
+  const [paygProInput, setPaygProInput] = useState('');
 
-  const [calc, setCalc] = useState({ read: '30k', written: '8k' });
+  const [addEmail, setAddEmail] = useState('');
+  const [addCap, setAddCap] = useState('');
+
+  const [calcTokens, setCalcTokens] = useState('1M');
 
   const [editing, setEditing] = useState<string | null>(null);
   const [editWindow, setEditWindow] = useState('');
   const [editMonth, setEditMonth] = useState('');
   const [editCustom, setEditCustom] = useState(false);
+  const [editCap, setEditCap] = useState('');
   const [payAmount, setPayAmount] = useState('');
   const [payNote, setPayNote] = useState('');
   const [detail, setDetail] = useState<{ id: string; data: Detail } | null>(null);
@@ -208,7 +294,11 @@ export default function CompanyAiAdminCard() {
     setStatus(s);
     setWindowInput(toInput(s.window_tokens));
     setMonthInput(toInput(s.monthly_tokens));
-    setPaygInput(String(Number(s.payg_price_per_million) || 0));
+    setTeamWindowInput(toInput(s.team_window_tokens));
+    setTeamMonthInput(toInput(s.team_monthly_tokens));
+    setBudgetInput(toDollarsInput(s.monthly_budget_usd));
+    setPaygInput(String(n(s.payg_price_per_million)));
+    setPaygProInput(toDollarsInput(s.payg_price_pro));
   };
 
   const load = async () => {
@@ -241,7 +331,10 @@ export default function CompanyAiAdminCard() {
 
   const saveKey = async (which: 'primary' | 'backup') => {
     const key = (which === 'primary' ? primaryKey : backupKey).trim();
-    if (!key) return toast.error('Paste the key first.');
+    if (!key) {
+      document.getElementById(`${which}-key`)?.focus();
+      return toast.error('Paste the key in the box first, then click this button.');
+    }
     const ok = await run(`save-${which}`, 'POST', { action: which === 'primary' ? 'save_primary' : 'save_backup', key }, '', 'Key saved and checked.');
     if (ok) (which === 'primary' ? setPrimaryKey : setBackupKey)('');
   };
@@ -253,20 +346,68 @@ export default function CompanyAiAdminCard() {
     run(`remove-${which}`, 'DELETE', undefined, `?which=${which}`, 'Key removed.');
   };
 
-  /** Turns company AI on or off, and saves everyone's limits */
-  const saveSettings = (enabled: boolean) => {
-    const w = windowInput.trim() ? amount(windowInput) : null;
-    const m = monthInput.trim() ? amount(monthInput) : null;
-    if ((windowInput.trim() && w === null) || (monthInput.trim() && m === null)) {
-      return toast.error('Limits are numbers of tokens, like 500k or 2m. Leave a box empty for no limit.');
+  /** Reads two limit boxes; false (after a message) when one isn't a number */
+  const readLimits = (a: string, b: string): [number | null, number | null] | false => {
+    const w = a.trim() ? amount(a) : null;
+    const m = b.trim() ? amount(b) : null;
+    if ((a.trim() && w === null) || (b.trim() && m === null)) {
+      toast.error('Limits are numbers of tokens, like 500K or 2M. Leave a box empty for no limit.');
+      return false;
     }
-    run('settings', 'POST', { action: 'settings', enabled, windowTokens: w, monthlyTokens: m }, '', enabled ? 'Company AI is on for everyone.' : 'Company AI is off.');
+    return [w, m];
+  };
+
+  /** Turns company AI on or off, and saves each person's limits */
+  const saveSettings = (enabled: boolean) => {
+    const l = readLimits(windowInput, monthInput);
+    if (!l) return;
+    run('settings', 'POST', { action: 'settings', enabled, windowTokens: l[0], monthlyTokens: l[1] }, '',
+      enabled === status?.enabled ? 'Limits saved.' : enabled ? 'Company AI is on for everyone.' : 'Company AI is off.');
+  };
+
+  const saveTeam = () => {
+    const l = readLimits(teamWindowInput, teamMonthInput);
+    if (!l) return;
+    const budget = dollarsIn(budgetInput);
+    if (budget !== null && !(budget >= 1)) return toast.error('The spend stop is a number of dollars, at least 1. Leave it empty for none.');
+    run('team', 'POST', { action: 'team', windowTokens: l[0], monthlyTokens: l[1], budgetUsd: budget }, '', 'Company limits saved.');
   };
 
   const savePayg = (enabled: boolean) => {
-    const price = Number(paygInput.replace(/[$\s,]/g, ''));
-    if (!Number.isFinite(price) || price < 0) return toast.error('Enter the price in dollars per million tokens, like 2.');
-    run('payg', 'POST', { action: 'payg', enabled, pricePerMillion: price }, '', enabled ? 'Pay-per-use is on.' : 'Pay-per-use is off.');
+    const price = dollarsIn(paygInput) ?? 0;
+    const pro = dollarsIn(paygProInput);
+    if (!Number.isFinite(price) || price < 0 || (pro !== null && !(pro >= 0))) {
+      return toast.error('Enter prices in dollars per million tokens, like 2.');
+    }
+    if (enabled && (price <= 0 || pro === 0)) return toast.error('Set a price above $0 before turning pay-per-use on.');
+    run('payg', 'POST', { action: 'payg', enabled, pricePerMillion: price, pricePro: pro }, '',
+      enabled === status?.payg_enabled ? 'Prices saved.' : enabled ? 'Pay-per-use is on.' : 'Pay-per-use is off.');
+  };
+
+  const addPayg = async () => {
+    const email = addEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) return toast.error("Enter the person's email.");
+    const cap = dollarsIn(addCap);
+    if (cap !== null && !(cap >= 1)) return toast.error('The credit limit is a number of dollars, at least 1. Leave it empty for none.');
+    const ok = await run('add-payg', 'POST', { action: 'person_payg', email, allowed: true, capUsd: cap }, '', `${email} may now use pay-per-use.`);
+    if (ok) {
+      setAddEmail('');
+      setAddCap('');
+    }
+  };
+
+  const addOwnLimits = async () => {
+    const email = addEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) return toast.error("Enter the person's email.");
+    const ok = await run('add-own', 'POST', {
+      action: 'person', email, custom: true,
+      windowTokens: status?.window_tokens ?? null, monthlyTokens: status?.monthly_tokens ?? null,
+    }, '', `${email} now has their own limits. Change them under Manage.`);
+    if (ok) {
+      setAddEmail('');
+      setAddCap('');
+      setEditing(null);
+    }
   };
 
   const openPerson = (p: Person) => {
@@ -275,23 +416,27 @@ export default function CompanyAiAdminCard() {
     setEditWindow(toInput(p.window_tokens));
     setEditMonth(toInput(p.monthly_tokens));
     setEditCustom(p.custom);
+    setEditCap(toDollarsInput(p.payg_cap_usd));
     setPayAmount('');
     setPayNote('');
     setDetail(null);
   };
 
   const savePerson = async (p: Person) => {
-    const w = editWindow.trim() ? amount(editWindow) : null;
-    const m = editMonth.trim() ? amount(editMonth) : null;
-    if ((editWindow.trim() && w === null) || (editMonth.trim() && m === null)) {
-      return toast.error('Limits are numbers of tokens, like 500k or 2m. Leave a box empty for no limit.');
-    }
-    await run('person', 'POST', { action: 'person', email: p.email, custom: editCustom, windowTokens: w, monthlyTokens: m }, '', `Limits saved for ${p.email}.`);
+    const l = readLimits(editWindow, editMonth);
+    if (!l) return;
+    await run('person', 'POST', { action: 'person', email: p.email, custom: editCustom, windowTokens: l[0], monthlyTokens: l[1] }, '', `Limits saved for ${p.email}.`);
   };
 
   const togglePayg = (p: Person) =>
-    run('person-payg', 'POST', { action: 'person_payg', email: p.email, allowed: !p.payg_allowed }, '',
+    run('person-payg', 'POST', { action: 'person_payg', email: p.email, allowed: !p.payg_allowed, capUsd: p.payg_cap_usd ?? null }, '',
       p.payg_allowed ? `${p.email} can no longer use pay-per-use.` : `${p.email} may now use pay-per-use.`);
+
+  const saveCap = (p: Person) => {
+    const cap = dollarsIn(editCap);
+    if (cap !== null && !(cap >= 1)) return toast.error('The credit limit is a number of dollars, at least 1. Leave it empty for none.');
+    run('person-cap', 'POST', { action: 'person_payg', email: p.email, allowed: true, capUsd: cap }, '', `Credit limit saved for ${p.email}.`);
+  };
 
   const recordPayment = async (p: Person) => {
     const amt = Number(payAmount.replace(/[$\s,]/g, ''));
@@ -311,6 +456,26 @@ export default function CompanyAiAdminCard() {
     setDetail({ id, data: r.data as Detail });
   };
 
+  const downloadCsv = () => {
+    if (!status) return;
+    const rows: (string | number)[][] = [[
+      'Email', 'Role', 'Tokens last 8 hours', 'Tokens this month (included)', 'Pay-per-use tokens this month',
+      'Billed this month ($)', 'Cost to company this month ($)', 'Owes ($)', 'Builds this month', '8-hour limit', 'Monthly limit',
+      'Own limits', 'Pay-per-use allowed', 'Credit limit ($)', 'Last used',
+    ]];
+    for (const p of status.people) {
+      rows.push([
+        p.email, p.role, n(p.tokens_window), n(p.tokens_month), n(p.payg_tokens_month), n(p.payg_month).toFixed(2),
+        n(p.cost_month).toFixed(4), n(p.owed).toFixed(2), n(p.builds_month), p.window_tokens ?? 'none', p.monthly_tokens ?? 'none',
+        p.custom ? 'yes' : 'no', p.payg_allowed ? 'yes' : 'no', p.payg_cap_usd ?? 'none', p.last_used_at ?? '',
+      ]);
+    }
+    const url = URL.createObjectURL(new Blob([csv(rows)], { type: 'text/csv' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `ai-studio-usage-${new Date().toISOString().slice(0, 7)}.csv` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   if (!status) {
     return (
       <div className="py-30 text-[13px] text-[var(--lm-ink-3)]">
@@ -323,12 +488,39 @@ export default function CompanyAiAdminCard() {
     );
   }
 
-  const [core, pro] = status.tiers;
+  const tiers = status.tiers.filter(Boolean);
   const anyKey = status.primary_connected || status.backup_connected;
   const keyUnreadable = (status.primary_connected && status.primary_readable === false) || (status.backup_connected && status.backup_readable === false);
-  const calcRead = amount(calc.read) ?? 0;
-  const calcWritten = amount(calc.written) ?? 0;
-  const priceFor = (t: Tier) => (calcRead * t.peak.input + calcWritten * t.peak.output) / 1_000_000;
+
+  // ---------- What a million tokens costs ----------
+  const inMonth = n(status.input_month);
+  const outMonth = n(status.output_month);
+  /** Share of tokens that are read (the rest are written): from this month, else a typical build (80% read) */
+  const readShare = inMonth + outMonth >= 10_000 ? inMonth / (inMonth + outMonth) : 0.8;
+  const blended = (p: Prices) => readShare * p.input + (1 - readShare) * p.output;
+  const byTier = Object.fromEntries((status.by_tier || []).map((t) => [t.tier, t])) as Record<string, TierUse | undefined>;
+  /** What one million tokens really cost this month for this model, or null with too little use to tell */
+  const actualPerM = (key: string) => {
+    const t = byTier[key];
+    const tok = t ? n(t.input) + n(t.output) : 0;
+    return tok >= 10_000 ? (n(t!.cost) / tok) * 1e6 : null;
+  };
+  const allTokens = n(status.tokens_month_all ?? status.tokens_month);
+  const overallPerM = allTokens >= 10_000 ? (n(status.cost_month) / allTokens) * 1e6 : null;
+  const corePrice = n(status.payg_price_per_million);
+  const chargeFor = (key: 'core' | 'pro') => (key === 'pro' && status.payg_price_pro != null ? n(status.payg_price_pro) : corePrice);
+  /** Cost to compare prices against: the real cost this month, else the peak price at the usual mix */
+  const costBasis = (t: Tier) => actualPerM(t.key) ?? blended(t.peak);
+  const calcN = amount(calcTokens) ?? 0;
+  const paygPriceTyped = dollarsIn(paygInput) ?? 0;
+  const teamBlockText =
+    status.team_block === 'budget'
+      ? 'Stopped for everyone: the monthly spend stop is reached.'
+      : status.team_block === 'team_window'
+        ? 'The company 8-hour pool is used up: only people on pay-per-use can build right now.'
+        : status.team_block === 'team_month'
+          ? "The company's monthly pool is used up: only people on pay-per-use can build until the 1st."
+          : null;
 
   return (
     <div className="space-y-44">
@@ -336,28 +528,44 @@ export default function CompanyAiAdminCard() {
         <h2 className="text-[22px] font-semibold text-[var(--lm-ink)]">{COMPANY_AI_TITLE}</h2>
         <p className="mt-8 text-[13px] leading-[20px] text-[var(--lm-ink-2)] max-w-[680px]">
           Your company&apos;s AI, for everyone in AI Studio. People choose one of the two models in the model menu. Each
-          person has a limit for any 8 hours and one for each month. When a person reaches a limit they can go on only if
-          pay-per-use is on and they are allowed it.
+          person has a limit for any 8 hours and one for each month, and you can also limit everyone together and stop
+          spending at a set amount each month. People who reach a limit can go on only on pay-per-use, if you allow it.
         </p>
+        <div className="mt-16 grid gap-10 grid-cols-2 sm:grid-cols-4 text-[13px]">
+          {[
+            ['Status', status.enabled ? 'On for everyone' : 'Off'],
+            ['Spent this month', money(status.cost_month)],
+            ['Cost per 1M tokens', overallPerM != null ? perM(overallPerM) : 'Not enough use yet'],
+            ['Owed to you', money(status.owed_total)],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-[10px] border border-[var(--lm-line)] px-12 py-10">
+              <div className="text-[11px] text-[var(--lm-ink-3)]">{label}</div>
+              <div className="mt-2 text-[15px] font-semibold text-[var(--lm-ink)]">{value}</div>
+            </div>
+          ))}
+        </div>
       </header>
 
       {status.encryption !== 'ready' && (
-        <p className="text-[13px] text-[var(--lm-serious,#b45309)]">
+        <p className="text-[13px] text-[var(--lm-warn-ink,#b45309)]">
           {status.encryption === 'too_short'
             ? `${status.encryptionEnv} on this server is too short. Use at least 32 characters.`
             : `Add ${status.encryptionEnv} to this server's settings before saving a key.`}
         </p>
       )}
       {keyUnreadable && (
-        <p className="text-[13px] text-[var(--lm-serious,#b45309)]">
-          A saved key can&apos;t be read by this server. Save the key again below.
+        <p className="text-[13px] text-[var(--lm-warn-ink,#b45309)]">A saved key can&apos;t be read by this server. Save the key again below.</p>
+      )}
+      {teamBlockText && (
+        <p role="status" className="rounded-[10px] border border-[var(--lm-warn-line,#f59e0b)] bg-[var(--lm-warn-bg,#fffbeb)] px-14 py-10 text-[13px] text-[var(--lm-warn-ink,#b45309)]">
+          {teamBlockText} Change it under &quot;Limits for the whole company&quot;.
         </p>
       )}
 
       {/* Keys */}
-      <section className="rounded-[12px] border border-[var(--lm-line)] p-18 space-y-18">
+      <section className={card}>
         <div className="flex items-center justify-between">
-          <h3 className="text-[15px] font-semibold text-[var(--lm-ink)]">Company keys</h3>
+          <h3 className={h3}>Company keys</h3>
           <span className="text-[12px] text-[var(--lm-ink-3)]">{status.enabled ? 'On for everyone' : 'Off'}</span>
         </div>
 
@@ -372,30 +580,32 @@ export default function CompanyAiAdminCard() {
                 {which === 'primary' ? 'Main key' : 'Backup key (used when the main key can’t answer)'}
               </div>
               <div className="text-[12px] text-[var(--lm-ink-3)]">
-                {connected ? `Saved, ends in …${hint ?? ''}` : 'Not saved'}
-                {which === 'backup' && !connected ? '. Optional.' : ''}
+                {connected ? `Saved, ends in …${hint ?? ''}. To replace it, paste the new key in the box and click Replace.` : 'Not saved'}
+                {which === 'backup' && !connected ? '. Optional: paste a key and click Save.' : ''}
               </div>
               <div className="flex flex-wrap gap-8 items-center">
                 <input
+                  id={`${which}-key`}
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
                   value={value}
                   onChange={(e) => set(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && value.trim() && saveKey(which)}
                   placeholder={connected ? 'Paste a new key to replace it' : 'Paste the key'}
                   aria-label={which === 'primary' ? 'Main key' : 'Backup key'}
                   className={`${field} min-w-[260px] flex-1`}
                 />
-                <button type="button" className={primaryButton} disabled={!value.trim() || busy !== null || status.encryption !== 'ready'} onClick={() => saveKey(which)}>
+                <button type="button" className={primaryButton} disabled={busy !== null || status.encryption !== 'ready'} onClick={() => saveKey(which)}>
                   {busy === `save-${which}` ? 'Checking…' : connected ? 'Replace' : 'Save'}
                 </button>
                 {connected && (
                   <>
                     <button type="button" className={button} disabled={busy !== null} onClick={() => testKey(which)}>
-                      <RefreshCw className="inline w-12 h-12 mr-6" />
+                      {busy === `test-${which}` ? <Loader2 className="inline w-12 h-12 mr-6 animate-spin" /> : <RefreshCw className="inline w-12 h-12 mr-6" />}
                       Test
                     </button>
-                    <button type="button" className={button} disabled={busy !== null} onClick={() => removeKey(which)} aria-label="Remove key">
+                    <button type="button" className={button} disabled={busy !== null} onClick={() => removeKey(which)} aria-label="Remove key" title="Remove key">
                       <Trash2 className="w-14 h-14" />
                     </button>
                   </>
@@ -404,32 +614,35 @@ export default function CompanyAiAdminCard() {
             </div>
           );
         })}
-        {!anyKey && <p className="text-[12px] text-[var(--lm-ink-3)]">Save the main key first. Company AI stays off until a key is saved.</p>}
+        {!anyKey && <p className={note}>Save the main key first. Company AI stays off until a key is saved.</p>}
       </section>
 
-      {/* Limits and on/off */}
-      <section className="rounded-[12px] border border-[var(--lm-line)] p-18 space-y-18">
-        <h3 className="text-[15px] font-semibold text-[var(--lm-ink)]">Limits for everyone</h3>
-        <p className="text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-          Tokens are the pieces of text the AI reads and writes. About 1 million is roughly a long book. A person&apos;s 8-hour
-          limit counts only the last 8 hours, so it frees up again as time passes. The monthly limit resets on the 1st (UTC).
-          Super Admins have no limit. Changing these changes the limit for everyone who doesn&apos;t have their own.
+      {/* Limits for each person, and on/off */}
+      <section className={card}>
+        <h3 className={h3}>Limits for each person</h3>
+        <p className={note}>
+          Every person gets these, unless you give them their own under People. Tokens are the pieces of text the AI reads
+          and writes; 1 million is roughly a long book, and a typical build uses 20K–150K. The 8-hour limit counts only the
+          last 8 hours, so it frees up again as time passes. The monthly limit resets on the 1st (UTC). Super Admins have
+          no limit. A build that starts within the limit is allowed to finish.
         </p>
         <div className="grid gap-18 md:grid-cols-2">
           <div className="space-y-8">
-            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="window-limit">Any 8 hours</label>
-            <input id="window-limit" inputMode="text" value={windowInput} onChange={(e) => setWindowInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
+            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="window-limit">Any 8 hours, per person</label>
+            <input id="window-limit" value={windowInput} onChange={(e) => setWindowInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
+            <LimitHint value={windowInput} saved={status.window_tokens} />
             <Presets presets={EIGHT_HOUR_PRESETS} value={windowInput} onPick={setWindowInput} />
           </div>
           <div className="space-y-8">
-            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="month-limit">Each month</label>
-            <input id="month-limit" inputMode="text" value={monthInput} onChange={(e) => setMonthInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
+            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="month-limit">Each month, per person</label>
+            <input id="month-limit" value={monthInput} onChange={(e) => setMonthInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
+            <LimitHint value={monthInput} saved={status.monthly_tokens} />
             <Presets presets={MONTH_PRESETS} value={monthInput} onPick={setMonthInput} />
           </div>
         </div>
         <div className="flex flex-wrap gap-8 items-center">
           <button type="button" className={primaryButton} disabled={busy !== null} onClick={() => saveSettings(status.enabled)}>
-            Save limits
+            {busy === 'settings' ? 'Saving…' : 'Save limits'}
           </button>
           {status.enabled ? (
             <button type="button" className={button} disabled={busy !== null} onClick={() => saveSettings(false)}>
@@ -443,67 +656,294 @@ export default function CompanyAiAdminCard() {
         </div>
       </section>
 
-      {/* Pay per use */}
-      <section className="rounded-[12px] border border-[var(--lm-line)] p-18 space-y-18">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[15px] font-semibold text-[var(--lm-ink)]">Pay-per-use</h3>
-          <span className="text-[12px] text-[var(--lm-ink-3)]">{status.payg_enabled ? 'On' : 'Off'}</span>
-        </div>
-        <p className="text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-          Lets people who are allowed it (set per person below) keep building after they reach a limit. Their extra tokens are
-          billed at the price here, and the amount they owe is listed per person. You record payments as you receive them. Taking
-          the money is done outside AI Studio.
+      {/* Limits for everyone together */}
+      <section className={card}>
+        <h3 className={h3}>Limits for the whole company</h3>
+        <p className={note}>
+          Caps for all people added together, on top of each person&apos;s own limit. When a shared pool is used up, only
+          people on pay-per-use can go on. The spend stop counts everything company AI cost this month, pay-per-use
+          included: when it is reached, company AI stops for everyone except Super Admins until the 1st (UTC). Empty means no cap.
         </p>
+        <div className="grid gap-18 md:grid-cols-3">
+          <div className="space-y-8">
+            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="team-window">Any 8 hours, everyone together</label>
+            <input id="team-window" value={teamWindowInput} onChange={(e) => setTeamWindowInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
+            <LimitHint value={teamWindowInput} saved={status.team_window_tokens ?? null} />
+            <Presets presets={TEAM_WINDOW_PRESETS} value={teamWindowInput} onPick={setTeamWindowInput} />
+            <Meter used={n(status.tokens_window)} limit={status.team_window_tokens} />
+            <div className="text-[11px] text-[var(--lm-ink-3)]">
+              Used now: {formatTokens(n(status.tokens_window))}
+              {status.team_window_tokens != null ? ` of ${formatTokens(n(status.team_window_tokens))}` : ''}
+            </div>
+          </div>
+          <div className="space-y-8">
+            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="team-month">Each month, everyone together</label>
+            <input id="team-month" value={teamMonthInput} onChange={(e) => setTeamMonthInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
+            <LimitHint value={teamMonthInput} saved={status.team_monthly_tokens ?? null} />
+            <Presets presets={TEAM_MONTH_PRESETS} value={teamMonthInput} onPick={setTeamMonthInput} />
+            <Meter used={n(status.tokens_month)} limit={status.team_monthly_tokens} />
+            <div className="text-[11px] text-[var(--lm-ink-3)]">
+              Used this month: {formatTokens(n(status.tokens_month))}
+              {status.team_monthly_tokens != null ? ` of ${formatTokens(n(status.team_monthly_tokens))}` : ''}
+            </div>
+          </div>
+          <div className="space-y-8">
+            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="budget">Monthly spend stop</label>
+            <div className="flex items-center gap-6">
+              <span className="text-[13px] text-[var(--lm-ink-2)]">$</span>
+              <input id="budget" inputMode="decimal" value={budgetInput} onChange={(e) => setBudgetInput(e.target.value)} placeholder="No stop" className={`${field} w-full`} />
+            </div>
+            <div className="text-[11px] text-[var(--lm-ink-3)]">
+              {budgetInput.trim() ? `Stops at ${money(dollarsIn(budgetInput))} of API cost a month` : 'No spend stop'}
+              {toDollarsInput(status.monthly_budget_usd) !== budgetInput.trim() && <span className="ml-6 text-[var(--lm-warn-ink,#b45309)]">· not saved yet</span>}
+            </div>
+            <Meter used={n(status.cost_month)} limit={status.monthly_budget_usd} />
+            <div className="text-[11px] text-[var(--lm-ink-3)]">
+              Spent this month: {money(status.cost_month)}
+              {status.monthly_budget_usd != null ? ` of ${money(status.monthly_budget_usd)}` : ''}
+            </div>
+          </div>
+        </div>
+        <button type="button" className={primaryButton} disabled={busy !== null} onClick={saveTeam}>
+          {busy === 'team' ? 'Saving…' : 'Save company limits'}
+        </button>
+      </section>
+
+      {/* Pay per use */}
+      <section className={card}>
+        <div className="flex items-center justify-between">
+          <h3 className={h3}>Pay-per-use</h3>
+          <span className={`text-[12px] ${status.payg_enabled ? 'text-[var(--lm-ok-ink,#15803d)]' : 'text-[var(--lm-ink-3)]'}`}>{status.payg_enabled ? 'On' : 'Off'}</span>
+        </div>
+        <p className={note}>
+          Lets the people you add below keep building after they reach a limit. Their extra tokens are billed at these
+          prices and added to what they owe. With a credit limit they stop when they owe that much, until you record their
+          payment. Taking the money is done outside AI Studio.
+        </p>
+        <div className="grid gap-12 md:grid-cols-2">
+          {tiers.map((t) => {
+            const value = t.key === 'pro' ? paygProInput : paygInput;
+            const set = t.key === 'pro' ? setPaygProInput : setPaygInput;
+            const charge = t.key === 'pro' ? dollarsIn(paygProInput) ?? paygPriceTyped : paygPriceTyped;
+            const cost = costBasis(t);
+            const keep = charge - cost;
+            return (
+              <div key={t.key} className="space-y-6">
+                <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor={`payg-${t.key}`}>{t.name}</label>
+                <div className="flex items-center gap-6">
+                  <span className="text-[13px] text-[var(--lm-ink-2)]">$</span>
+                  <input
+                    id={`payg-${t.key}`}
+                    inputMode="decimal"
+                    value={value}
+                    onChange={(e) => set(e.target.value)}
+                    placeholder={t.key === 'pro' ? 'Same as CORE' : '0'}
+                    className={`${field} w-[120px]`}
+                  />
+                  <span className="text-[12px] text-[var(--lm-ink-2)]">per million extra tokens</span>
+                </div>
+                <div className="text-[11px] leading-[16px] text-[var(--lm-ink-3)]">
+                  Costs you about {perM(cost)} per million.{' '}
+                  {charge > 0 ? (
+                    keep >= 0 ? (
+                      <span>You keep {perM(keep)} per million ({Math.round((keep / charge) * 100)}%).</span>
+                    ) : (
+                      <span className="text-[var(--lm-danger-ink,#b91c1c)]">You lose {perM(-keep)} per million at this price.</span>
+                    )
+                  ) : null}{' '}
+                  To keep 60%, charge at least {perM(cost / 0.4)}.
+                </div>
+              </div>
+            );
+          })}
+        </div>
         <div className="flex flex-wrap gap-8 items-center">
-          <span className="text-[13px] text-[var(--lm-ink-2)]">$</span>
-          <input
-            inputMode="decimal"
-            value={paygInput}
-            onChange={(e) => setPaygInput(e.target.value)}
-            aria-label="Price per million extra tokens"
-            className={`${field} w-[120px]`}
-          />
-          <span className="text-[13px] text-[var(--lm-ink-2)]">per million extra tokens</span>
           <button type="button" className={primaryButton} disabled={busy !== null} onClick={() => savePayg(status.payg_enabled)}>
-            Save price
+            {busy === 'payg' ? 'Saving…' : 'Save prices'}
           </button>
           {status.payg_enabled ? (
             <button type="button" className={button} disabled={busy !== null} onClick={() => savePayg(false)}>
               Turn off
             </button>
           ) : (
-            <button type="button" className={primaryButton} disabled={busy !== null} onClick={() => savePayg(true)}>
+            <button
+              type="button"
+              className={primaryButton}
+              disabled={busy !== null || !(paygPriceTyped > 0)}
+              title={paygPriceTyped > 0 ? undefined : 'Set a price above $0 first'}
+              onClick={() => savePayg(true)}
+            >
               Turn on
             </button>
           )}
+          {!status.payg_enabled && !(paygPriceTyped > 0) && <span className={note}>Set a price above $0 to turn it on.</span>}
         </div>
-        <p className="text-[12px] text-[var(--lm-ink-3)]">
-          Owed right now across everyone: {money(status.owed_total)}.
+
+        <div className="space-y-8 pt-14 border-t border-[var(--lm-line)]">
+          <div className="text-[13px] font-medium text-[var(--lm-ink)]">Add a person</div>
+          <div className={note}>Anyone with an AI Studio account, by their email. They show up under People, where you can change or remove this.</div>
+          <div className="flex flex-wrap gap-8 items-center">
+            <input
+              type="email"
+              value={addEmail}
+              onChange={(e) => setAddEmail(e.target.value)}
+              placeholder="name@company.com"
+              aria-label="Email of the person to add"
+              className={`${field} min-w-[220px] flex-1`}
+            />
+            <span className="text-[13px] text-[var(--lm-ink-2)]">Credit limit $</span>
+            <input value={addCap} onChange={(e) => setAddCap(e.target.value)} inputMode="decimal" placeholder="None" aria-label="Credit limit in dollars" className={`${field} w-[100px]`} />
+            <button type="button" className={primaryButton} disabled={busy !== null} onClick={addPayg}>
+              <UserPlus className="inline w-14 h-14 mr-6" />
+              Allow pay-per-use
+            </button>
+            <button type="button" className={button} disabled={busy !== null} onClick={addOwnLimits}>
+              Give own limits
+            </button>
+          </div>
+          {!status.payg_enabled && <div className={note}>People you add can use pay-per-use once it is turned on above.</div>}
+        </div>
+
+        <div className="grid gap-8 sm:grid-cols-3 text-[12px] text-[var(--lm-ink-2)] pt-8">
+          <div>Billed this month: {money(status.payg_month)} for {formatTokens(n(status.payg_tokens_month))} tokens</div>
+          <div>Those tokens cost you: {money(status.cost_payg_month)}</div>
+          <div>Received this month: {money(status.paid_month)} · owed now: {money(status.owed_total)}</div>
+        </div>
+      </section>
+
+      {/* What a million tokens costs */}
+      <section className={card}>
+        <div className="flex items-center gap-8">
+          <Calculator className="w-16 h-16 text-[var(--lm-ink-3)]" />
+          <h3 className={h3}>What 1 million tokens costs you</h3>
+        </div>
+        <p className={note}>
+          What the company pays the AI provider. Reading tokens is cheaper than writing them; this month{' '}
+          {inMonth + outMonth >= 10_000 ? `${Math.round(readShare * 100)}% of tokens were read` : 'there is too little use to tell, so a usual 80% read is assumed'}.
+          Prices are higher at peak times (01:00–04:00 and 06:00–10:00 UTC, Monday to Friday) and half at other times;
+          it is {status.peak_now ? 'peak time' : 'off-peak'} now. Every request is recorded at the price in effect when it ran.
         </p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[13px] text-left">
+            <thead className="text-[11px] uppercase tracking-[0.04em] text-[var(--lm-ink-3)]">
+              <tr>
+                <th className="py-8 pr-12 font-medium">Per 1M tokens</th>
+                <th className="py-8 pr-12 font-medium">Paid this month</th>
+                <th className="py-8 pr-12 font-medium">Peak price</th>
+                <th className="py-8 pr-12 font-medium">Off-peak price</th>
+                <th className="py-8 pr-12 font-medium">You charge</th>
+                <th className="py-8 font-medium">You keep</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tiers.map((t) => {
+                const actual = actualPerM(t.key);
+                const charge = chargeFor(t.key);
+                const keep = charge - costBasis(t);
+                const use = byTier[t.key];
+                return (
+                  <tr key={t.key} className="border-t border-[var(--lm-line)]">
+                    <td className="py-10 pr-12 font-medium text-[var(--lm-ink)]">{t.name}</td>
+                    <td className="py-10 pr-12">
+                      {actual != null ? perM(actual) : '—'}
+                      <div className="text-[11px] text-[var(--lm-ink-3)]">{use ? `${formatTokens(n(use.input) + n(use.output))} tokens, ${money(use.cost)}` : 'not used yet'}</div>
+                    </td>
+                    <td className="py-10 pr-12">
+                      {perM(blended(t.peak))}
+                      <div className="text-[11px] text-[var(--lm-ink-3)]">{perM(t.peak.input)} read · {perM(t.peak.output)} written</div>
+                    </td>
+                    <td className="py-10 pr-12">
+                      {perM(blended(t.offPeak))}
+                      <div className="text-[11px] text-[var(--lm-ink-3)]">{perM(t.offPeak.input)} read · {perM(t.offPeak.output)} written</div>
+                    </td>
+                    <td className="py-10 pr-12">{charge > 0 ? perM(charge) : '—'}</td>
+                    <td className={`py-10 ${charge > 0 && keep < 0 ? 'text-[var(--lm-danger-ink,#b91c1c)]' : ''}`}>
+                      {charge > 0 ? `${keep >= 0 ? '' : '−'}${perM(Math.abs(keep))} (${Math.round((keep / charge) * 100)}%)` : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+              <tr className="border-t border-[var(--lm-line)]">
+                <td className="py-10 pr-12 font-medium text-[var(--lm-ink)]">Both together</td>
+                <td className="py-10 pr-12" colSpan={5}>
+                  {overallPerM != null ? `${perM(overallPerM)} per million: ${money(status.cost_month)} for ${formatTokens(allTokens)} tokens this month` : 'Not enough use yet'}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        {byTier.unknown && (
+          <p className={note}>
+            {formatTokens(n(byTier.unknown.input) + n(byTier.unknown.output))} tokens ({money(byTier.unknown.cost)}) this month were recorded before
+            AI Studio kept track of which model answered; they count in the total only.
+          </p>
+        )}
+        {tiers.some((t) => t.backup) && (
+          <p className={note}>
+            When the backup key answers, it costs {tiers.filter((t) => t.backup).map((t) => `${t.name} ${perM(t.backup!.input)} read · ${perM(t.backup!.output)} written`).join('; ')} per
+            million. Backup answers today: {status.backup_requests_today}.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-12 items-end text-[13px] pt-8 border-t border-[var(--lm-line)]">
+          <label className="space-y-6">
+            <div className="text-[12px] text-[var(--lm-ink-3)]">If a customer uses</div>
+            <input value={calcTokens} onChange={(e) => setCalcTokens(e.target.value)} className={`${field} w-[140px]`} aria-label="Tokens a customer uses" />
+          </label>
+          <div className="text-[12px] text-[var(--lm-ink-3)] pb-8">{calcN > 0 ? `${calcN.toLocaleString()} tokens` : 'Type a number like 1M or 250K'}</div>
+        </div>
+        {calcN > 0 && (
+          <div className="grid gap-12 md:grid-cols-2 text-[13px] text-[var(--lm-ink-2)]">
+            {tiers.map((t) => {
+              const actual = actualPerM(t.key);
+              const charge = chargeFor(t.key);
+              return (
+                <div key={t.key} className="rounded-[10px] border border-[var(--lm-line)] p-14 space-y-4">
+                  <div className="font-medium text-[var(--lm-ink)]">{t.name}</div>
+                  <div>
+                    You pay about <span className="font-semibold text-[var(--lm-ink)]">{est((blended(t.peak) * calcN) / 1e6)}</span> at peak times,{' '}
+                    {est((blended(t.offPeak) * calcN) / 1e6)} off-peak
+                  </div>
+                  {actual != null && <div>At this month&apos;s real cost: {est((actual * calcN) / 1e6)}</div>}
+                  {charge > 0 && (
+                    <div>
+                      On pay-per-use you bill {est((charge * calcN) / 1e6)}, and keep about {est(((charge - costBasis(t)) * calcN) / 1e6)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Usage now */}
       <section className="rounded-[12px] border border-[var(--lm-line)] p-18">
-        <h3 className="text-[15px] font-semibold text-[var(--lm-ink)] mb-10">Usage</h3>
+        <h3 className={`${h3} mb-10`}>Usage</h3>
         <div className="grid gap-12 sm:grid-cols-2 text-[13px] text-[var(--lm-ink-2)]">
-          <div>Last 8 hours, everyone: {formatTokens(status.tokens_window)} tokens ({money(status.cost_window)})</div>
+          <div>Last 8 hours, everyone: {formatTokens(n(status.tokens_window))} tokens ({money(status.cost_window)})</div>
           <div>Today: {money(status.cost_today)} to the company</div>
-          <div>This month: {formatTokens(status.tokens_month)} tokens ({money(status.cost_month)}) for {status.people_month} people</div>
+          <div>This month: {formatTokens(allTokens)} tokens ({money(status.cost_month)}) for {status.people_month} people, {n(status.builds_month)} builds</div>
           <div>Pay-per-use billed this month: {money(status.payg_month)}</div>
         </div>
       </section>
 
       {/* People */}
       <section className="rounded-[12px] border border-[var(--lm-line)] p-18">
-        <div className="flex items-center justify-between mb-10">
-          <h3 className="text-[15px] font-semibold text-[var(--lm-ink)]">People</h3>
-          <button type="button" className={button} onClick={load} disabled={busy !== null}>
-            <RefreshCw className="inline w-12 h-12 mr-6" />
-            Refresh
-          </button>
+        <div className="flex items-center justify-between mb-10 gap-8 flex-wrap">
+          <h3 className={h3}>People</h3>
+          <div className="flex gap-8">
+            <button type="button" className={button} onClick={downloadCsv} disabled={status.people.length === 0}>
+              <Download className="inline w-12 h-12 mr-6" />
+              Download CSV
+            </button>
+            <button type="button" className={button} onClick={load} disabled={busy !== null}>
+              <RefreshCw className="inline w-12 h-12 mr-6" />
+              Refresh
+            </button>
+          </div>
         </div>
         {status.people.length === 0 ? (
-          <p className="text-[13px] text-[var(--lm-ink-3)]">Nobody has used company AI this month yet.</p>
+          <p className="text-[13px] text-[var(--lm-ink-3)]">Nobody has used company AI this month yet. Add someone under Pay-per-use to give them pay-per-use or their own limits.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-[13px] text-left">
@@ -512,7 +952,7 @@ export default function CompanyAiAdminCard() {
                   <th className="py-8 pr-12 font-medium">Person</th>
                   <th className="py-8 pr-12 font-medium">Last 8 hours</th>
                   <th className="py-8 pr-12 font-medium">This month</th>
-                  <th className="py-8 pr-12 font-medium">Limits</th>
+                  <th className="py-8 pr-12 font-medium">Cost to you</th>
                   <th className="py-8 pr-12 font-medium">Pay-per-use</th>
                   <th className="py-8 pr-12 font-medium">Owes</th>
                   <th className="py-8 font-medium" />
@@ -524,17 +964,20 @@ export default function CompanyAiAdminCard() {
                     <tr className="border-t border-[var(--lm-line)]">
                       <td className="py-10 pr-12">
                         <div className="text-[var(--lm-ink)]">{p.email}</div>
-                        <div className="text-[11px] text-[var(--lm-ink-3)]">{p.role === 'super_admin' ? 'Super Admin' : p.role} · used {ago(p.last_used_at)}</div>
+                        <div className="text-[11px] text-[var(--lm-ink-3)]">{p.role === 'super_admin' ? 'Super Admin, no limit' : p.custom ? 'Own limits' : 'Everyone’s limits'} · used {ago(p.last_used_at)}</div>
                       </td>
-                      <td className="py-10 pr-12">
-                        {formatTokens(p.tokens_window)}
-                        {p.window_tokens != null && <span className="text-[var(--lm-ink-3)]"> of {formatTokens(p.window_tokens)}</span>}
+                      <td className="py-10 pr-12 min-w-[110px]">
+                        {formatTokens(n(p.tokens_window))}
+                        {p.window_tokens != null && <span className="text-[var(--lm-ink-3)]"> of {formatTokens(Number(p.window_tokens))}</span>}
+                        <Meter used={n(p.tokens_window)} limit={p.window_tokens} />
                       </td>
-                      <td className="py-10 pr-12">
-                        {formatTokens(p.tokens_month)}
-                        {p.monthly_tokens != null && <span className="text-[var(--lm-ink-3)]"> of {formatTokens(p.monthly_tokens)}</span>}
+                      <td className="py-10 pr-12 min-w-[110px]">
+                        {formatTokens(n(p.tokens_month))}
+                        {p.monthly_tokens != null && <span className="text-[var(--lm-ink-3)]"> of {formatTokens(Number(p.monthly_tokens))}</span>}
+                        <Meter used={n(p.tokens_month)} limit={p.monthly_tokens} />
+                        {n(p.payg_tokens_month) > 0 && <div className="text-[11px] text-[var(--lm-ink-3)]">+{formatTokens(n(p.payg_tokens_month))} pay-per-use</div>}
                       </td>
-                      <td className="py-10 pr-12 text-[var(--lm-ink-3)]">{p.role === 'super_admin' ? 'No limit' : p.custom ? 'Own limits' : 'Everyone’s'}</td>
+                      <td className="py-10 pr-12">{money(p.cost_month)}</td>
                       <td className="py-10 pr-12">
                         <button type="button" className={button} onClick={() => togglePayg(p)} disabled={busy !== null} aria-pressed={p.payg_allowed}>
                           {p.payg_allowed ? (
@@ -543,6 +986,7 @@ export default function CompanyAiAdminCard() {
                             'Not allowed'
                           )}
                         </button>
+                        {p.payg_allowed && p.payg_cap_usd != null && <div className="text-[11px] text-[var(--lm-ink-3)] mt-2">Credit limit {money(p.payg_cap_usd)}</div>}
                       </td>
                       <td className="py-10 pr-12">{money(p.owed)}</td>
                       <td className="py-10">
@@ -557,17 +1001,19 @@ export default function CompanyAiAdminCard() {
                           <div className="rounded-[10px] bg-[var(--lm-chip)] p-16 space-y-16">
                             <label className="flex items-center gap-8 text-[13px] text-[var(--lm-ink)]">
                               <input type="checkbox" checked={editCustom} onChange={(e) => setEditCustom(e.target.checked)} />
-                              Give this person their own limits (otherwise everyone’s limits apply)
+                              Give this person their own limits (otherwise the limits for each person apply)
                             </label>
                             <div className="grid gap-12 md:grid-cols-2">
                               <div className="space-y-6">
                                 <div className="text-[12px] text-[var(--lm-ink-3)]">Any 8 hours (empty = no limit)</div>
                                 <input value={editWindow} onChange={(e) => setEditWindow(e.target.value)} disabled={!editCustom} className={`${field} w-full`} aria-label="Limit for any 8 hours" />
+                                {editCustom && <LimitHint value={editWindow} saved={p.custom ? p.window_tokens : undefined} />}
                                 <Presets presets={EIGHT_HOUR_PRESETS} value={editWindow} onPick={setEditWindow} disabled={!editCustom} />
                               </div>
                               <div className="space-y-6">
                                 <div className="text-[12px] text-[var(--lm-ink-3)]">Each month (empty = no limit)</div>
                                 <input value={editMonth} onChange={(e) => setEditMonth(e.target.value)} disabled={!editCustom} className={`${field} w-full`} aria-label="Monthly limit" />
+                                {editCustom && <LimitHint value={editMonth} saved={p.custom ? p.monthly_tokens : undefined} />}
                                 <Presets presets={MONTH_PRESETS} value={editMonth} onPick={setEditMonth} disabled={!editCustom} />
                               </div>
                             </div>
@@ -580,6 +1026,20 @@ export default function CompanyAiAdminCard() {
                               </button>
                             </div>
 
+                            {p.payg_allowed && (
+                              <div className="space-y-8 pt-8 border-t border-[var(--lm-line)]">
+                                <div className="text-[13px] font-medium text-[var(--lm-ink)]">Credit limit</div>
+                                <div className="text-[12px] text-[var(--lm-ink-3)]">They stop when they owe this much, until you record a payment. Empty: no limit.</div>
+                                <div className="flex flex-wrap gap-8 items-center">
+                                  <span className="text-[13px] text-[var(--lm-ink-2)]">$</span>
+                                  <input value={editCap} onChange={(e) => setEditCap(e.target.value)} inputMode="decimal" placeholder="No limit" aria-label="Credit limit in dollars" className={`${field} w-[140px]`} />
+                                  <button type="button" className={primaryButton} disabled={busy !== null} onClick={() => saveCap(p)}>
+                                    Save credit limit
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
                             <div className="space-y-8 pt-8 border-t border-[var(--lm-line)]">
                               <div className="text-[13px] font-medium text-[var(--lm-ink)]">Record a payment</div>
                               <div className="text-[12px] text-[var(--lm-ink-3)]">Owes {money(p.owed)} for pay-per-use. Enter what you received.</div>
@@ -589,6 +1049,11 @@ export default function CompanyAiAdminCard() {
                                 <button type="button" className={primaryButton} disabled={busy !== null} onClick={() => recordPayment(p)}>
                                   Record payment
                                 </button>
+                                {n(p.owed) > 0 && (
+                                  <button type="button" className={button} disabled={busy !== null} onClick={() => setPayAmount(n(p.owed).toFixed(2))}>
+                                    Fill in {money(p.owed)}
+                                  </button>
+                                )}
                               </div>
                             </div>
 
@@ -602,8 +1067,8 @@ export default function CompanyAiAdminCard() {
                                     <ul className="space-y-2">
                                       {detail.data.hours.map((h) => (
                                         <li key={h.hour}>
-                                          {hourLabel(h.hour)}: {h.requests} requests · {formatTokens(Number(h.input_tokens) + Number(h.output_tokens))} tokens · {est(Number(h.cost_usd))}
-                                          {Number(h.payg_usd) > 0 ? ` · billed ${money(Number(h.payg_usd))}` : ''}
+                                          {hourLabel(h.hour)}: {h.requests} {Number(h.requests) === 1 ? 'request' : 'requests'} · {formatTokens(n(h.input_tokens) + n(h.output_tokens))} tokens · {est(n(h.cost_usd))}
+                                          {n(h.payg_usd) > 0 ? ` · billed ${money(n(h.payg_usd))}` : ''}
                                         </li>
                                       ))}
                                     </ul>
@@ -617,8 +1082,8 @@ export default function CompanyAiAdminCard() {
                                     <ul className="space-y-2">
                                       {detail.data.days.map((d) => (
                                         <li key={d.day}>
-                                          {dayLabel(d.day)}: {d.builds} builds · {formatTokens(Number(d.tokens))} tokens
-                                          {Number(d.payg_tokens) > 0 ? ` (${formatTokens(Number(d.payg_tokens))} pay-per-use, ${money(Number(d.payg_usd))})` : ''} · {est(Number(d.cost_usd))} to the company
+                                          {dayLabel(d.day)}: {d.builds} {Number(d.builds) === 1 ? 'build' : 'builds'} · {formatTokens(n(d.tokens))} tokens
+                                          {n(d.payg_tokens) > 0 ? ` (${formatTokens(n(d.payg_tokens))} pay-per-use, ${money(n(d.payg_usd))})` : ''} · {est(n(d.cost_usd))} to the company
                                         </li>
                                       ))}
                                     </ul>
@@ -651,41 +1116,6 @@ export default function CompanyAiAdminCard() {
             </table>
           </div>
         )}
-      </section>
-
-      {/* Prices and calculator */}
-      <section className="rounded-[12px] border border-[var(--lm-line)] p-18 space-y-18">
-        <div className="flex items-center gap-8">
-          <Calculator className="w-16 h-16 text-[var(--lm-ink-3)]" />
-          <h3 className="text-[15px] font-semibold text-[var(--lm-ink)]">Prices and cost estimate</h3>
-        </div>
-        <div className="grid gap-12 md:grid-cols-2 text-[13px] text-[var(--lm-ink-2)]">
-          {[core, pro].filter(Boolean).map((t) => (
-            <div key={t.key} className="rounded-[10px] border border-[var(--lm-line)] p-14 space-y-6">
-              <div className="font-medium text-[var(--lm-ink)]">{t.name}</div>
-              <div className="text-[12px] text-[var(--lm-ink-3)]">{t.note}</div>
-              <div>Reads up to {t.context}, writes up to {t.maxOutput}</div>
-              <div>Peak times, per 1M tokens: {perM(t.peak.input)} read, {perM(t.peak.output)} written</div>
-              <div>Other times: half that</div>
-              {t.backup && <div>Backup, per 1M tokens: {perM(t.backup.input)} read, {perM(t.backup.output)} written</div>}
-            </div>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-12 items-end text-[13px]">
-          <label className="space-y-6">
-            <div className="text-[12px] text-[var(--lm-ink-3)]">Tokens read</div>
-            <input value={calc.read} onChange={(e) => setCalc({ ...calc, read: e.target.value })} className={`${field} w-[140px]`} aria-label="Tokens read" />
-          </label>
-          <label className="space-y-6">
-            <div className="text-[12px] text-[var(--lm-ink-3)]">Tokens written</div>
-            <input value={calc.written} onChange={(e) => setCalc({ ...calc, written: e.target.value })} className={`${field} w-[140px]`} aria-label="Tokens written" />
-          </label>
-          {[core, pro].filter(Boolean).map((t) => (
-            <div key={t.key} className="text-[var(--lm-ink-2)]">
-              {t.name}: about <span className="font-medium text-[var(--lm-ink)]">{est(priceFor(t))}</span> at peak times
-            </div>
-          ))}
-        </div>
       </section>
     </div>
   );

@@ -19,13 +19,16 @@ import { apiProviderById, type ApiProviderSettings } from './api-providers';
 import { chatClient, describeApiError, type ApiChatModel } from './api-provider-server';
 import {
   COMPANY_AI_OFF,
+  COMPANY_BUDGET_MESSAGE,
   COMPANY_TIER_NAMES,
   companyLimitMessage,
+  companyPaygCapMessage,
+  companyTeamLimitMessage,
   companyTier,
   type CompanyAiStatus,
   type CompanyTier,
 } from './company-ai';
-import { costOf, deepSeekModel, type BackupModel } from './deepseek-models';
+import { costWithCache, deepSeekModel, pricesAt, type BackupModel } from './deepseek-models';
 import { decryptKey, ENCRYPTION_ENV } from './workspace-key';
 
 const DEEPSEEK_MODELS_URL = 'https://api.deepseek.com/models';
@@ -56,6 +59,8 @@ type UseResult = {
   period?: 'window' | 'month';
   used?: number;
   limit?: number | null;
+  cap?: number | null;
+  owed?: number | null;
   payg?: boolean;
   deepseek_ciphertext?: string | null;
   backup_ciphertext?: string | null;
@@ -63,14 +68,15 @@ type UseResult = {
 
 type Supabase = NonNullable<ReturnType<typeof authForRequest>>;
 
-type Tokens = { input: number; output: number };
-type Prices = { input: number; output: number };
+/** Tokens read (of which `cached` came from the provider's cache) and written */
+type Tokens = { input: number; output: number; cached?: number };
+type Prices = { input: number; output: number; cacheHit?: number };
 
 /** Tokens read and written: the provider's report, or about 4 characters a token when it sent none */
 function counted(usage: LanguageModelV2Usage | undefined, prompt: unknown, outChars: number): Tokens {
   const input = usage?.inputTokens ?? 0;
   const output = usage?.outputTokens ?? 0;
-  if (input + output > 0) return { input, output };
+  if (input + output > 0) return { input, output, cached: usage?.cachedInputTokens ?? 0 };
   if ((usage?.totalTokens ?? 0) > 0) return { input: usage!.totalTokens!, output: 0 };
   return { input: Math.ceil(JSON.stringify(prompt ?? '').length / 4), output: Math.ceil(outChars / 4) };
 }
@@ -78,12 +84,15 @@ function counted(usage: LanguageModelV2Usage | undefined, prompt: unknown, outCh
 const textChars = (content: ReadonlyArray<{ type: string; text?: string }> | undefined) =>
   (content || []).reduce((n, p) => n + (p.type === 'text' || p.type === 'reasoning' ? (p.text?.length ?? 0) : 0), 0);
 
-/** Adds one request's tokens and cost to the person's count. Cost: the main or backup price, per million tokens. */
-function recorder(sb: Supabase, payg: boolean, prices: { main: Prices; backup: Prices | null }) {
-  return ({ input, output }: Tokens, backup: boolean) => {
+/**
+ * Adds one request's tokens and cost to the person's count, with the model (core or pro) that answered. Cost: the
+ * main price in effect when the request ended (peak or off-peak), or the backup's price, per million tokens.
+ */
+function recorder(sb: Supabase, payg: boolean, tier: CompanyTier, prices: { main: () => Prices; backup: Prices | null }) {
+  return ({ input, output, cached = 0 }: Tokens, backup: boolean) => {
     if (!(input + output > 0)) return;
-    const p = backup && prices.backup ? prices.backup : prices.main;
-    const cost = costOf(Math.ceil(input), Math.ceil(output), p);
+    const p = backup && prices.backup ? prices.backup : prices.main();
+    const cost = costWithCache(Math.ceil(input), Math.ceil(cached), Math.ceil(output), p);
     void Promise.resolve(
       sb.rpc('record_company_ai_tokens', {
         p_input: Math.ceil(input),
@@ -91,6 +100,7 @@ function recorder(sb: Supabase, payg: boolean, prices: { main: Prices; backup: P
         p_backup: backup,
         p_payg: payg,
         p_cost: cost,
+        p_tier: tier,
       }),
     ).then(
       ({ error }) => error && console.error('[company-ai] Could not count tokens:', error.message),
@@ -185,6 +195,13 @@ export async function companyChatModel(
         reason: 'company_ai_limit',
       };
     }
+    if (result.reason === 'team_limit') {
+      return { ok: false, status: 429, error: companyTeamLimitMessage(result.period === 'month' ? 'month' : 'window', name), reason: 'company_ai_team_limit' };
+    }
+    if (result.reason === 'budget_reached') return { ok: false, status: 429, error: COMPANY_BUDGET_MESSAGE, reason: 'company_ai_budget' };
+    if (result.reason === 'payg_cap') {
+      return { ok: false, status: 402, error: companyPaygCapMessage(result.cap, result.owed), reason: 'company_ai_payg_cap' };
+    }
     return { ok: false, status: 403, error: COMPANY_AI_OFF, reason: result.reason || 'company_ai_off' };
   }
 
@@ -215,9 +232,9 @@ export async function companyChatModel(
   const settings = (mainSettings || backupSettings)!;
   const apiName = mainModel ? TIER_API_MODEL[tier] : backupModel!.id;
 
-  const mainPrice = deepSeekModel(TIER_API_MODEL[tier])!.peak;
+  const mainModelInfo = deepSeekModel(TIER_API_MODEL[tier])!;
   const backupPrice = backupModel ? { input: backupModel.input, output: backupModel.output } : null;
-  const record = recorder(sb, !!result.payg, { main: mainPrice, backup: backupPrice });
+  const record = recorder(sb, !!result.payg, tier, { main: () => pricesAt(mainModelInfo), backup: backupPrice });
   const wrapped = wrapLanguageModel({ model: main, middleware: companyMiddleware(mainModel ? backupChat : null, record, !mainModel) });
   // Every request in the build (the plan, the code, finishing a cut-off file) goes through the same model
   const client = Object.assign(() => wrapped, { chat: () => wrapped, languageModel: () => wrapped }) as unknown as OpenAIProvider;
@@ -241,7 +258,10 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
     usedMonth: 0,
     paygAllowed: false,
     paygPricePerMillion: 0,
+    paygPricePro: 0,
+    paygCapUsd: null,
     owed: 0,
+    blocked: null,
   };
   const sb = authForRequest(request);
   if (!sb) return none;
@@ -257,7 +277,10 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
     usedMonth: Number(d.used_month) || 0,
     paygAllowed: d.payg_allowed === true,
     paygPricePerMillion: Number(d.payg_price_per_million) || 0,
+    paygPricePro: Number(d.payg_price_pro ?? d.payg_price_per_million) || 0,
+    paygCapUsd: num(d.payg_cap_usd),
     owed: Number(d.owed) || 0,
+    blocked: d.blocked === 'budget' || d.blocked === 'team_window' || d.blocked === 'team_month' ? d.blocked : null,
   };
 }
 

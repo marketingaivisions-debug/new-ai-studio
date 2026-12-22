@@ -1,6 +1,6 @@
 /**
  * Company AI: everyone builds with AI STUDIO CORE or AI STUDIO PRO on the company's key, within the limits an admin set
- * (lib/ai/company-ai-server.ts, supabase/migrations/20261221120000_company_ai.sql and 20261221140000_company_ai_v2.sql).
+ * (lib/ai/company-ai-server.ts, supabase/migrations/20261221120000_company_ai.sql 20261221140000_company_ai_v2.sql and 20261222120000_company_ai_v3.sql).
  *
  * This file is sent to every browser, so it never names the provider behind the models. The provider's model names and
  * prices live only on the server (lib/ai/deepseek-models.ts).
@@ -37,9 +37,15 @@ export interface CompanyAiStatus {
   usedMonth: number;
   /** Whether this person may go past their limits and pay per use, and the price per million extra tokens */
   paygAllowed: boolean;
+  /** Pay-per-use price per million extra tokens: AI STUDIO CORE, and AI STUDIO PRO */
   paygPricePerMillion: number;
+  paygPricePro: number;
+  /** The most this person may owe for pay-per-use before they stop, or null for no credit limit */
+  paygCapUsd: number | null;
   /** Dollars owed for pay-per-use tokens, not yet paid */
   owed: number;
+  /** Why company AI is stopped for people without pay-per-use: the monthly spend stop, or a shared token pool */
+  blocked: "budget" | "team_window" | "team_month" | null;
 }
 
 /** 1234567 -> "1.2M", 45000 -> "45K" */
@@ -54,5 +60,19 @@ export const companyLimitMessage = (period: 'window' | 'month', name: string, li
   period === 'window'
     ? `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for the last 8 hours. They come back as your builds from more than 8 hours ago drop out. To keep building now, choose the other AI STUDIO model, or ask your admin about pay-per-use or a higher limit.`
     : `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for this month. They reset on the 1st (UTC). To keep building now, choose the other AI STUDIO model, or ask your admin about pay-per-use or a higher limit.`;
+
+/** When the tokens everyone shares are used up: the company's 8-hour or monthly pool */
+export const companyTeamLimitMessage = (period: "window" | "month", name: string) =>
+  period === "window"
+    ? `${name} has reached the tokens everyone in your company shares for 8 hours. They come back as earlier builds drop out of the 8 hours. Ask your admin about pay-per-use or a higher company limit.`
+    : `${name} has reached the tokens everyone in your company shares this month. They reset on the 1st (UTC). Ask your admin about pay-per-use or a higher company limit.`;
+
+/** When the company's monthly spend stop is reached */
+export const COMPANY_BUDGET_MESSAGE =
+  "AI STUDIO CORE and AI STUDIO PRO are paused until the 1st (UTC): your company has reached its spending limit for this month. Choose another model from the model menu, or ask your admin to raise the limit.";
+
+/** When a pay-per-use person owes as much as their credit limit */
+export const companyPaygCapMessage = (cap: number | null | undefined, owed: number | null | undefined) =>
+  `You owe ${owed != null ? "$" + Number(owed).toFixed(2) : "the most allowed"} for pay-per-use, which is your limit${cap != null ? " of $" + Number(cap).toFixed(2) : ""}. You can keep building once your admin records your payment or raises your limit.`;
 
 export const COMPANY_AI_OFF = `${COMPANY_TIER_NAMES.core} and ${COMPANY_TIER_NAMES.pro} are turned off right now. Choose another model from the model menu.`;

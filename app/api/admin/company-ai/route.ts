@@ -8,7 +8,7 @@ import {
   pickBackupModel,
   TIER_API_MODEL,
 } from '@/lib/ai/company-ai-server';
-import { deepSeekModel, type BackupModel } from '@/lib/ai/deepseek-models';
+import { deepSeekModel, isPeakTime, type BackupModel } from '@/lib/ai/deepseek-models';
 import { COMPANY_TIER_NAMES, type CompanyTier } from '@/lib/ai/company-ai';
 import { ENCRYPTION_ENV, decryptKey, encryptKey, encryptionState, keyHint } from '@/lib/ai/workspace-key';
 
@@ -21,9 +21,11 @@ export const dynamic = 'force-dynamic';
  * POST { action: 'save_primary' | 'save_backup', key }: checks a key, encrypts it here and saves only the ciphertext.
  * POST { action: 'test', which }: checks a saved key again.
  * POST { action: 'settings', enabled, windowTokens, monthlyTokens }: on or off, and everyone's limits.
- * POST { action: 'payg', enabled, pricePerMillion }: pay-per-use on or off, and its price.
+ * POST { action: 'team', windowTokens, monthlyTokens, budgetUsd }: limits for everyone together, and the monthly spend stop.
+ * POST { action: 'payg', enabled, pricePerMillion, pricePro }: pay-per-use on or off, and its prices (CORE, PRO).
  * POST { action: 'person', email, custom, windowTokens, monthlyTokens }: one person's own limits.
- * POST { action: 'person_payg', email, allowed }: whether one person may go past their limits and pay per use.
+ * POST { action: 'person_payg', email, allowed, capUsd }: whether one person may go past their limits and pay per use,
+ *   and the most they may owe (empty: no credit limit).
  * POST { action: 'payment', email, amount, note }: records money received from someone for pay-per-use.
  * DELETE ?which=primary|backup: removes that key.
  * Changes need a Super Admin; the database checks it again. No key, encrypted or not, is sent back to the browser.
@@ -52,6 +54,13 @@ function tokens(v: unknown): number | null | 'bad' {
   return Number.isSafeInteger(n) && n > 0 ? n : 'bad';
 }
 
+/** Dollars from the form: a number, null when empty, or 'bad' */
+function dollars(v: unknown): number | null | 'bad' {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(String(v).replace(/[$\s,]/g, ''));
+  return Number.isFinite(n) && n >= 0 ? n : 'bad';
+}
+
 /** The two models for the admin: their names, prices in dollars per million tokens, and the backup's prices now */
 function tierInfo(backup: BackupModel[]) {
   return (['core', 'pro'] as CompanyTier[]).map((key) => {
@@ -63,8 +72,8 @@ function tierInfo(backup: BackupModel[]) {
       context: api.context,
       maxOutput: api.maxOutput,
       note: api.note,
-      peak: { input: api.peak.input, output: api.peak.output },
-      offPeak: { input: api.offPeak.input, output: api.offPeak.output },
+      peak: { input: api.peak.input, output: api.peak.output, cacheHit: api.peak.cacheHit },
+      offPeak: { input: api.offPeak.input, output: api.offPeak.output, cacheHit: api.offPeak.cacheHit },
       backup: b ? { input: b.input, output: b.output } : null,
     };
   });
@@ -92,6 +101,7 @@ async function readStatus(sb: SupabaseClient) {
       backup_readable: backup_ciphertext && ready ? decryptKey(backup_ciphertext) !== null : null,
       people: Array.isArray(people.data) ? people.data : [],
       tiers: tierInfo(backupModels),
+      peak_now: isPeakTime(),
     },
     ciphertext: { primary: deepseek_ciphertext ?? null, backup: backup_ciphertext ?? null } as Record<Which, string | null>,
     hint: { primary: (deepseek_hint as string | null) ?? null, backup: (status.backup_hint as string | null) ?? null } as Record<Which, string | null>,
@@ -185,11 +195,28 @@ export async function POST(request: NextRequest) {
     return respond(sb);
   }
 
+  if (action === 'team') {
+    const windowTokens = tokens(body?.windowTokens);
+    const monthlyTokens = tokens(body?.monthlyTokens);
+    if (windowTokens === 'bad' || monthlyTokens === 'bad') return fail(400, 'Limits must be whole numbers of tokens, or empty for no limit.');
+    const budget = dollars(body?.budgetUsd);
+    if (budget === 'bad') return fail(400, 'The spend stop is a number of dollars, or empty for none.');
+    const { error } = await sb.rpc('admin_set_company_ai_team', {
+      p_window_tokens: windowTokens,
+      p_monthly_tokens: monthlyTokens,
+      p_budget_usd: budget,
+    });
+    if (error) return fail(400, error.message);
+    return respond(sb);
+  }
+
   if (action === 'payg') {
-    const raw = body?.pricePerMillion;
-    const price = typeof raw === 'number' ? raw : Number(String(raw ?? '').replace(/[$\s,]/g, ''));
-    if (!Number.isFinite(price) || price < 0 || price > 1000) return fail(400, 'The price is dollars per million tokens, from 0 to 1000.');
-    const { error } = await sb.rpc('admin_set_company_ai_payg', { p_enabled: body?.enabled === true, p_price_per_million: price });
+    const price = dollars(body?.pricePerMillion);
+    const pro = dollars(body?.pricePro);
+    if (price === null || price === 'bad' || price > 1000 || pro === 'bad' || (pro !== null && pro > 1000)) {
+      return fail(400, 'Prices are dollars per million tokens, from 0 to 1000.');
+    }
+    const { error } = await sb.rpc('admin_set_company_ai_payg', { p_enabled: body?.enabled === true, p_price_per_million: price, p_price_pro: pro });
     if (error) return fail(400, error.message);
     return respond(sb);
   }
@@ -213,7 +240,9 @@ export async function POST(request: NextRequest) {
   if (action === 'person_payg') {
     const email = typeof body?.email === 'string' ? body.email.trim() : '';
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) return fail(400, "Enter the person's email.");
-    const { error } = await sb.rpc('admin_set_company_ai_person_payg', { p_email: email, p_allowed: body?.allowed === true });
+    const cap = dollars(body?.capUsd);
+    if (cap === 'bad') return fail(400, 'The credit limit is a number of dollars, or empty for none.');
+    const { error } = await sb.rpc('admin_set_company_ai_person_payg', { p_email: email, p_allowed: body?.allowed === true, p_cap_usd: cap });
     if (error) return fail(400, error.message);
     return respond(sb);
   }
