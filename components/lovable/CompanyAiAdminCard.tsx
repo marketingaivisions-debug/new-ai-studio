@@ -213,6 +213,54 @@ const TEAM_MONTH_PRESETS: [label: string, value: string][] = [
   ['No limit', ''],
 ];
 
+/** Round numbers the 8-hour suggestion is picked from */
+const NICE_TOKENS = [1e4, 2e4, 2.5e4, 5e4, 1e5, 2e5, 2.5e5, 5e5, 1e6, 2e6, 2.5e6, 5e6, 1e7, 2e7, 2.5e7, 5e7, 1e8, 2e8, 2.5e8, 5e8, 1e9, 2e9, 5e9];
+
+/** A sensible 8-hour limit for a monthly one: about a tenth of the month, as a round number */
+function suggestWindow(month: number): number {
+  let best = NICE_TOKENS[0];
+  for (const x of NICE_TOKENS) if (x <= month / 10) best = x;
+  return best;
+}
+
+/**
+ * Under an 8-hour box: what the monthly limit means per 8 hours, a suggested 8-hour limit with a button to use it, and a
+ * warning when the 8-hour limit is as big as the month (then it does nothing).
+ */
+function WindowAdvice({ windowValue, monthValue, onUse, disabled }: { windowValue: string; monthValue: string; onUse: (v: string) => void; disabled?: boolean }) {
+  const m = monthValue.trim() ? amount(monthValue) : null;
+  if (!m) return null;
+  const w = windowValue.trim() ? amount(windowValue) : null;
+  const suggested = suggestWindow(m);
+  const even = Math.round(m / 90);
+  return (
+    <div className="rounded-[8px] border border-[var(--lm-line)] px-10 py-8 text-[11px] leading-[16px] text-[var(--lm-ink-3)] space-y-4">
+      <div>
+        A month has about 90 periods of 8 hours, so {toInput(m)} a month is about {formatTokens(even)} per 8 hours if used
+        evenly. Suggested 8-hour limit: <span className="font-semibold text-[var(--lm-ink)]">{toInput(suggested)}</span> (a
+        tenth of the month), so nobody uses the whole month in one sitting.
+      </div>
+      {w !== null && w >= m ? (
+        <div className="text-[var(--lm-danger-ink,#b91c1c)]">
+          {w > m ? 'The 8-hour limit is bigger than the month, which isn’t allowed.' : 'The 8-hour limit equals the month, so it does nothing.'}
+        </div>
+      ) : w === null ? (
+        <div>With no 8-hour limit, a person can use the whole month at once.</div>
+      ) : null}
+      {w !== suggested && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onUse(toInput(suggested))}
+          className="h-22 px-8 rounded-full text-[11px] font-medium border border-[var(--lm-line)] text-[var(--lm-ink)] hover:bg-[var(--lm-chip)] disabled:opacity-50"
+        >
+          Use {toInput(suggested)}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Presets({ presets, value, onPick, disabled }: { presets: [string, string][]; value: string; onPick: (v: string) => void; disabled?: boolean }) {
   return (
     <div className="flex flex-wrap gap-4" role="group">
@@ -354,7 +402,19 @@ export default function CompanyAiAdminCard() {
       toast.error('Limits are numbers of tokens, like 500K or 2M. Leave a box empty for no limit.');
       return false;
     }
+    if (w !== null && m !== null && w > m) {
+      toast.error(`The 8-hour limit (${toInput(w)}) can't be bigger than the monthly limit (${toInput(m)}). Try ${toInput(suggestWindow(m))}.`);
+      return false;
+    }
     return [w, m];
+  };
+
+  /** Turns company AI on or off for everyone, keeping the limits that are saved */
+  const toggleEnabled = () => {
+    if (!status) return;
+    if (status.enabled && !window.confirm('Turn off company AI for everyone? Nobody can build with AI STUDIO CORE or PRO until you turn it on again.')) return;
+    run('settings', 'POST', { action: 'settings', enabled: !status.enabled, windowTokens: status.window_tokens, monthlyTokens: status.monthly_tokens }, '',
+      status.enabled ? 'Company AI is off for everyone.' : 'Company AI is on for everyone.');
   };
 
   /** Turns company AI on or off, and saves each person's limits */
@@ -566,7 +626,24 @@ export default function CompanyAiAdminCard() {
       <section className={card}>
         <div className="flex items-center justify-between">
           <h3 className={h3}>Company keys</h3>
-          <span className="text-[12px] text-[var(--lm-ink-3)]">{status.enabled ? 'On for everyone' : 'Off'}</span>
+          <div className="flex items-center gap-10">
+            <span className={`text-[12px] ${status.enabled ? 'text-[var(--lm-ok-ink,#15803d)]' : 'text-[var(--lm-ink-3)]'}`}>{status.enabled ? 'On for everyone' : 'Off for everyone'}</span>
+            {status.enabled ? (
+              <button type="button" className={button} disabled={busy !== null} onClick={toggleEnabled}>
+                {busy === 'settings' ? 'Saving…' : 'Turn off for everyone'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={primaryButton}
+                disabled={busy !== null || !anyKey || status.encryption !== 'ready'}
+                title={anyKey ? undefined : 'Save a key first'}
+                onClick={toggleEnabled}
+              >
+                {busy === 'settings' ? 'Saving…' : 'Turn on for everyone'}
+              </button>
+            )}
+          </div>
         </div>
 
         {(['primary', 'backup'] as const).map((which) => {
@@ -632,6 +709,7 @@ export default function CompanyAiAdminCard() {
             <input id="window-limit" value={windowInput} onChange={(e) => setWindowInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
             <LimitHint value={windowInput} saved={status.window_tokens} />
             <Presets presets={EIGHT_HOUR_PRESETS} value={windowInput} onPick={setWindowInput} />
+            <WindowAdvice windowValue={windowInput} monthValue={monthInput} onUse={setWindowInput} />
           </div>
           <div className="space-y-8">
             <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="month-limit">Each month, per person</label>
@@ -670,6 +748,7 @@ export default function CompanyAiAdminCard() {
             <input id="team-window" value={teamWindowInput} onChange={(e) => setTeamWindowInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
             <LimitHint value={teamWindowInput} saved={status.team_window_tokens ?? null} />
             <Presets presets={TEAM_WINDOW_PRESETS} value={teamWindowInput} onPick={setTeamWindowInput} />
+            <WindowAdvice windowValue={teamWindowInput} monthValue={teamMonthInput} onUse={setTeamWindowInput} />
             <Meter used={n(status.tokens_window)} limit={status.team_window_tokens} />
             <div className="text-[11px] text-[var(--lm-ink-3)]">
               Used now: {formatTokens(n(status.tokens_window))}
@@ -1009,6 +1088,7 @@ export default function CompanyAiAdminCard() {
                                 <input value={editWindow} onChange={(e) => setEditWindow(e.target.value)} disabled={!editCustom} className={`${field} w-full`} aria-label="Limit for any 8 hours" />
                                 {editCustom && <LimitHint value={editWindow} saved={p.custom ? p.window_tokens : undefined} />}
                                 <Presets presets={EIGHT_HOUR_PRESETS} value={editWindow} onPick={setEditWindow} disabled={!editCustom} />
+                                {editCustom && <WindowAdvice windowValue={editWindow} monthValue={editMonth} onUse={setEditWindow} />}
                               </div>
                               <div className="space-y-6">
                                 <div className="text-[12px] text-[var(--lm-ink-3)]">Each month (empty = no limit)</div>
