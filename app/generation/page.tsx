@@ -8,7 +8,7 @@ import SidebarInput from '@/components/app/generation/SidebarInput';
 import Link from 'next/link';
 import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
-import { ConnectCard, MessageActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
+import { ConnectCard, MessageActions, PromptActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
 import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
 import { ANTIGRAVITY_LIMIT } from '@/lib/ai/antigravity-limit';
 import { askToSwitchGoogle, onModelPicked } from '@/components/lovable/aiConnection';
@@ -4439,6 +4439,41 @@ Focus on the key sections and content, making it clean and modern.`;
     addChatMessage('Went back to an earlier version.', 'system');
   };
 
+  // ---------- The buttons under each prompt the person sent: Copy, Edit, Retry, Rewind ----------
+  /** Edit: the prompt (and its pictures) back in the message box; sent only when the person clicks Send */
+  const editPrompt = (msg: ChatMessage) => {
+    setWorkspaceView('app');
+    setAiChatInput((now) => (now.trim() && !now.includes(msg.content) ? `${now.trimEnd()}\n${msg.content}` : msg.content));
+    const imgs = msg.metadata?.images ?? [];
+    if (imgs.length) setChatImages((now) => [...now, ...imgs.filter((i) => !now.includes(i))].slice(0, 4));
+    if (window.matchMedia(PHONE_QUERY).matches) setMobilePane('chat');
+    setTimeout(() => {
+      const box = document.querySelector<HTMLTextAreaElement>('.lm-composer textarea');
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    }, 50);
+    toast('Prompt is in the message box', { description: 'Change it, then click Send when you’re ready.' });
+  };
+  /** Retry: the same prompt sent again, on this click */
+  const retryPrompt = (msg: ChatMessage) => {
+    if (busyNow) return;
+    sendQueued({ id: `retry-${msg.timestamp.getTime()}`, text: msg.content, images: msg.metadata?.images ?? [] });
+  };
+  /** The version from just before this prompt, when the app has changed since */
+  const versionBeforePrompt = (msg: ChatMessage) => {
+    const at = msg.timestamp.getTime();
+    const before = [...versions].reverse().find((v) => v.at < at);
+    const changedSince = versions.some((v) => v.at >= at);
+    return before && changedSince ? before : null;
+  };
+  /** Rewind: the app as it was before this prompt; later versions stay in Version history */
+  const rewindTo = (msg: ChatMessage) => {
+    const v = versionBeforePrompt(msg);
+    if (!v || busyNow) return;
+    if (!window.confirm('Go back to how the app was before this prompt? Later versions stay in Version history, so you can come back.')) return;
+    void restoreVersion(v.files);
+  };
+
   const [chatHidden, setChatHidden] = useState(false);
   const { profile: myProfile } = useLumenProfile();
   const myName = myProfile?.full_name || myProfile?.email?.split('@')[0] || '';
@@ -4866,6 +4901,13 @@ Focus on the key sections and content, making it clean and modern.`;
                       </div>
                     )}
                     <div className="lm-bubble-user px-14 py-10 text-[14px] leading-[21px] max-w-[85%] whitespace-pre-wrap">{msg.content}</div>
+                    <PromptActions
+                      text={msg.content}
+                      busy={busyNow}
+                      onEdit={() => editPrompt(msg)}
+                      onRetry={() => retryPrompt(msg)}
+                      onRewind={versionBeforePrompt(msg) ? () => rewindTo(msg) : undefined}
+                    />
                   </div>
                 );
               }

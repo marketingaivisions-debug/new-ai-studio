@@ -31,6 +31,91 @@ import { Menu, MenuItem } from './publish/parts';
 const ICON_BTN =
   'inline-flex items-center justify-center w-28 h-28 rounded-8 text-[var(--lm-ink-3)] hover:text-[var(--lm-ink)] hover:bg-[var(--lm-chip)] disabled:opacity-40 disabled:pointer-events-none transition-colors';
 
+/** Copies text: the clipboard API, or the older way where a browser blocks that */
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {
+    // blocked: fall back below
+  }
+  const box = document.createElement('textarea');
+  box.value = text;
+  box.setAttribute('readonly', '');
+  box.style.position = 'fixed';
+  box.style.opacity = '0';
+  document.body.appendChild(box);
+  box.select();
+  const ok = document.execCommand('copy');
+  box.remove();
+  if (!ok) throw new Error('copy failed');
+}
+
+// ---------- the buttons under the person's own prompt ----------
+
+/**
+ * Under each prompt the person sent: Copy, Edit (back into the message box, sent only when they click Send), Retry
+ * (sends the same prompt again, on this click) and Rewind (the app as it was before this prompt).
+ */
+export function PromptActions({
+  text,
+  onEdit,
+  onRetry,
+  onRewind,
+  busy,
+}: {
+  text: string;
+  onEdit: () => void;
+  onRetry: () => void;
+  /** Leave out when there is no earlier version to go back to */
+  onRewind?: () => void;
+  /** A build is running: Retry and Rewind wait for it */
+  busy?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await copyText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error('Couldn’t copy. Select the text and copy it instead.');
+    }
+  };
+  return (
+    <div className="flex items-center gap-2 -mr-6" role="group" aria-label="Prompt actions">
+      <button type="button" className={ICON_BTN} onClick={copy} aria-label="Copy prompt" title={copied ? 'Copied' : 'Copy'}>
+        {copied ? <Check className="w-15 h-15 text-[var(--lm-ok)]" /> : <Copy className="w-15 h-15" />}
+      </button>
+      <button type="button" className={ICON_BTN} onClick={onEdit} aria-label="Edit prompt" title="Edit: puts it back in the message box">
+        <Pencil className="w-15 h-15" />
+      </button>
+      <button
+        type="button"
+        className={ICON_BTN}
+        onClick={onRetry}
+        disabled={busy}
+        aria-label="Retry prompt"
+        title={busy ? 'Wait for the current build to finish' : 'Retry: send this prompt again'}
+      >
+        <RotateCw className="w-15 h-15" />
+      </button>
+      {onRewind && (
+        <button
+          type="button"
+          className={ICON_BTN}
+          onClick={onRewind}
+          disabled={busy}
+          aria-label="Rewind to before this prompt"
+          title={busy ? 'Wait for the current build to finish' : 'Rewind: the app as it was before this prompt'}
+        >
+          <Undo2 className="w-15 h-15" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ---------- the buttons under an AI reply ----------
 
 const FEEDBACK = 'ai-studio.chat-feedback';
@@ -78,7 +163,7 @@ export function MessageActions({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
