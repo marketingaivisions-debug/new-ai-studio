@@ -8,6 +8,7 @@ import SidebarInput from '@/components/app/generation/SidebarInput';
 import Link from 'next/link';
 import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
+import { MAX_AUTO_FIXES, chatErrorFixPrompt, errorKind, previewFixPrompt, shortError } from '@/lib/ai/error-fix';
 import { ConnectCard, MessageActions, PromptActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
 import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
 import { ANTIGRAVITY_LIMIT } from '@/lib/ai/antigravity-limit';
@@ -87,6 +88,8 @@ interface ChatMessage {
     published?: string;
     /** What AI Studio did for this reply, step by step */
     work?: WorkLog;
+    /** A fix AI Studio sent by itself, or from a Fix it button: shown as a short chip */
+    autoFix?: boolean;
   };
 }
 
@@ -2350,7 +2353,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                     {previewIssue.kind === 'missing' ? (previewIssue.parts || []).map((p) => p.split('/').pop()).join(', ') : previewIssue.detail.split('\n')[0]}
                   </div>
                 </div>
-                <button type="button" className="lm-btn lm-btn-accent !h-30 !px-10 shrink-0" onClick={askToFixPreview} title="Writes the request in the message box; you send it with Send">
+                <button type="button" className="lm-btn lm-btn-accent !h-30 !px-10 shrink-0" onClick={askToFixPreview} title="AI Studio fixes it now">
                   <Wrench className="w-13 h-13" /> Fix it
                 </button>
                 <button type="button" className="lm-ptb-btn !w-26 !h-26 shrink-0" onClick={() => setPreviewIssue(null)} aria-label="Hide this message">
@@ -2494,6 +2497,9 @@ Tip: I automatically detect and install npm packages from your code imports (lik
   // A second press of Enter while the checks below run must not send the same message twice. Sending it
   // again with another model (after switching to the person's own plan) is not a repeat.
   const sendingRef = useRef<string | null>(null);
+  // Automatic fixes (lib/ai/error-fix.ts): the next prompt sent is a fix, and how many ran in a row
+  const fixNextRef = useRef(false);
+  const autoFixCountRef = useRef(0);
   const sendChatMessage = async () => {
     const key = `${aiModel}\n${aiChatInput}`;
     if (sendingRef.current === key) return;
@@ -2578,7 +2584,10 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     }
 
     const images = chatImages;
-    addChatMessage(message, 'user', images.length ? { images } : undefined);
+    const isFix = fixNextRef.current;
+    fixNextRef.current = false;
+    if (!isFix) autoFixCountRef.current = 0;
+    addChatMessage(message, 'user', images.length || isFix ? { ...(images.length ? { images } : {}), ...(isFix ? { autoFix: true } : {}) } : undefined);
     setAiChatInput('');
     setChatImages([]);
     sendingRef.current = null;
@@ -4242,15 +4251,11 @@ Focus on the key sections and content, making it clean and modern.`;
     return () => window.removeEventListener('message', onMessage);
   }, []);
   /** The request that fixes what the preview reported; goes into the message box for the person to send */
+  /** The preview bar's Fix it: sends the fix at once */
   const askToFixPreview = () => {
     if (!previewIssue) return;
-    if (previewIssue.kind === 'missing') {
-      const list = (previewIssue.parts || []).map((p) => `- ${p.replace(/^src\//, '')}`).join('\n');
-      askNow(`The page uses parts that don't exist yet, so they show nothing:\n${list}\nCreate these files with complete content that fits the rest of the page. Keep everything else as it is.`);
-    } else {
-      askNow(`The preview shows this error. Fix it and keep everything else as it is:\n\n${previewIssue.detail}`);
-    }
-    setPreviewIssue(null);
+    addChatMessage('Fixing the error in your website…', 'system');
+    fixNow(previewFixPrompt(previewIssue), false);
   };
 
   // ---------- Chat extras: queue, Visual edits, Site published, questions, Connect (components/lovable/ChatExtras.tsx) ----------
@@ -4304,6 +4309,67 @@ Focus on the key sections and content, making it clean and modern.`;
     setAiChatInput((now) => (now.trim() ? `${now.trimEnd()}\n${item.text}` : item.text));
     if (item.images.length) setChatImages((now) => [...now, ...item.images].slice(0, 4));
   };
+  // ---------- Fixing errors: by itself for mistakes in the website, or on one click of Fix it ----------
+  /** Sends a fix request now, without Send: the one kind of prompt that goes out by itself */
+  const fixNow = (text: string, auto: boolean) => {
+    if (busyNow) return;
+    if (!auto) autoFixCountRef.current = 0;
+    fixNextRef.current = true;
+    autoFixWaitRef.current = 'sent';
+    sendQueued({ id: `fix-${Date.now()}`, text, images: [] });
+  };
+  // 'sent': a fix went out; 'checking': its build ended, waiting for the preview to say whether it works
+  const autoFixWaitRef = useRef<null | 'sent' | 'checking'>(null);
+  const capNoticeRef = useRef<string | null>(null);
+  const previewIssueRef = useRef(previewIssue);
+  previewIssueRef.current = previewIssue;
+  // A new build: what the preview said before no longer counts; it reports again once it reloads
+  useEffect(() => {
+    if (busyNow) setPreviewIssue(null);
+  }, [busyNow]);
+  // A mistake in the website that stays for a few seconds while nothing is building: fix it
+  useEffect(() => {
+    if (!previewIssue || busyNow || opening || flushing) return;
+    const t = setTimeout(() => {
+      if (autoFixCountRef.current >= MAX_AUTO_FIXES) {
+        if (capNoticeRef.current === previewIssue.detail) return;
+        capNoticeRef.current = previewIssue.detail;
+        autoFixWaitRef.current = null;
+        addChatMessage(
+          `I couldn't fix this automatically after ${MAX_AUTO_FIXES} tries. Click Fix it on the preview to try again, or tell me what you see.`,
+          'system'
+        );
+        return;
+      }
+      autoFixCountRef.current += 1;
+      capNoticeRef.current = null;
+      const what = previewIssue.kind === 'missing' ? 'some parts of the page are missing' : shortError(previewIssue.detail);
+      addChatMessage(`I found an error in your website: ${what}. Fixing it now…`, 'system');
+      fixNow(previewFixPrompt(previewIssue), true);
+    }, 3000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewIssue, busyNow, opening, flushing]);
+  // A fix's build ended: if the preview stays clean, say so
+  useEffect(() => {
+    if (busyNow) {
+      if (autoFixWaitRef.current === 'sent') autoFixWaitRef.current = 'checking';
+      return;
+    }
+    if (autoFixWaitRef.current !== 'checking') return;
+    const t = setTimeout(() => {
+      if (autoFixWaitRef.current !== 'checking') return;
+      autoFixWaitRef.current = null;
+      if (!previewIssueRef.current) addChatMessage('Fixed. Your website works again.', 'system');
+    }, 10_000);
+    return () => clearTimeout(t);
+  }, [busyNow]);
+  /** The last prompt the person sent before message number idx, sent again */
+  const retryBefore = (idx: number) => {
+    const prev = [...chatMessages.slice(0, idx)].reverse().find((m) => m.type === 'user');
+    if (prev) retryPrompt(prev);
+  };
+
   /** A suggestion or answer: into the message box, sent when the person clicks Send */
   const sendOrQueue = (text: string) => askNow(text);
 
@@ -4900,14 +4966,20 @@ Focus on the key sections and content, making it clean and modern.`;
                         ))}
                       </div>
                     )}
+                    {msg.metadata?.autoFix ? (
+                      <div className="lm-bubble-user px-12 py-8 text-[13px] inline-flex items-center gap-6" title={msg.content}>
+                        <Wrench className="w-13 h-13" /> Fix the error
+                      </div>
+                    ) : (
                     <div className="lm-bubble-user px-14 py-10 text-[14px] leading-[21px] max-w-[85%] whitespace-pre-wrap">{msg.content}</div>
-                    <PromptActions
+                    )}
+                    {!msg.metadata?.autoFix && <PromptActions
                       text={msg.content}
                       busy={busyNow}
                       onEdit={() => editPrompt(msg)}
                       onRetry={() => retryPrompt(msg)}
                       onRewind={versionBeforePrompt(msg) ? () => rewindTo(msg) : undefined}
-                    />
+                    />}
                   </div>
                 );
               }
@@ -4945,6 +5017,43 @@ Focus on the key sections and content, making it clean and modern.`;
                         </button>
                       </div>
                     )}
+                    {!msg.content.startsWith(ANTIGRAVITY_LIMIT) && (() => {
+                      const kind = errorKind(msg.content);
+                      const later = chatMessages.slice(idx + 1).some((m) => m.type === 'user');
+                      if (later) return null;
+                      return (
+                        <div className="mt-10 flex flex-wrap gap-8">
+                          {kind === 'reconnect' && (
+                            <button type="button" className="lm-btn lm-btn-outline !h-32" onClick={() => openMore('ai')}>
+                              Reconnect AI
+                            </button>
+                          )}
+                          {kind === 'limit' && (
+                            <button type="button" className="lm-btn lm-btn-outline !h-32" onClick={() => openMore('ai')}>
+                              Choose another AI
+                            </button>
+                          )}
+                          {kind !== 'limit' && (
+                            <button type="button" className="lm-btn lm-btn-outline !h-32" disabled={busyNow} onClick={() => retryBefore(idx)}>
+                              <RotateCcw className="w-13 h-13" /> Retry
+                            </button>
+                          )}
+                          {kind === 'retry' && (
+                            <button
+                              type="button"
+                              className="lm-btn lm-btn-accent !h-32"
+                              disabled={busyNow}
+                              onClick={() => {
+                                addChatMessage('Fixing this error…', 'system');
+                                fixNow(chatErrorFixPrompt(msg.content), false);
+                              }}
+                            >
+                              <Wrench className="w-13 h-13" /> Fix it
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               }
