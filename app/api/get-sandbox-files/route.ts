@@ -16,6 +16,7 @@ export async function GET(request: NextRequest) {
     // "No active sandbox", so file sync and edit recovery after a restart did not work.
     // Only the signed-in person's own sandbox.
     const me = sandboxManager.person(who.owner);
+    await sandboxManager.revive(who.owner).catch(() => {});
     const provider = sandboxManager.getProvider(who.owner);
     if (!provider) {
       return NextResponse.json({

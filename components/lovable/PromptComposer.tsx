@@ -1,6 +1,6 @@
 'use client';
 
-import { ClipboardEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { ClipboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { ArrowUp, ChevronRight, ImagePlus, Images, Link2, ListPlus, Loader2, MousePointerClick, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { imageDataUrl, IMAGE_TYPES, MAX_PROMPT_IMAGES, shrinkImage, type PromptImage } from '@/lib/ai/prompt-images';
@@ -45,7 +45,7 @@ export default function PromptComposer({
   /** Pictures attached to this prompt; give both to show the + menu */
   images?: PromptImage[];
   onImagesChange?: (images: PromptImage[]) => void;
-  /** While the AI is working, Enter puts the message in the queue instead */
+  /** While the AI is working, the button keeps the message for later instead */
   onQueue?: () => void;
   /** Pictures used earlier in this project, offered under Media library */
   library?: PromptImage[];
@@ -196,12 +196,7 @@ export default function PromptComposer({
     else if (canQueue) onQueue!();
   };
 
-  const handleKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      go();
-    }
-  };
+  // A prompt only ever goes out with a click on the Send button: Enter starts a new line
 
   const addLink = () => {
     let url = link.trim();
@@ -285,7 +280,6 @@ export default function PromptComposer({
         ref={ref}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        onKeyDown={handleKey}
         onPaste={handlePaste}
         placeholder={listening ? 'Listening… speak your request' : placeholder}
         rows={1}
@@ -436,8 +430,8 @@ export default function PromptComposer({
           className="lm-btn-send"
           onClick={go}
           disabled={!canSend && !canQueue}
-          aria-label={canQueue ? 'Add to queue' : busy ? 'Working' : 'Send'}
-          title={canQueue ? 'Add to the queue: sent when AI Studio is done (Enter)' : busy ? 'AI Studio is working… type your next message to queue it' : 'Send (Enter)'}
+          aria-label={canQueue ? 'Keep for later' : busy ? 'Working' : 'Send'}
+          title={canQueue ? 'Keep for later: you send it yourself when AI Studio is done' : busy ? 'AI Studio is working… type your next message and keep it for later' : 'Send'}
         >
           {canQueue ? <ListPlus className="w-16 h-16" strokeWidth={2.25} /> : busy ? <Square className="w-12 h-12 fill-current" /> : <ArrowUp className="w-16 h-16" strokeWidth={2.5} />}
         </button>

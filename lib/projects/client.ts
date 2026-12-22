@@ -119,6 +119,31 @@ export async function saveProject(opts: { projectId: string | null; name: string
   return data as { id: string; fileCount: number };
 }
 
+/** One chat message as a project keeps it (app/api/projects/chat/route.ts) */
+export interface SavedChatMessage {
+  type: 'user' | 'ai' | 'system' | 'file-update' | 'command' | 'error';
+  content: string;
+  at: string;
+  meta?: { appliedFiles?: string[]; isEdit?: boolean; suggestions?: string[]; published?: string; answered?: string; question?: { text: string; options: string[] }; pictures?: number };
+}
+
+/** The chat saved with a project; empty when there is none (or the database can't keep chats yet) */
+export async function loadProjectChat(projectId: string): Promise<SavedChatMessage[]> {
+  const res = await fetch(`/api/projects/chat?id=${encodeURIComponent(projectId)}`, { cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  return res.ok && Array.isArray(data?.chat) ? data.chat : [];
+}
+
+/** Keeps the project's chat as it is now. Quietly does nothing when it can't. */
+export async function saveProjectChat(projectId: string, chat: SavedChatMessage[]) {
+  await fetch('/api/projects/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, chat }),
+    keepalive: JSON.stringify(chat).length < 60_000,
+  }).catch(() => {});
+}
+
 /** Writes a saved project into the builder's sandbox. `replace` also removes files the project no longer has. */
 export async function restoreProject(projectId: string, opts: { replace?: boolean; /** The preview it goes into */ sandboxId?: string | null } = {}) {
   const res = await fetch('/api/projects/restore', {

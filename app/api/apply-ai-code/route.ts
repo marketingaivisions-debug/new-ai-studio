@@ -152,6 +152,7 @@ export async function POST(request: NextRequest) {
     
     // The caller's own sandbox, and the state that belongs to it
     // (any: the code below also handles the older raw sandbox objects)
+    await sandboxManager.revive(who.owner).catch(() => {});
     const sandbox: any = sandboxManager.getProvider(who.owner);
     const trackedFiles = me.existingFiles;
     const fileCache = me.sandboxState?.fileCache ?? null;

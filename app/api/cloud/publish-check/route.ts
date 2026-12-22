@@ -19,6 +19,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function POST(request: NextRequest) {
   const who = await sandboxOwnerForRequest(request);
   if (!who.ok) return ownerDenied(who);
+  await sandboxManager.revive(who.owner).catch(() => {});
   const provider = sandboxManager.getProvider(who.owner);
   if (!provider) return NextResponse.json({ error: 'The preview isn’t running.' }, { status: 400 });
 

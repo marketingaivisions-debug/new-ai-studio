@@ -37,7 +37,7 @@ export async function GET() {
       sandboxProvider,
       sandboxConfigured: SandboxFactory.isProviderAvailable(sandboxProvider),
       sandboxTimeoutMinutes:
-        sandboxProvider === 'e2b' ? appConfig.e2b.timeoutMinutes : appConfig.vercelSandbox.timeoutMinutes,
+        sandboxProvider === 'studio' ? 12 * 60 : appConfig.vercelSandbox.timeoutMinutes,
       webScraping: isSet(process.env.FIRECRAWL_API_KEY),
     },
   });

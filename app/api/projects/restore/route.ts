@@ -115,12 +115,17 @@ export async function POST(request: NextRequest) {
         packages = Object.keys({ ...(pkg.dependencies || {}) }).filter((n) => PACKAGE_NAME.test(n) && !base.includes(n)).slice(0, 40);
       } catch {}
     }
-    if (packages.length) {
-      const result = await provider.installPackages(packages);
-      if (!result?.success) console.warn('[projects/restore] package install:', result?.stderr);
+    const ownPreview = provider.getSandboxInfo()?.provider === 'studio';
+    if (ownPreview && packageJson) {
+      // AI Studio's own preview takes the project's packages with their versions; nothing to install or wait for
+      await provider.writeFile('package.json', packageJson);
+    } else {
+      if (packages.length) {
+        const result = await provider.installPackages(packages);
+        if (!result?.success) console.warn('[projects/restore] package install:', result?.stderr);
+      }
+      await pageAnswers(provider.getSandboxUrl());
     }
-
-    await pageAnswers(provider.getSandboxUrl());
 
     // The AI reads the app from here, so the first change after reopening already knows every file
     const cache = me.provider === provider ? me.sandboxState?.fileCache : null;

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { authForRequest } from '@/lib/auth/server';
 import { readProjectFiles, refreshThumbnail } from '@/lib/projects/server';
+import { serverPreviewUrl } from '@/lib/preview/store';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -21,6 +22,7 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Sign in again to save your project.' }, { status: 401 });
 
   // The app in this person's own sandbox (keyed by the user id the sign-in service just confirmed)
+  await sandboxManager.revive(user.id).catch(() => {});
   const provider = sandboxManager.getProvider(user.id);
   if (!provider) return NextResponse.json({ error: 'There is no app to save yet.' }, { status: 400 });
 
@@ -63,7 +65,8 @@ export async function POST(request: NextRequest) {
 
     if (me.provider === provider) me.projectId = id;
 
-    const url = provider.getSandboxUrl?.();
+    const address = provider.getSandboxUrl?.();
+    const url = address ? serverPreviewUrl(address) : null;
     if (url) {
       // Give the preview a moment to reload with the new code, then take its picture
       const savedId = id!;

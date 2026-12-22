@@ -9,6 +9,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const me = sandboxManager.person(who.owner);
+    await sandboxManager.revive(who.owner).catch(() => {});
     const provider = sandboxManager.getProvider(who.owner);
     const sandboxExists = !!provider;
 

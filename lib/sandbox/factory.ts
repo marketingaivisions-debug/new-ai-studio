@@ -1,5 +1,5 @@
 import { SandboxProvider, SandboxProviderConfig } from './types';
-import { E2BProvider } from './providers/e2b-provider';
+import { StudioProvider } from './providers/studio-provider';
 import { VercelProvider } from './providers/vercel-provider';
 import { LocalProvider } from './providers/local-provider';
 
@@ -7,24 +7,23 @@ const isSet = (v?: string) => !!v && !v.startsWith('your_') && v !== 'auto_gener
 
 export class SandboxFactory {
   /**
-   * Which provider to use: SANDBOX_PROVIDER if set; otherwise whichever cloud provider
-   * has credentials; otherwise the local sandbox (only when not running on Vercel,
-   * where there is no persistent machine to run it on).
+   * Which preview to use. AI Studio's own preview ("studio") is the default everywhere: it needs no outside
+   * account and no program per person. SANDBOX_PROVIDER=vercel or =local picks one of the older kinds; the
+   * old "e2b" setting is read as "studio", since E2B is no longer used.
    */
   static resolveProvider(): string {
     const explicit = process.env.SANDBOX_PROVIDER?.trim().toLowerCase();
-    if (explicit) return explicit;
-    if (isSet(process.env.E2B_API_KEY)) return 'e2b';
-    if (isSet(process.env.VERCEL_OIDC_TOKEN) || isSet(process.env.VERCEL_TOKEN)) return 'vercel';
-    return process.env.VERCEL ? 'vercel' : 'local';
+    if (explicit === 'vercel' || explicit === 'local') return explicit;
+    return 'studio';
   }
 
   static create(provider?: string, config?: SandboxProviderConfig): SandboxProvider {
-    const selectedProvider = provider || SandboxFactory.resolveProvider();
+    const selectedProvider = (provider || SandboxFactory.resolveProvider()).toLowerCase();
 
-    switch (selectedProvider.toLowerCase()) {
+    switch (selectedProvider) {
+      case 'studio':
       case 'e2b':
-        return new E2BProvider(config || {});
+        return new StudioProvider(config || {});
 
       case 'vercel':
         return new VercelProvider(config || {});
@@ -33,18 +32,18 @@ export class SandboxFactory {
         return new LocalProvider(config || {});
 
       default:
-        throw new Error(`Unknown sandbox provider: ${selectedProvider}. Supported providers: e2b, vercel, local`);
+        throw new Error(`Unknown preview kind: ${selectedProvider}. Supported: studio, vercel, local`);
     }
   }
 
   static getAvailableProviders(): string[] {
-    return ['e2b', 'vercel', 'local'];
+    return ['studio', 'vercel', 'local'];
   }
 
   static isProviderAvailable(provider: string): boolean {
     switch (provider.toLowerCase()) {
-      case 'e2b':
-        return isSet(process.env.E2B_API_KEY);
+      case 'studio':
+        return true;
 
       case 'vercel':
         // Vercel can use OIDC (automatic) or PAT

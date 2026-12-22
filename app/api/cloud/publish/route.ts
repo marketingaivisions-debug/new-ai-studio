@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
   // The app in the signed-in person's own sandbox (their user id as the sign-in service confirms it)
   const who = await sandboxOwnerForRequest(request);
   if (!who.ok) return ownerDenied(who);
+  await sandboxManager.revive(who.owner).catch(() => {});
   const provider = sandboxManager.getProvider(who.owner);
   if (!provider) return NextResponse.json({ error: 'There is no app to publish yet. Build something first.' }, { status: 400 });
 

@@ -603,7 +603,7 @@ function CommentBubble({ at, onClose, onSend }: { at: { el: PickedElement; x: nu
         }}
       />
       <button type="submit" className="lm-btn lm-btn-accent !h-30 self-end" disabled={!text.trim()}>
-        <Send className="w-13 h-13" /> Send
+        <Send className="w-13 h-13" /> Add to message
       </button>
     </form>
   );
@@ -701,7 +701,7 @@ function DrawLayer({ onCancel, onSend }: { onCancel: () => void; onSend: (note: 
             <Trash2 className="w-14 h-14" />
           </button>
         )}
-        <button type="submit" className="lm-btn lm-btn-accent !h-32 !px-10" disabled={!note.trim()} aria-label="Send">
+        <button type="submit" className="lm-btn lm-btn-accent !h-32 !px-10" disabled={!note.trim()} aria-label="Add to message" title="Add to your message (you send it with Send)">
           <Send className="w-14 h-14" />
         </button>
       </form>

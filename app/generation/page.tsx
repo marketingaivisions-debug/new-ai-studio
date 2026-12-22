@@ -15,7 +15,7 @@ import { askToSwitchGoogle, onModelPicked } from '@/components/lovable/aiConnect
 import { buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
-import { ArrowLeft, Box, Code2, ExternalLink, Globe, History, Monitor, MessageSquare, PanelLeft, Plus, RefreshCw, RotateCcw, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2 } from 'lucide-react';
+import { ArrowLeft, Box, Code2, ExternalLink, Globe, History, Monitor, MessageSquare, PanelLeft, Plus, RefreshCw, RotateCcw, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2, Wrench, X as LmX } from 'lucide-react';
 import PreviewToolbar from '@/components/lovable/PreviewToolbar';
 import PublishDialog from '@/components/lovable/PublishDialog';
 import PublishPopover from '@/components/lovable/PublishPopover';
@@ -28,7 +28,7 @@ import { LiveWork, WorkSummary } from '@/components/lovable/WorkLog';
 import { beginWork, endWork, workFromStream, workStep, type WorkLog } from '@/lib/ai/work-log';
 import { bringPublicValues, hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
 import { imageDataUrl, type PromptImage } from '@/lib/ai/prompt-images';
-import { linkProjectSite, lookUpProject, nameFromPrompt, notifyProjectsChanged, peekProject, renameProject, restoreProject, saveProject } from '@/lib/projects/client';
+import { linkProjectSite, loadProjectChat, lookUpProject, nameFromPrompt, notifyProjectsChanged, peekProject, renameProject, restoreProject, saveProject, saveProjectChat, type SavedChatMessage } from '@/lib/projects/client';
 import ProjectMenu from '@/components/lovable/ProjectMenu';
 import OpeningProject, { type OpenStep } from '@/components/lovable/OpeningProject';
 import { toast } from 'sonner';
@@ -88,6 +88,32 @@ interface ChatMessage {
     /** What AI Studio did for this reply, step by step */
     work?: WorkLog;
   };
+}
+
+/** What a project keeps of its chat: the person's messages, AI Studio's answers and the files it changed */
+const KEPT_TYPES = new Set<ChatMessage['type']>(['user', 'ai', 'file-update']);
+function chatToSave(messages: ChatMessage[]): SavedChatMessage[] {
+  return messages
+    .filter((m) => KEPT_TYPES.has(m.type) && m.content.trim())
+    .map((m) => {
+      const md = m.metadata;
+      const meta: SavedChatMessage['meta'] = {};
+      if (md?.appliedFiles?.length) meta.appliedFiles = md.appliedFiles;
+      if (md?.isEdit) meta.isEdit = true;
+      if (md?.suggestions?.length) meta.suggestions = md.suggestions;
+      if (md?.published) meta.published = md.published;
+      if (md?.question) meta.question = md.question;
+      if (md?.answered) meta.answered = md.answered;
+      if (md?.images?.length) meta.pictures = md.images.length;
+      return { type: m.type, content: m.content, at: new Date(m.timestamp).toISOString(), ...(Object.keys(meta).length ? { meta } : {}) };
+    });
+}
+function chatFromSaved(saved: SavedChatMessage[]): ChatMessage[] {
+  return saved.map((s) => {
+    const { pictures, ...rest } = s.meta ?? {};
+    const note = pictures ? `\n\n(${pictures === 1 ? 'A picture was' : `${pictures} pictures were`} attached)` : '';
+    return { type: s.type, content: s.content + (s.type === 'user' ? note : ''), timestamp: new Date(s.at), metadata: Object.keys(rest).length ? rest : undefined };
+  });
 }
 
 /** The first line of every new chat */
@@ -310,6 +336,23 @@ function AISandboxPage() {
   const [initDone, setInitDone] = useState(false);
   const [showStream, setShowStream] = useState(false);
 
+  // The project whose chat is on screen and may be saved: set once a project's saved chat is loaded,
+  // or when a project is made from this chat. Until then nothing is saved, so a chat never wipes another.
+  const chatReadyRef = useRef<string | null>(null);
+  const savedChatRef = useRef('');
+  useEffect(() => {
+    if (!projectId || opening || chatReadyRef.current !== projectId) return;
+    const chat = chatToSave(chatMessages);
+    const stamp = `${projectId}:${JSON.stringify(chat)}`;
+    if (stamp === savedChatRef.current) return;
+    const t = setTimeout(() => {
+      if (chatReadyRef.current !== projectId) return;
+      savedChatRef.current = stamp;
+      void saveProjectChat(projectId, chat);
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [chatMessages, projectId, opening]);
+
   // Latest values for the project save, which runs from inside long-lived callbacks
   const projectInfoRef = useRef({ chatMessages, homeUrlInput, projectName });
   projectInfoRef.current = { chatMessages, homeUrlInput, projectName };
@@ -354,6 +397,8 @@ function AISandboxPage() {
       // Another project was started meanwhile: this save was still the old one's
       if (savedProjectRef.current !== st) return true;
       if (result.id !== st.id) {
+        // A project made from this chat: the chat on screen is its own, so it is kept from now on
+        if (!st.id) chatReadyRef.current = result.id;
         st.id = result.id;
         setProjectId(result.id);
         setProjectName(name);
@@ -394,8 +439,15 @@ function AISandboxPage() {
   /** Puts a saved project into this preview. Throws when that fails. */
   const loadSavedProject = async (id: string, sandbox: { sandboxId: string; url: string; reused?: boolean }) => {
     const st = savedProjectRef.current;
-    const p = await restoreProject(id, { sandboxId: sandbox.sandboxId, replace: !!sandbox.reused });
+    chatReadyRef.current = null;
+    const [p, chat] = await Promise.all([
+      restoreProject(id, { sandboxId: sandbox.sandboxId, replace: !!sandbox.reused }),
+      loadProjectChat(id).catch(() => null),
+    ]);
     if (savedProjectRef.current !== st) return;
+    // The conversation comes back with the code; only a chat that failed to load is never written over
+    if (chat?.length) setChatMessages((now) => [...now.filter((m) => !KEPT_TYPES.has(m.type)), ...chatFromSaved(chat), ...now.filter((m) => KEPT_TYPES.has(m.type))].slice(-400));
+    if (chat) chatReadyRef.current = id;
     st.prompt = p.prompt;
     st.linkedSite = p.siteId;
     setProjectName(p.name);
@@ -975,15 +1027,18 @@ function AISandboxPage() {
     if (fitted !== aiModel) setAiModel(fitted);
   }, [aiAccess, aiModel]);
 
-  // Send the waiting message once the model has switched (to the subscription, or picked in the AI tab)
+  // The message that was held back stays in the box once an AI is connected; the person sends it with Send
+  const readyToSend = () => {
+    setWorkspaceView('app');
+    toast.success('AI connected', { description: 'Your message is still in the box. Click Send when you’re ready.' });
+  };
   useEffect(() => {
     const switchedForUs = resendWithModelRef.current === aiModel;
     const pickedSubscription = waitingForKeyRef.current && isSubscriptionModel(aiModel);
     if ((switchedForUs || pickedSubscription) && aiChatInput.trim()) {
       resendWithModelRef.current = null;
       waitingForKeyRef.current = false;
-      setWorkspaceView('app');
-      sendChatMessage();
+      readyToSend();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiModel]);
@@ -992,13 +1047,12 @@ function AISandboxPage() {
   useEffect(() => {
     if (storedClaudeKey && waitingForKeyRef.current && aiChatInput.trim()) {
       waitingForKeyRef.current = false;
-      setWorkspaceView('app');
-      sendChatMessage();
+      readyToSend();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storedClaudeKey]);
 
-  // Send the queued home-page prompt once the sandbox is ready (or setup finished)
+  // The prompt the person sent with the Send button on the home page goes out once this page is set up
   useEffect(() => {
     // Wait for this page's own setup (which creates the new project's sandbox); an earlier
     // sandboxData can be the previous project's, and sending then mixes the two projects.
@@ -1009,7 +1063,7 @@ function AISandboxPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingInitialPrompt, sandboxData, initDone, aiChatInput]);
 
-  // Send the message that waited for the project to open
+  // The message the person sent with Send while the project was opening goes out once it is open
   useEffect(() => {
     if (!sendWhenOpen || opening) return;
     setSendWhenOpen(false);
@@ -1766,23 +1820,10 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                 // Remove any existing onload handler
                 iframeRef.current.onload = null;
                 
-                // Navigate directly
+                // Navigate directly. The preview is built fresh on every load and is walled off from this
+                // page (its content can't be read from here), so one reload is all it takes.
                 iframeRef.current.src = urlWithTimestamp;
-                
-                // Wait a bit and check if it loaded
-                await new Promise(resolve => setTimeout(resolve, 2000));
-                
-                // Try to access the iframe content to verify it loaded
-                try {
-                  const iframeDoc = iframeRef.current.contentDocument || iframeRef.current.contentWindow?.document;
-                  if (iframeDoc && iframeDoc.readyState === 'complete') {
-                    console.log('[applyGeneratedCode] Iframe loaded successfully');
-                    return;
-                  }
-                } catch {
-                  console.log('[applyGeneratedCode] Cannot access iframe content (CORS), assuming loaded');
-                  return;
-                }
+                return;
               } catch (e) {
                 console.error('[applyGeneratedCode] Direct navigation failed:', e);
               }
@@ -2259,7 +2300,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
               title="App preview"
               allow="clipboard-write"
               // Links and payment pages the app opens get a normal tab of their own
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
+              // No allow-same-origin: the app runs walled off from AI Studio (no access to its sign-in or storage)
+              sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
             />
 
             {/* Select, type over text, draw and comment on the app (components/lovable/PreviewToolbar.tsx) */}
@@ -2275,6 +2317,27 @@ Tip: I automatically detect and install npm packages from your code imports (lik
               />
             )}
             
+            {/* What the preview reported: missing parts or a mistake, with a button that writes the fix request */}
+            {previewIssue && !opening && !generationProgress.isGenerating && (!codeApplicationState.stage || codeApplicationState.stage === 'complete') && (
+              <div role="status" className="absolute top-12 left-12 right-12 z-20 flex items-start gap-10 px-12 py-10 rounded-12 border border-[var(--lm-line-2)] bg-[var(--lm-surface)] shadow-[0_6px_24px_rgba(0,0,0,0.12)] text-[13px] leading-[19px]">
+                <AlertTriangle className="w-16 h-16 mt-2 shrink-0 text-[var(--lm-warn,#d97706)]" />
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold text-[var(--lm-ink)]">
+                    {previewIssue.kind === 'missing' ? 'Some parts of this page aren’t written yet' : 'The preview found a mistake in the code'}
+                  </div>
+                  <div className="text-[var(--lm-ink-3)] truncate" title={previewIssue.detail}>
+                    {previewIssue.kind === 'missing' ? (previewIssue.parts || []).map((p) => p.split('/').pop()).join(', ') : previewIssue.detail.split('\n')[0]}
+                  </div>
+                </div>
+                <button type="button" className="lm-btn lm-btn-accent !h-30 !px-10 shrink-0" onClick={askToFixPreview} title="Writes the request in the message box; you send it with Send">
+                  <Wrench className="w-13 h-13" /> Fix it
+                </button>
+                <button type="button" className="lm-ptb-btn !w-26 !h-26 shrink-0" onClick={() => setPreviewIssue(null)} aria-label="Hide this message">
+                  <LmX className="w-13 h-13" />
+                </button>
+              </div>
+            )}
+
             {/* A new build: the preview shows the page being put together instead of the empty starter app */}
             {!generationProgress.isEdit &&
               (generationProgress.isGenerating || (codeApplicationState.stage && codeApplicationState.stage !== 'complete')) && (
@@ -2947,7 +3010,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         
         const link = document.createElement('a');
         link.href = data.dataUrl;
-        link.download = data.fileName || 'e2b-project.zip';
+        link.download = data.fileName || 'ai-studio-project.zip';
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -4090,12 +4153,19 @@ Focus on the key sections and content, making it clean and modern.`;
 
   const unreadChats = useUnreadChats(backendId);
   /** What the pages of the More area can see and do here */
-  // The edit toolbar's requests go straight to the chat and are sent at once
+  // Requests from the edit toolbar, suggestions and answers go into the message box. A prompt is only ever
+  // sent when the person clicks Send.
   const pendingSendRef = useRef<string | null>(null);
   const askNow = useCallback((text: string) => {
-    pendingSendRef.current = text;
     setWorkspaceView('app');
-    setAiChatInput(text);
+    setAiChatInput((now) => (now.trim() && !now.includes(text) ? `${now.trimEnd()}\n${text}` : text));
+    if (window.matchMedia(PHONE_QUERY).matches) setMobilePane('chat');
+    setTimeout(() => {
+      const box = document.querySelector<HTMLTextAreaElement>('.lm-composer textarea');
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    }, 50);
+    toast('Added to your message', { description: 'Check it, then click Send when you’re ready.' });
   }, [setWorkspaceView]);
   useEffect(() => {
     if (pendingSendRef.current && aiChatInput === pendingSendRef.current) {
@@ -4104,6 +4174,37 @@ Focus on the key sections and content, making it clean and modern.`;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiChatInput]);
+
+  // ---------- What the preview reports about itself: parts that are missing, or a mistake in the code ----------
+  const [previewIssue, setPreviewIssue] = useState<{ kind: 'missing' | 'error'; detail: string; parts?: string[] } | null>(null);
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data;
+      if (!d || d.source !== 'ai-studio' || !iframeRef.current || e.source !== iframeRef.current.contentWindow) return;
+      if (d.type === 'preview-status') {
+        // Every fresh load of the page reports here first, so an earlier problem is cleared
+        const parts: string[] = Array.isArray(d.missing) ? d.missing.filter((m: unknown) => typeof m === 'string').slice(0, 12) : [];
+        setPreviewIssue(parts.length ? { kind: 'missing', parts, detail: parts.join(', ') } : null);
+      } else if (d.type === 'build-error' && typeof d.message === 'string') {
+        setPreviewIssue({ kind: 'error', detail: d.message.slice(0, 3000) });
+      } else if (d.type === 'runtime-error' && typeof d.message === 'string') {
+        setPreviewIssue((now) => (now?.kind === 'error' ? now : { kind: 'error', detail: d.message.slice(0, 1500) }));
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+  /** The request that fixes what the preview reported; goes into the message box for the person to send */
+  const askToFixPreview = () => {
+    if (!previewIssue) return;
+    if (previewIssue.kind === 'missing') {
+      const list = (previewIssue.parts || []).map((p) => `- ${p.replace(/^src\//, '')}`).join('\n');
+      askNow(`The page uses parts that don't exist yet, so they show nothing:\n${list}\nCreate these files with complete content that fits the rest of the page. Keep everything else as it is.`);
+    } else {
+      askNow(`The preview shows this error. Fix it and keep everything else as it is:\n\n${previewIssue.detail}`);
+    }
+    setPreviewIssue(null);
+  };
 
   // ---------- Chat extras: queue, Visual edits, Site published, questions, Connect (components/lovable/ChatExtras.tsx) ----------
   const busyNow = generationProgress.isGenerating || sendWhenOpen || (!!codeApplicationState.stage && codeApplicationState.stage !== 'complete');
@@ -4129,13 +4230,7 @@ Focus on the key sections and content, making it clean and modern.`;
     setChatImages(item.images);
     setAiChatInput(item.text);
   };
-  // The next queued message goes out once AI Studio is done
-  useEffect(() => {
-    if (busyNow || opening || flushing || !queue.length) return;
-    const t = setTimeout(() => sendQueued(queue[0]), 700);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busyNow, opening, flushing, queue]);
+  // Messages kept for later wait in their list: each one goes out only when the person clicks its Send button
   useEffect(() => {
     if (!flushing) return;
     if (busyNow) {
@@ -4162,11 +4257,8 @@ Focus on the key sections and content, making it clean and modern.`;
     setAiChatInput((now) => (now.trim() ? `${now.trimEnd()}\n${item.text}` : item.text));
     if (item.images.length) setChatImages((now) => [...now, ...item.images].slice(0, 4));
   };
-  /** Send now, or queue it while AI Studio is working */
-  const sendOrQueue = (text: string) => {
-    if (busyNow) queueMessage(text, []);
-    else askNow(text);
-  };
+  /** A suggestion or answer: into the message box, sent when the person clicks Send */
+  const sendOrQueue = (text: string) => askNow(text);
 
   // Visual edits: the chat's button and the preview's Select tool
   const [visualOn, setVisualOn] = useState(false);

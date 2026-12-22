@@ -28,6 +28,7 @@ export async function POST(request: NextRequest) {
       }, { status: 400 });
     }
 
+    await sandboxManager.revive(who.owner).catch(() => {});
     const provider = sandboxManager.getProvider(who.owner);
     if (!provider) {
       return NextResponse.json({

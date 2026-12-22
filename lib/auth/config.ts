@@ -43,6 +43,8 @@ export function isPublicPath(pathname: string) {
     pathname === '/terms' ||
     pathname === '/privacy' ||
     pathname.startsWith('/auth/') ||
+    // App previews: their long random address is the key, and the page runs locked away from AI Studio
+    /^\/preview\/pv[0-9a-f]{30}(\/|$)/.test(pathname) ||
     pathname.startsWith('/_next/') ||
     pathname === '/favicon.ico' ||
     /\.(png|jpe?g|gif|svg|webp|ico|woff2?|ttf|css|js|map|txt)$/.test(pathname)

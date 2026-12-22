@@ -89,6 +89,7 @@ export async function POST(request: NextRequest) {
 
   try {
     // Only the signed-in person's own app
+    await sandboxManager.revive(who.owner).catch(() => {});
     const provider = sandboxManager.getProvider(who.owner);
     if (!provider) {
       return NextResponse.json({ success: false, error: 'No active sandbox. Build something first, then export.' }, { status: 400 });

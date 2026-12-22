@@ -180,11 +180,11 @@ function Preview() {
   const { sandbox, download } = useMore();
   const { config } = useAiConfig();
   const kind = config?.cloud.sandboxProvider;
-  const provider = kind === 'e2b' ? 'E2B' : kind === 'local' ? 'This computer' : kind ? 'Vercel Sandbox' : '';
+  const provider = kind === 'studio' ? 'Built into AI Studio' : kind === 'local' ? 'This computer' : kind ? 'Vercel Sandbox' : '';
   return (
     <Card
       title="Preview server"
-      sub={`Runs your app while you build it.${provider ? ` ${provider}${kind !== 'local' ? `, sleeps after ${config!.cloud.sandboxTimeoutMinutes} minutes without use` : ''}.` : ''}`}
+      sub={`Runs your app while you build it.${provider ? ` ${provider}${kind !== 'local' && kind !== 'studio' ? `, sleeps after ${config!.cloud.sandboxTimeoutMinutes} minutes without use` : ''}.` : ''}`}
       right={<Pill tone={sandbox.id ? 'ok' : 'off'}>{sandbox.id ? 'Running' : sandbox.loading ? 'Starting…' : 'Stopped'}</Pill>}
     >
       <div className="mt-6 divide-y divide-[var(--lm-line)]">
@@ -227,7 +227,7 @@ function Services() {
   return (
     <Card title="Services" sub="What this AI Studio can use.">
       <div className="mt-6 -mb-8 divide-y divide-[var(--lm-line)]">
-        <Row icon={<Server className="w-15 h-15" />} title="Preview servers" sub={kind === 'local' ? 'Run on this computer, no account needed' : kind === 'e2b' ? 'E2B' : 'Vercel Sandbox'} right={<Pill tone={on ? 'ok' : 'off'}>{on ? 'Ready' : 'Not set up'}</Pill>} />
+        <Row icon={<Server className="w-15 h-15" />} title="Preview servers" sub={kind === 'local' ? 'Run on this computer, no account needed' : kind === 'studio' ? 'Built into AI Studio, nothing to set up' : 'Vercel Sandbox'} right={<Pill tone={on ? 'ok' : 'off'}>{on ? 'Ready' : 'Not set up'}</Pill>} />
         <Row icon={<Globe className="w-15 h-15" />} title="Copying a website’s design" sub="Firecrawl" right={<Pill tone={scraping ? 'ok' : 'off'}>{scraping ? 'Ready' : 'Not set up'}</Pill>} />
         <Row icon={<Database className="w-15 h-15" />} title="Database, sign-in and files" sub={ownSupabase ? 'Your own Supabase project' : 'Studio Cloud'} right={<Pill tone={ownSupabase || backendId ? 'ok' : 'off'}>{ownSupabase || backendId ? 'On' : 'Off'}</Pill>} />
       </div>

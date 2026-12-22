@@ -1,5 +1,7 @@
 import type { SandboxProvider } from './types';
 import { SandboxFactory } from './factory';
+import { StudioProvider } from './providers/studio-provider';
+import { ownerPreview, rememberOwnerPreview } from '@/lib/preview/store';
 import type { SandboxState } from '@/types/sandbox';
 import type { ConversationState } from '@/types/conversation';
 
@@ -22,6 +24,10 @@ import type { ConversationState } from '@/types/conversation';
 
 export const DEFAULT_MAX_ACTIVE = 10;
 export const DEFAULT_IDLE_MINUTES = 30;
+// AI Studio's own previews are only files in memory, so many more fit and they can wait much longer
+const STUDIO_MAX_ACTIVE = 2000;
+const STUDIO_IDLE_MINUTES = 12 * 60;
+const usesStudio = () => SandboxFactory.resolveProvider() === 'studio';
 const SWEEP_EVERY_MS = 60_000;
 /** A running sandbox is only opened again when there is still this much time to work in it */
 const REUSE_NEEDS_MS = 10 * 60_000;
@@ -30,8 +36,8 @@ function settingFromEnv(name: string, fallback: number): number {
   const n = Number(process.env[name]);
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
 }
-export const maxActiveSandboxes = () => settingFromEnv('SANDBOX_MAX_ACTIVE', DEFAULT_MAX_ACTIVE);
-const idleMs = () => settingFromEnv('SANDBOX_IDLE_MINUTES', DEFAULT_IDLE_MINUTES) * 60_000;
+export const maxActiveSandboxes = () => settingFromEnv('SANDBOX_MAX_ACTIVE', usesStudio() ? STUDIO_MAX_ACTIVE : DEFAULT_MAX_ACTIVE);
+const idleMs = () => settingFromEnv('SANDBOX_IDLE_MINUTES', usesStudio() ? STUDIO_IDLE_MINUTES : DEFAULT_IDLE_MINUTES) * 60_000;
 
 /** One person's sandbox and the state that goes with it. Only ever reached through that person's own user id. */
 export interface PersonSandbox {
@@ -118,8 +124,26 @@ class SandboxManager {
     return me.provider;
   }
 
+  /**
+   * After the server restarted (or the person was away long enough to be forgotten), hands them back their
+   * latest preview, which AI Studio kept on disk. Only ever their own: each preview records its owner.
+   */
+  async revive(owner: string): Promise<void> {
+    if (!owner || !usesStudio()) return;
+    const known = store.people.get(owner);
+    if (known?.provider || known?.creating) return;
+    const rec = await ownerPreview(owner);
+    if (!rec) return;
+    const me = this.person(owner);
+    if (me.provider || me.creating) return;
+    const provider = new StudioProvider({});
+    const info = provider.attach(rec);
+    this.attach(me, provider, info.sandboxId, info.url);
+  }
+
   /** This person's sandbox, waiting for one that is still being prepared for them. */
   async getReadyProvider(owner: string): Promise<SandboxProvider | null> {
+    await this.revive(owner).catch(() => {});
     const me = store.people.get(owner);
     if (!me) return null;
     me.lastUsed = Date.now();
@@ -155,10 +179,12 @@ class SandboxManager {
       // Let the old sandboxes go first (frees their preview ports and folders on this computer)
       await Promise.all(stopping.map((s) => stopQuietly(s.provider, s.owner)));
       const provider = SandboxFactory.create();
+      if (provider instanceof StudioProvider) provider.owner = owner;
       try {
         const info = await provider.createSandbox();
         await provider.setupViteApp();
         this.attach(me, provider, info.sandboxId, info.url);
+        if (provider instanceof StudioProvider) void rememberOwnerPreview(owner, info.sandboxId);
         console.log(`[SandboxManager] Sandbox ${info.sandboxId} ready for ${owner} (${this.activeCount()} running)`);
         return provider;
       } catch (error) {

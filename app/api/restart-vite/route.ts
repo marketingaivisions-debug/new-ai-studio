@@ -13,6 +13,7 @@ export async function POST(request: NextRequest) {
   const restart = me.viteRestart;
 
   try {
+    await sandboxManager.revive(who.owner).catch(() => {});
     const provider = sandboxManager.getProvider(who.owner);
 
     if (!provider) {

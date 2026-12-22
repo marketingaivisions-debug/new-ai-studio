@@ -8,6 +8,7 @@ export async function GET(request: NextRequest) {
   if (!who.ok) return ownerDenied(who);
 
   try {
+    await sandboxManager.revive(who.owner).catch(() => {});
     const provider = sandboxManager.getProvider(who.owner);
     if (!provider) {
       return NextResponse.json({ 

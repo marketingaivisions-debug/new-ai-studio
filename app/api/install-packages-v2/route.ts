@@ -17,6 +17,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Only the signed-in person's own sandbox
+    await sandboxManager.revive(who.owner).catch(() => {});
     const provider = sandboxManager.getProvider(who.owner);
 
     if (!provider) {

@@ -187,7 +187,7 @@ export function QuestionCard({ question, answered, onAnswer }: { question: ChatQ
                 className="lm-input flex-1 min-w-0 !h-36 text-[13px]"
                 aria-label="Your answer"
               />
-              <button type="submit" className="lm-btn lm-btn-accent !h-36 !w-36 !px-0 justify-center" disabled={!other.trim()} aria-label="Send answer">
+              <button type="submit" className="lm-btn lm-btn-accent !h-36 !w-36 !px-0 justify-center" disabled={!other.trim()} aria-label="Put the answer in the message box" title="Put the answer in the message box (you send it with Send)">
                 <Send className="w-14 h-14" />
               </button>
             </form>
@@ -280,7 +280,7 @@ export function QueueList({ items, onRemove, onEdit, onSendNow, canSendNow }: { 
   return (
     <div className="mb-8 rounded-14 border-1 border-solid border-[var(--lm-line)] bg-[var(--lm-surface)] overflow-hidden" aria-label="Queued messages">
       <div className="flex items-center gap-6 px-12 h-30 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lm-ink-3)] border-b border-[var(--lm-line)]">
-        <ListPlus className="w-12 h-12" /> In the queue · sent one after another
+        <ListPlus className="w-12 h-12" /> Kept for later · nothing is sent until you click Send
       </div>
       <ol className="max-h-[132px] overflow-y-auto lm-scroll">
         {items.map((q, i) => (
@@ -293,10 +293,10 @@ export function QueueList({ items, onRemove, onEdit, onSendNow, canSendNow }: { 
             <span className="flex-1 min-w-0 text-[13px] truncate" title={q.text}>
               {q.text}
             </span>
-            {i === 0 && !canSendNow && <Clock3 className="w-13 h-13 text-[var(--lm-ink-3)] shrink-0" aria-label="Waiting" />}
+            {!canSendNow && <Clock3 className="w-13 h-13 text-[var(--lm-ink-3)] shrink-0" aria-label="Waiting" />}
             <span className="flex shrink-0 opacity-70 group-hover:opacity-100">
-              {canSendNow && i === 0 && (
-                <button type="button" className={ICON_BTN} onClick={() => onSendNow(q.id)} aria-label="Send now" title="Send now">
+              {canSendNow && (
+                <button type="button" className={ICON_BTN} onClick={() => onSendNow(q.id)} aria-label="Send" title="Send">
                   <Send className="w-13 h-13" />
                 </button>
               )}
