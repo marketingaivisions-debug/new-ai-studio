@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { getStoredAnthropicKey, getStoredProviderKeys } from '@/lib/ai/client-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel, type FreeAiStatus } from '@/lib/ai/free-ai';
-import { formatTokens, isCompanyModel, type CompanyAiStatus } from '@/lib/ai/company-ai';
+import { companyTier, formatTokens, isCompanyModel, type CompanyAiStatus } from '@/lib/ai/company-ai';
 import { DEFAULT_STUDIO_MODEL, OTHER_MODELS, STUDIO_MODELS, modelAccessKey, normalizeModel, studioModel } from '@/config/app.config';
+import { planOver, type PlanInfo } from '@/lib/plans';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
 import { aiRpc } from '@/lib/auth/visit';
@@ -51,6 +52,8 @@ export interface AiAccessInfo {
   workspace_ai?: WorkspaceAiInfo;
   /** Their newest free trial (lib/trials.ts); `blocked` when it is over and keeps them from running AI */
   trial?: { blocked?: boolean } | null;
+  /** Their plan (lib/plans.ts); null while plans are off, and for admin roles */
+  plan?: PlanInfo | null;
 }
 
 export interface WorkspaceAiInfo {
@@ -97,6 +100,16 @@ export function useAiAccess(fresh = false) {
  * workspace AI key when an admin lets them use it (see workspaceAiReady).
  */
 export const claudeCodeOnly = (a: AiAccessInfo | null) => !!a && a.role === 'customer' && a.require_claude_code;
+
+/** Whether the person's plan lets them build with `model` (same rule as checkAiAccess in lib/auth/server.ts) */
+export const planAllows = (a: AiAccessInfo | null, model: string) => {
+  const plan = a?.role === 'customer' ? a.plan : null;
+  if (!plan || planOver(plan)) return true;
+  if (isCompanyModel(model)) return plan.tiers.includes(companyTier(model));
+  return plan.own_ai || isFreeModel(model) || (model.startsWith('anthropic/') && workspaceAiReady(a));
+};
+/** Their plan has no "own AI": no API keys, no subscriptions of their own */
+export const planAiOnly = (a: AiAccessInfo | null) => a?.role === 'customer' && !!a.plan && !planOver(a.plan) && !a.plan.own_ai;
 
 /** A Super Admin connected the workspace AI key, and an admin lets this person build with it. */
 export const workspaceAiReady = (a: AiAccessInfo | null) => !!a?.workspace_ai?.connected && !!a.workspace_ai.allowed;
@@ -167,6 +180,8 @@ const FALLBACK_ORDER = (() => {
  */
 export function fitModelToAccess(a: AiAccessInfo | null, model: string): string {
   if (!a) return model;
+  // A plan without "own AI", or without this AI STUDIO model: the one it includes
+  if (!planAllows(a, model)) return `company/${a.plan!.tiers[0] || 'core'}`;
   const ownPlanNeeded =
     claudeCodeOnly(a) &&
     !model.startsWith('claude-code/') &&
@@ -247,8 +262,9 @@ export function useCompanyAi(fresh = false) {
 export function companyUsageText(c: CompanyAiStatus | null): string {
   if (!c) return '';
   const parts: string[] = [];
-  if (c.windowTokens != null) parts.push(`${formatTokens(Math.max(0, c.windowTokens - c.usedWindow))} of ${formatTokens(c.windowTokens)} tokens left for the next 8 hours`);
+  if (c.windowTokens != null) parts.push(`${formatTokens(Math.max(0, c.windowTokens - c.usedWindow))} of ${formatTokens(c.windowTokens)} tokens left in this ${c.windowHours}-hour window`);
   if (c.monthlyTokens != null) parts.push(`${formatTokens(Math.max(0, c.monthlyTokens - c.usedMonth))} of ${formatTokens(c.monthlyTokens)} left this month`);
+  if (c.extraTokens > 0) parts.push(`${formatTokens(c.extraTokens)} extra tokens`);
   if (c.blocked === 'budget') parts.push('Paused until the 1st: your company reached its monthly spending limit');
   else if (c.blocked && !c.paygAllowed) parts.push('The tokens your company shares are used up for now');
   if (c.paygAllowed && c.paygPricePerMillion > 0) {

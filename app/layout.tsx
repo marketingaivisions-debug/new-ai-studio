@@ -6,6 +6,7 @@ import { Toaster } from "sonner";
 import ApiKeyBridge from "@/components/lovable/ApiKeyBridge";
 import ConnectAiGate from "@/components/lovable/ConnectAiGate";
 import SessionGuard from "@/components/auth/SessionGuard";
+import PlanPopup from "@/components/lovable/PlanPopup";
 import VisitBar from "@/components/lovable/VisitBar";
 import { brand } from "@/config/brand";
 
@@ -49,6 +50,7 @@ export default function RootLayout({
         <SessionGuard />
         <VisitBar />
         <ConnectAiGate>{children}</ConnectAiGate>
+        <PlanPopup />
         <Toaster position="bottom-right" richColors theme="dark" />
       </body>
     </html>

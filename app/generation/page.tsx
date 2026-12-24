@@ -8,6 +8,8 @@ import SidebarInput from '@/components/app/generation/SidebarInput';
 import Link from 'next/link';
 import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
+import { openPlanPopup } from '@/lib/billing-client';
+import { planProblem } from '@/lib/plans';
 import { MAX_AUTO_FIXES, chatErrorFixPrompt, errorKind, previewFixPrompt, shortError } from '@/lib/ai/error-fix';
 import { ConnectCard, MessageActions, PromptActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
 import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
@@ -1109,6 +1111,9 @@ function AISandboxPage() {
   const addChatMessage = (content: string, type: ChatMessage['type'], metadata?: ChatMessage['metadata']) => {
     // Screen readers hear new messages (errors right away); the user's own words aren't read back
     if (type === 'error') announce(`Error: ${content}`, 'assertive');
+    // Out of tokens, no plan, or not in their plan: the pop-up offers the way on, and can be closed
+    const planIssue = type === 'error' ? planProblem(content) : null;
+    if (planIssue) openPlanPopup(planIssue);
     else if (type === 'ai' || type === 'system') announce(content);
     setChatMessages(prev => {
       // Skip duplicate consecutive system messages
@@ -3008,7 +3013,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       }, 1000); // Reduced from 3000ms to 1000ms
     } catch (error: any) {
       setChatMessages(prev => prev.filter(msg => msg.content !== 'Thinking...'));
-      addChatMessage(`Error: ${error.message}`, 'system');
+      addChatMessage(error.message || 'Something went wrong. Try again.', 'error');
       // Reset generation progress and switch back to preview on error
       setGenerationProgress({
         isGenerating: false,
@@ -4997,7 +5002,7 @@ Focus on the key sections and content, making it clean and modern.`;
                 return (
                   <div key={idx} className="rounded-14 border border-[var(--lm-danger-line)] bg-[var(--lm-danger-bg)] px-14 py-12 text-[13px] text-[var(--lm-danger-ink)]">
                     <div className="flex items-center gap-6 font-semibold mb-4">
-                      <AlertTriangle className="w-14 h-14" /> Something went wrong
+                      <AlertTriangle className="w-14 h-14" /> {planProblem(msg.content) === 'tokens' ? 'Out of tokens' : planProblem(msg.content) ? 'Your plan' : 'Something went wrong'}
                     </div>
                     <div className="whitespace-pre-wrap">{msg.content}</div>
                     {msg.content.startsWith(ANTIGRAVITY_LIMIT) && (
@@ -5017,7 +5022,14 @@ Focus on the key sections and content, making it clean and modern.`;
                         </button>
                       </div>
                     )}
-                    {!msg.content.startsWith(ANTIGRAVITY_LIMIT) && (() => {
+                    {planProblem(msg.content) && (
+                      <div className="mt-10">
+                        <button type="button" className="lm-btn lm-btn-outline !h-32" onClick={() => openPlanPopup(planProblem(msg.content)!)}>
+                          {planProblem(msg.content) === 'tokens' ? 'Add tokens' : 'See plans'}
+                        </button>
+                      </div>
+                    )}
+                    {!msg.content.startsWith(ANTIGRAVITY_LIMIT) && !planProblem(msg.content) && (() => {
                       const kind = errorKind(msg.content);
                       const later = chatMessages.slice(idx + 1).some((m) => m.type === 'user');
                       if (later) return null;

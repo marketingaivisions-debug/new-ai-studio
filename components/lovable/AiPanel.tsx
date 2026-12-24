@@ -14,7 +14,8 @@ import ProviderKeys from './ProviderKeys';
 import SubscriptionSettings from './SubscriptionSettings';
 import WorkspaceAiCard from './WorkspaceAiCard';
 import PlanAccountActions, { planKindOf } from './PlanAccountActions';
-import { claudeCodeOnly, pausedMessage, useAiAccess, useAiConfig, workspaceAiReady, workspaceBuildsLeft } from './useAiConfig';
+import { openPlanPopup } from '@/lib/billing-client';
+import { claudeCodeOnly, companyUsageText, pausedMessage, planAiOnly, useCompanyAi, useAiAccess, useAiConfig, workspaceAiReady, workspaceBuildsLeft } from './useAiConfig';
 
 const PROVIDERS: { key: 'anthropic' | 'aiGateway' | 'openai' | 'google' | 'groq' | 'morph'; label: string; env: string }[] = [
   { key: 'anthropic', label: 'Anthropic', env: 'ANTHROPIC_API_KEY' },
@@ -50,6 +51,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
   // A model of one of the OpenAI-compatible providers set up on the server ("api:<provider>/<model>")
   const apiProvider = parseApiModelId(model)?.provider;
   const workspace = workspaceAiReady(access);
+  const { company } = useCompanyAi(true);
 
   const pausedCard = access?.ai_paused && (
     <div className="lm-card p-16 flex items-start gap-12 !border-[var(--lm-warn-line)] !bg-[var(--lm-warn-bg)]">
@@ -57,6 +59,43 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
       <div className="text-[13px] text-[var(--lm-ink-2)]">{pausedMessage(access)}</div>
     </div>
   );
+
+  // A plan that comes with AI STUDIO's own models: nothing to connect
+  if (planAiOnly(access)) {
+    return (
+      <div className="absolute inset-0 overflow-y-auto lm-scroll bg-[var(--lm-bg)]">
+        <div className="max-w-[760px] mx-auto px-12 py-16 md:px-24 md:py-32 flex flex-col gap-16 md:gap-20">
+          <div>
+            <div className="flex items-center gap-8 text-[13px] text-[var(--lm-ink-3)] font-medium uppercase tracking-wide">
+              <Sparkles className="w-14 h-14" /> AI
+            </div>
+            <h2 className="text-[26px] font-semibold tracking-tight mt-4">AI is included in your plan</h2>
+            <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">You build with {modelDisplayName(model)}. There is nothing to connect and no key to add.</p>
+          </div>
+          {pausedCard}
+          <div className="lm-card p-20">
+            <div className="text-[15px] font-semibold">Your tokens</div>
+            <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">{companyUsageText(company) || 'Loading…'}</p>
+            <div className="mt-14 flex flex-wrap gap-8">
+              <button type="button" className="lm-btn lm-btn-dark" onClick={() => openPlanPopup('tokens')}>Add tokens</button>
+              <a href="/billing" className="lm-btn lm-btn-outline">Plan and billing</a>
+            </div>
+          </div>
+          {workspace && (
+            <WorkspaceAiCard access={access}>
+              <ModelGrid source="anthropic" value={model} onChange={onModelChange} />
+            </WorkspaceAiCard>
+          )}
+          <FreeAiCard model={model} onModelChange={onModelChange} />
+          <div className="lm-card p-20">
+            <div className="text-[15px] font-semibold">Use your own AI with Pro</div>
+            <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">On Pro you can also build with AI STUDIO PRO, your own API key, or your own AI subscription, without using your tokens.</p>
+            <button type="button" className="lm-btn lm-btn-accent mt-14" onClick={() => openPlanPopup('upgrade')}>See Pro</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Customers who must build with their own AI plan see only that, and the workspace AI key when an admin gave it to them
   if (claudeCodeOnly(access)) {

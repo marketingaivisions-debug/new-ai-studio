@@ -303,7 +303,7 @@ const csv = (rows: (string | number)[][]) =>
   rows.map((r) => r.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c))).join(',')).join('\n');
 
 /**
- * Admin → Settings: company AI. Two models, AI STUDIO CORE and AI STUDIO PRO, run on the company's main key. A backup
+ * Admin → AI setup: company AI. Two models, AI STUDIO CORE and AI STUDIO PRO, run on the company's main key. A backup
  * key takes over when the main one can't answer. Each person has a limit for any rolling 8 hours and for each month,
  * everyone together can have limits too, and a monthly spend stop protects the bill. People can go past their limits on
  * pay-per-use when an admin allows it, up to their credit limit (app/api/admin/company-ai).
@@ -594,7 +594,8 @@ export default function CompanyAiAdminCard() {
         <p className="mt-8 text-[13px] leading-[20px] text-[var(--lm-ink-2)] max-w-[680px]">
           Your company&apos;s AI, for everyone in AI Studio. People choose one of the two models in the model menu. Each
           person has a limit for any 8 hours and one for each month, and you can also limit everyone together and stop
-          spending at a set amount each month. People who reach a limit can go on only on pay-per-use, if you allow it.
+          spending at a set amount each month. With plans on, customers follow their plan&apos;s limits instead (Plans &amp;
+          payments); the limits here are for everyone else. People who reach a limit can go on only on pay-per-use, if you allow it.
         </p>
         <div className="mt-16 grid gap-10 grid-cols-2 sm:grid-cols-4 text-[13px]">
           {[

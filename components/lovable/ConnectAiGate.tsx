@@ -8,6 +8,7 @@ import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
 import { COMPANY_AI_TITLE, COMPANY_MODEL_ID } from '@/lib/ai/company-ai';
 import { authClient, signOut } from '@/lib/auth/browser';
 import { authEnabled, isPublicPath } from '@/lib/auth/config';
+import { planOver } from '@/lib/plans';
 import { LogoMark } from './Logo';
 import { AI_CONNECTION_EVENT, chooseCompany, chooseFree, findConnection, hasOwnKey, lastReady, READY_FOR_MS, rememberReady, switchModel, type Connection, type ConnectOption } from './aiConnection';
 import { ChatGptWay, ComputerPlan, GoogleWay, KEY_CHOICES, KeyWay, PlanWay } from './ConnectWays';
@@ -22,8 +23,8 @@ import { companyUsageText, freeUsageText, loadAiAccess, useCompanyAi, useFreeAi,
 
 type Stage = 'open' | 'checking' | 'locked' | 'done';
 
-/** Pages that stay open without an AI: getting help, and their own account */
-const alwaysOpen = (path: string) => isPublicPath(path) || path.startsWith('/help') || path.startsWith('/account');
+/** Pages that stay open without an AI: getting help, their own account, and their plan */
+const alwaysOpen = (path: string) => isPublicPath(path) || path.startsWith('/help') || path.startsWith('/account') || path.startsWith('/billing');
 
 export default function ConnectAiGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
@@ -52,6 +53,8 @@ export default function ConnectAiGate({ children }: { children: React.ReactNode 
       if (old()) return;
       // Admins build with the company's AI. With AI paused or a trial over, connecting wouldn't help: the app explains.
       if (!access || access.role !== 'customer' || access.ai_paused || access.trial?.blocked) return setStage('open');
+      // Without a plan they choose one first (PlanPopup.tsx)
+      if (access.plan && planOver(access.plan)) return setStage('open');
       setWho({ uid, access });
       if (!seen && stageRef.current === 'open') setStage('checking');
       const found = await findConnection(access, uid);

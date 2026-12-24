@@ -8,8 +8,9 @@ import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import { isFreeModel, FREE_MODEL_ID, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
 import { isCompanyModel, COMPANY_MODEL_IDS, COMPANY_TIER_NAMES } from '@/lib/ai/company-ai';
+import { openPlanPopup } from '@/lib/billing-client';
 import { brandedStudioName } from '@/lib/ai/brand';
-import { buildsWithWorkspaceKey, claudeCodeOnly, companyUsageText, freeUsageText, useCompanyAi, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
+import { buildsWithWorkspaceKey, claudeCodeOnly, companyUsageText, freeUsageText, planAiOnly, planAllows, useCompanyAi, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
 
 /** How the model is paid for: the person's own plan, an API key, or another provider */
 type Tab = 'claude-code' | 'free' | 'anthropic' | 'other';
@@ -67,8 +68,10 @@ export default function ModelPicker({
   // Free AI: when an admin turned it on and this person's role may use it
   const freeOnly = !!free?.available && modelAllowed(access, FREE_MODEL_ID);
   // Company AI: the company's own key, when an admin turned it on (it shares the tab with Free AI)
-  const companyOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_IDS.core);
-  const companyProOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_IDS.pro);
+  const companyOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_IDS.core) && planAllows(access, COMPANY_MODEL_IDS.core);
+  const companyProOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_IDS.pro) && planAllows(access, COMPANY_MODEL_IDS.pro);
+  // A plan without their own AI: only what is included, and a way to upgrade
+  const includedOnly = planAiOnly(access);
   const freeOpen = freeOnly || companyOpen;
   const ownAnthropicKey = useStoredAnthropicKey(); // re-render when this browser's own key is saved or removed
   // Providers this person added their own key for (More, AI): theirs to use even when the server offers Claude only
@@ -81,7 +84,7 @@ export default function ModelPicker({
   // added their own key for one
   // Admins and the owner see the real model under AI Studio's own name; customers see only AI Studio's names
   const team = !access || access.role !== 'customer';
-  const tabs = TABS.filter((t) => (t.key !== 'other' || OTHER_PROVIDERS_ON || ownProviderKeys) && (t.key !== 'free' || freeOpen))
+  const tabs = TABS.filter((t) => !includedOnly || t.key === 'free' || (t.key === 'anthropic' && workspaceAiReady(access))).filter((t) => (t.key !== 'other' || OTHER_PROVIDERS_ON || ownProviderKeys) && (t.key !== 'free' || freeOpen))
     .filter(
       (t) =>
         !ownPlanOnly ||
@@ -113,7 +116,7 @@ export default function ModelPicker({
       : t
   );
   const showTabs = tabs.length > 1;
-  const activeTab: Tab = tabs.some((t) => t.key === tab) ? tab : 'claude-code';
+  const activeTab: Tab = tabs.some((t) => t.key === tab) ? tab : (tabs[0]?.key ?? 'claude-code');
   const activeInfo = tabs.find((t) => t.key === activeTab);
   // More providers' models (set up on the server), loaded when the menu opens for someone who may use them
   const api = useApiModels(open && tabs.some((t) => t.key === 'other'));
@@ -209,7 +212,7 @@ export default function ModelPicker({
   // With every latest model turned off, the earlier versions are all there is: show them
   const showAll = showEarlier || !hasLatest;
   const someTurnedOff = activeTab === 'free' ? false : activeTab === 'other' ? OTHER_PROVIDERS_ON && others.length < OTHER_MODELS.length : STUDIO_MODELS.some((m) => !modelAllowed(access, `${activeTab}/${m.id}`));
-  const noneHere = activeTab === 'free' ? false : activeTab === 'other' ? others.length === 0 && !apiHere : studio.length === 0;
+  const noneHere = !tabs.length || (includedOnly && !freeOpen && activeTab === 'free') ? true : activeTab === 'free' ? false : activeTab === 'other' ? others.length === 0 && !apiHere : studio.length === 0;
 
   const pick = (id: string) => {
     onChange(id);
@@ -347,7 +350,7 @@ export default function ModelPicker({
             aria-label={activeInfo?.label}
           >
             {noneHere ? (
-              <p className="px-10 py-12 text-[13px] text-[var(--lm-ink-2)]">Your admin has turned off every model here for your account.</p>
+              <p className="px-10 py-12 text-[13px] text-[var(--lm-ink-2)]">{includedOnly ? 'The AI in your plan is not available right now. Contact our team.' : 'Your admin has turned off every model here for your account.'}</p>
             ) : activeTab === 'free' ? (
               <>
                 {companyOpen && row(COMPANY_MODEL_IDS.core, COMPANY_TIER_NAMES.core, 'Included with your workspace')}
@@ -401,7 +404,12 @@ export default function ModelPicker({
 
           <div className="mt-4 px-10 pt-6 pb-2 border-t border-[var(--lm-line)] text-[11px] leading-[16px] text-[var(--lm-ink-3)]">
             {activeInfo?.note}
-            {someTurnedOff && !noneHere && ' Some models are turned off by your admin.'}
+            {includedOnly && (
+              <button type="button" className="block mt-2 mb-2 font-medium text-[var(--lm-ink)] underline underline-offset-2" onClick={() => (setOpen(false), openPlanPopup('upgrade'))}>
+                Upgrade to Pro for AI STUDIO PRO and your own AI
+              </button>
+            )}
+            {someTurnedOff && !includedOnly && !noneHere && ' Some models are turned off by your admin.'}
           </div>
         </div>
       )}

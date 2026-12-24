@@ -18,7 +18,7 @@
 
 import {
   type App, type AppUser, type Body, COMPOSIO_KEY, CORS, EMAIL, Fail, LIMITS, type Source, TOOL, TOOLKIT,
-  authSettings, clamp, cleanData, composio, connectionOf, countOf, db, decodeBase64, flat, hourAgo, json, kindOf, logRun, need, object, ok, randomHex, rpc, runTool,
+  UPGRADE, authSettings, clamp, cleanData, composio, connectionOf, countOf, db, decodeBase64, flat, hourAgo, inPlan, json, kindOf, logRun, need, object, ok, randomHex, rpc, runTool,
   sha256, sourceOf, str, uuid,
 } from "./core.ts";
 import { afterwards, analyticsActions, formSent, visit, visitTime } from "./analytics.ts";
@@ -306,6 +306,14 @@ async function authConfigFor(toolkit: string) {
   return id;
 }
 
+/** The kinds of app this is, in Composio's words ("crm", "email", ...), to know which plans include it */
+const categoriesOf = (t: any): string[] =>
+  (Array.isArray(t?.meta?.categories) ? t.meta.categories : [])
+    .flatMap((c: any) => (typeof c === "string" ? [c] : [c?.id, c?.slug, c?.name]))
+    .filter((c: unknown): c is string => typeof c === "string" && !!c)
+    .map((c: string) => c.slice(0, 80))
+    .slice(0, 20);
+
 async function refreshConnection(userId: string, row: { toolkit: string; connected_account_id: string; status: string; updated_at: string }) {
   try {
     const acc = await composio(`/connected_accounts/${encodeURIComponent(row.connected_account_id)}`);
@@ -397,6 +405,7 @@ async function ownerAction(userId: string, action: string, body: Body) {
             logo: t.meta?.logo ?? null,
             description: t.meta?.description ?? "",
             tools: t.meta?.tools_count ?? null,
+            categories: categoriesOf(t),
             // Composio signs people in with its own app for these; others need extra setup
             ready: !!t.no_auth || (Array.isArray(t.composio_managed_auth_schemes) ? t.composio_managed_auth_schemes.length > 0 : true),
           })),
@@ -420,6 +429,8 @@ async function ownerAction(userId: string, action: string, body: Body) {
         // An unfinished or broken attempt: clear it so Composio allows a new link
         await composio(`/connected_accounts/${encodeURIComponent(existing.connected_account_id)}`, { method: "DELETE" }).catch(() => null);
       }
+      const categories = categoriesOf(await composio(`/toolkits/${encodeURIComponent(toolkit)}`).catch(() => null));
+      if (!(await inPlan(userId, toolkit, categories))) throw new Fail(402, UPGRADE, "plan_upgrade");
       const authConfig = await authConfigFor(toolkit);
       const link = await composio("/connected_accounts/link", {
         method: "POST",
@@ -427,7 +438,7 @@ async function ownerAction(userId: string, action: string, body: Body) {
       });
       if (!link?.redirect_url || !link?.connected_account_id) throw new Fail(502, "Composio did not return a sign-in link.", "composio_error");
       await db.from("integration_connections").upsert(
-        { owner_id: userId, toolkit, connected_account_id: link.connected_account_id, status: "INITIATED", updated_at: new Date().toISOString() },
+        { owner_id: userId, toolkit, connected_account_id: link.connected_account_id, status: "INITIATED", categories, updated_at: new Date().toISOString() },
         { onConflict: "owner_id,toolkit" },
       );
       return { redirectUrl: link.redirect_url };

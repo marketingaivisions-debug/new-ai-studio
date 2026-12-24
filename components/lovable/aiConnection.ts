@@ -5,7 +5,7 @@ import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
 import { COMPANY_MODEL_ID } from '@/lib/ai/company-ai';
 import { authClient } from '@/lib/auth/browser';
 import { aiRpc } from '@/lib/auth/visit';
-import { loadCompanyAi, loadFreeAi, modelAllowed, rememberModel, workspaceAiReady, type AiAccessInfo } from './useAiConfig';
+import { loadCompanyAi, loadFreeAi, modelAllowed, planAiOnly, rememberModel, workspaceAiReady, type AiAccessInfo } from './useAiConfig';
 
 /**
  * Whether the signed-in person has an AI to build with, for the connect step customers must finish before they
@@ -167,6 +167,8 @@ const ORDER: ConnectOption[] = ['company', 'plan', 'chatgpt', 'google', 'key', '
 /** Looks at every way to connect at once, and answers as soon as one of them is connected */
 export function findConnection(access: AiAccessInfo, uid: string): Promise<Connection> {
   const ready: Connection = { connected: true, options: [], onComputer: false };
+  // Their plan comes with AI STUDIO's own models only: there is nothing to connect
+  if (planAiOnly(access)) return Promise.resolve(ready);
   // Their own key, or the workspace AI key an admin gave them
   if (hasOwnKey() || workspaceAiReady(access)) return Promise.resolve(ready);
 

@@ -346,9 +346,15 @@ export const TOOL = /^[A-Z0-9_]{2,120}$/;
 
 /** The owner's connected account for an app like Gmail, or null when it isn't connected */
 export async function connectionOf(ownerId: string, toolkit: string) {
-  const row = ok(await db.from("integration_connections").select("connected_account_id, status").eq("owner_id", ownerId).eq("toolkit", toolkit).maybeSingle());
-  return row && row.status === "ACTIVE" ? (row.connected_account_id as string) : null;
+  const row = ok(await db.from("integration_connections").select("connected_account_id, status, categories").eq("owner_id", ownerId).eq("toolkit", toolkit).maybeSingle());
+  if (!row || row.status !== "ACTIVE") return null;
+  return (await inPlan(ownerId, toolkit, row.categories ?? [])) ? (row.connected_account_id as string) : null;
 }
+
+/** Whether the owner's plan includes a connector, by its name or its categories (plan_connector_ok in the database) */
+export const inPlan = (ownerId: string, name: string, categories: string[] = []) =>
+  rpc<boolean>("plan_connector_ok", { p_owner: ownerId, p_slug: name, p_categories: categories });
+export const UPGRADE = "Upgrade to Pro to use this connector.";
 
 /** Runs one tool on the owner's connected account */
 export async function runTool(ownerId: string, account: string, tool: string, args: Body) {

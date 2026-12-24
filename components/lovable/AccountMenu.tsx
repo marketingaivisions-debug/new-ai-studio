@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronsUpDown, FolderOpen, LogOut, Rocket, ShieldCheck, UserCog } from 'lucide-react';
+import { ChevronsUpDown, CreditCard, FolderOpen, LogOut, Rocket, ShieldCheck, UserCog } from 'lucide-react';
 import { signOut, useLumenProfile } from '@/lib/auth/browser';
 import { ROLE_LABEL } from '@/lib/auth/config';
 import { currentVisit } from '@/lib/auth/visit';
+import { loadMyPlan } from '@/lib/billing-client';
 
 /**
  * Header controls for the signed-in person: an "Admin" button for admin roles, and an avatar
@@ -17,10 +18,13 @@ export default function AccountMenu({ showAdminButton = true, variant = 'avatar'
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  // Plans are on for this person
+  const [plans, setPlans] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    void loadMyPlan().then((m) => setPlans(!!m?.plan));
     const close = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -97,6 +101,11 @@ export default function AccountMenu({ showAdminButton = true, variant = 'avatar'
             <Link role="menuitem" href="/account" className="lm-btn lm-btn-ghost w-full !justify-start" onClick={() => setOpen(false)}>
               <UserCog className="w-14 h-14" /> Account & security
             </Link>
+            {plans && (
+              <Link role="menuitem" href="/billing" className="lm-btn lm-btn-ghost w-full !justify-start" onClick={() => setOpen(false)}>
+                <CreditCard className="w-14 h-14" /> Plan & billing
+              </Link>
+            )}
             <Link role="menuitem" href="/projects" className="lm-btn lm-btn-ghost w-full !justify-start" onClick={() => setOpen(false)}>
               <FolderOpen className="w-14 h-14" /> My projects
             </Link>

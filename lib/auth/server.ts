@@ -5,7 +5,8 @@ import { CLAUDE_ONLY_MESSAGE, providerAllowed } from '@/lib/ai/provider-policy';
 import { getUserAnthropicKey, getUserProviderKeys } from '@/lib/ai/request-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
-import { isCompanyModel } from '@/lib/ai/company-ai';
+import { companyTier, isCompanyModel } from '@/lib/ai/company-ai';
+import { CHOOSE_PLAN_MESSAGE, OWN_AI_MESSAGE, planOver, type PlanInfo } from '@/lib/plans';
 import { TRIAL_ENDED_MESSAGE, type Trial } from '@/lib/trials';
 import { clientOn, parkedCookies, visitIdOf } from './visit-server';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, type LumenRole } from './config';
@@ -54,6 +55,8 @@ export interface AiAccess {
   workspace_ai?: WorkspaceAiAccess;
   /** This person's newest free trial (lib/trials.ts); `blocked` when it has ended and keeps them from running AI */
   trial?: Trial | null;
+  /** Their plan (lib/plans.ts); null while plans are off, and for admin roles */
+  plan?: PlanInfo | null;
 }
 
 export interface WorkspaceAiAccess {
@@ -114,7 +117,8 @@ export async function checkAiAccess(
   if (access.status !== 'approved') return { ok: false, status: 403, error: 'Your account is not approved yet.', reason: access.status };
   // A customer whose free trial ended or was revoked can't run AI until an admin gives more time or marks
   // them paid. The database decides (trial_blocks), from its own clock. Members never on a trial aren't affected.
-  if (access.trial?.blocked) {
+  // With plans on, their plan says so instead (below): after a trial they choose one.
+  if (access.trial?.blocked && !access.plan) {
     return {
       ok: false,
       status: 403,
@@ -131,6 +135,16 @@ export async function checkAiAccess(
       error: `An administrator has paused AI for your account.${access.ai_paused_reason ? ` Reason: ${access.ai_paused_reason}` : ''}`,
       reason: 'ai_paused',
     };
+  }
+  // Plans: someone without one (or whose plan ended) chooses one first. A plan without "own AI" builds only with
+  // the AI STUDIO models it includes, Free AI when it's on, and the workspace key when an admin gave it to them.
+  const plan = access.role === 'customer' ? access.plan : null;
+  if (plan) {
+    if (planOver(plan)) return { ok: false, status: 402, error: CHOOSE_PLAN_MESSAGE, reason: 'plan_needed' };
+    const ours = isCompanyModel(model) && plan.tiers.includes(companyTier(model));
+    if (isCompanyModel(model) ? !ours : !plan.own_ai && !isFreeModel(model) && !usesWorkspaceKey(access, model)) {
+      return { ok: false, status: 402, error: OWN_AI_MESSAGE, reason: 'plan_upgrade' };
+    }
   }
   // Their own API key (Anthropic, or another provider's, saved in their browser) is their own account too
   // Free AI and company AI are allowances an admin turned on for everyone, so the own-plan rule allows them too

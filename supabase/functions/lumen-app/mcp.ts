@@ -154,6 +154,7 @@ export async function mcpOwnerActions(app: App, action: string, body: Body) {
     }
 
     case "owner.mcp_add": {
+      if (!(await inPlan(app.owner_id, "mcp"))) throw new Fail(402, UPGRADE, "plan_upgrade");
       const name = str(body.name, 60);
       if (!name) throw new Fail(400, "Give the server a name.");
       const url = publicUrl(str(body.url, 500)).toString();

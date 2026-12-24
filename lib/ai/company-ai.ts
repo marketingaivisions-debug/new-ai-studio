@@ -29,10 +29,15 @@ export const companyModelName = (id: unknown): string => COMPANY_TIER_NAMES[comp
 /** What the signed-in person sees (GET /api/company-ai) */
 export interface CompanyAiStatus {
   available: boolean;
-  /** Tokens in any rolling 8 hours, and in a calendar month (UTC), or null for no limit */
+  /** Tokens in one usage window (a rolling number of hours), and in a month, or null for no limit */
   windowTokens: number | null;
+  windowHours: number;
   monthlyTokens: number | null;
-  /** Tokens used in the last 8 hours and this month, not counting pay-per-use tokens */
+  /** When this month of tokens ends and a new one begins */
+  monthEnds: string | null;
+  /** Extra tokens paid up front, used once a limit is reached; they don't expire */
+  extraTokens: number;
+  /** Tokens used in this window and this month, not counting pay-per-use and extra tokens */
   usedWindow: number;
   usedMonth: number;
   /** Whether this person may go past their limits and pay per use, and the price per million extra tokens */
@@ -56,8 +61,13 @@ export function formatTokens(n: number): string {
   return String(Math.round(n));
 }
 
-export const companyLimitMessage = (period: 'window' | 'month', name: string, limit: number | null | undefined) =>
-  period === 'window'
+/** `plan`: the person's plan, whose limit it is; they can add tokens themselves */
+export const companyLimitMessage = (period: 'window' | 'month', name: string, limit: number | null | undefined, plan?: string | null, hours = 8, monthEnds?: string | null) =>
+  plan
+    ? period === 'window'
+      ? `Token limit reached. You've used your ${limit ? formatTokens(limit) + ' ' : ''}tokens for this ${hours}-hour window. Add tokens to keep building now, or wait until earlier builds are more than ${hours} hours old.`
+      : `Token limit reached. You've used your ${limit ? formatTokens(limit) + ' ' : ''}tokens for this month. Add tokens to keep building now${monthEnds ? `, or wait until ${new Date(monthEnds).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}` : ''}.`
+  : period === 'window'
     ? `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for the last 8 hours. They come back as your builds from more than 8 hours ago drop out. To keep building now, choose the other AI STUDIO model, or ask your admin about pay-per-use or a higher limit.`
     : `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for this month. They reset on the 1st (UTC). To keep building now, choose the other AI STUDIO model, or ask your admin about pay-per-use or a higher limit.`;
 

@@ -15,7 +15,7 @@ import { ENCRYPTION_ENV, decryptKey, encryptKey, encryptionState, keyHint } from
 export const dynamic = 'force-dynamic';
 
 /**
- * Company AI, for Admin → Settings (lib/ai/company-ai-server.ts). Two models, AI STUDIO CORE and AI STUDIO PRO.
+ * Company AI, for Admin → AI setup (lib/ai/company-ai-server.ts). Two models, AI STUDIO CORE and AI STUDIO PRO.
  * GET: its status, the two models with their prices, and the people with usage or their own limits.
  * GET ?person=<id>: that person's usage by hour (last 24 hours) and by day (last 31 days), and their payments.
  * POST { action: 'save_primary' | 'save_backup', key }: checks a key, encrypts it here and saves only the ciphertext.

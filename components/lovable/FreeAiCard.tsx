@@ -6,7 +6,7 @@ import { freeUsageText, useFreeAi } from './useAiConfig';
 
 /**
  * Free AI on the AI page: free builds every day with free models on the company's OpenRouter key, when an
- * admin turned it on (Admin → Settings). Shows nothing otherwise.
+ * admin turned it on (Admin → AI setup). Shows nothing otherwise.
  */
 export default function FreeAiCard({ model, onModelChange }: { model: string; onModelChange: (m: string) => void }) {
   const { free } = useFreeAi(true);

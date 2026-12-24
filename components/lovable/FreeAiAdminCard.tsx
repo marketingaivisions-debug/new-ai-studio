@@ -39,7 +39,7 @@ async function call(method: 'GET' | 'POST' | 'DELETE', body?: Record<string, unk
 }
 
 /**
- * Admin → Settings: Free AI. The company's OpenRouter key, whether everyone gets free builds with OpenRouter's
+ * Admin → AI setup: Free AI. The company's OpenRouter key, whether everyone gets free builds with OpenRouter's
  * free models, and how many per person per day (app/api/admin/free-ai).
  */
 export default function FreeAiAdminCard() {

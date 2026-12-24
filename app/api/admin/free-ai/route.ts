@@ -6,7 +6,7 @@ import { checkOpenRouterKey, freeModels, looksLikeOpenRouterKey } from '@/lib/ai
 export const dynamic = 'force-dynamic';
 
 /**
- * Free AI, for Admin → Settings: the company OpenRouter key that everyone's free builds use.
+ * Free AI, for Admin → AI setup: the company OpenRouter key that everyone's free builds use.
  * GET: its status. POST { action: 'connect', key } checks the key with OpenRouter, encrypts it here and saves
  * only the ciphertext. POST { action: 'settings', enabled, dailyLimit } turns Free AI on or off and sets the
  * free builds per person per day. DELETE removes the key (and turns Free AI off).

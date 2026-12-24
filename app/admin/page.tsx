@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  CreditCard,
   Download,
   LogIn,
   Gift,
@@ -42,7 +43,9 @@ import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
 import HostingCard from "@/components/lovable/HostingCard";
 import FreeAiAdminCard from "@/components/lovable/FreeAiAdminCard";
+import PlansAdmin from "@/components/lovable/PlansAdmin";
 import CompanyAiAdminCard from "@/components/lovable/CompanyAiAdminCard";
+import { rupees } from "@/lib/plans";
 import { formatWhen, trialLength, type TrialUnit } from "@/lib/trials";
 import { TrialChip, TrialsTab, UserTrialSection, useTrialsFor } from "@/components/lovable/TrialsAdmin";
 import { usePlanMode } from "@/components/lovable/usePlanMode";
@@ -55,7 +58,7 @@ import { switchToAccount } from "@/lib/auth/visit";
 import { authClient, describeDevice, passwordIsStrong, timeAgo, useLumenProfile } from "@/lib/auth/browser";
 import { ROLE_LABEL, type LumenRole, type LumenStatus } from "@/lib/auth/config";
 
-type Tab = "overview" | "users" | "trials" | "audit" | "settings";
+type Tab = "overview" | "users" | "trials" | "plans" | "ai" | "audit" | "settings";
 type Stats = Record<
   | "total"
   | "pending"
@@ -188,6 +191,16 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.hosting_connected": "Connected the workspace's hosting",
   "settings.hosting_removed": "Disconnected the workspace's hosting",
   "settings.sites_domain": "Changed the domain for site addresses",
+  "settings.plans": "Turned plans on or off",
+  "settings.plan": "Changed a plan",
+  "settings.plan_connectors": "Changed the connectors in Core",
+  "settings.razorpay": "Changed the Razorpay account",
+  "settings.invoice_details": "Changed the GST details for invoices",
+  "user.plan": "Changed someone's plan",
+  "user.extra_tokens": "Gave or took extra tokens",
+  "billing.plan_paid": "Paid for a plan",
+  "billing.plan_cancelled": "A plan stopped renewing",
+  "billing.tokens_bought": "Bought extra tokens",
   "guest.started": "Switched to a customer's account",
   "guest.extended": "Added time in a customer's account",
   "guest.opened_project": "Opened a customer's project",
@@ -342,7 +355,7 @@ function AdminDashboard() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const tab = (["overview", "users", "trials", "audit", "settings"].includes(params.get("tab") || "") ? params.get("tab") : "overview") as Tab;
+  const tab = (["overview", "users", "trials", "plans", "ai", "audit", "settings"].includes(params.get("tab") || "") ? params.get("tab") : "overview") as Tab;
   const { profile } = useLumenProfile();
   const [perms, setPerms] = useState<Set<string>>(new Set());
   const [stats, setStats] = useState<Stats | null>(null);
@@ -390,6 +403,8 @@ function AdminDashboard() {
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="w-16 h-16" />, show: true },
     { id: "users", label: "User management", icon: <Users className="w-16 h-16" />, badge: stats?.pending || 0, show: can("users.view") },
     { id: "trials", label: "Free trials", icon: <Gift className="w-16 h-16" />, show: can("users.view") },
+    { id: "plans", label: "Plans & payments", icon: <CreditCard className="w-16 h-16" />, show: can("settings.manage") },
+    { id: "ai", label: "AI setup", icon: <Sparkles className="w-16 h-16" />, show: can("settings.manage") },
     { id: "audit", label: "Security & audit log", icon: <ScrollText className="w-16 h-16" />, show: can("audit.view") },
     { id: "settings", label: "Settings", icon: <Settings className="w-16 h-16" />, show: can("settings.manage") },
   ];
@@ -458,7 +473,19 @@ function AdminDashboard() {
           )}
           {tab === "trials" && can("users.view") && <TrialsTab canManage={can("users.trials")} />}
           {tab === "audit" && can("audit.view") && <AuditTab />}
-          {tab === "settings" && can("settings.manage") && <SettingsTab go={go} />}
+          {tab === "plans" && can("settings.manage") && (
+            <div className="max-w-[920px] mx-auto">
+              <PageTitle title="Plans & payments" sub="What each plan costs and includes, who is on it, and how customers pay you." />
+              <PlansAdmin />
+            </div>
+          )}
+          {tab === "ai" && can("settings.manage") && <AiSetupTab go={go} />}
+          {tab === "settings" && can("settings.manage") && (
+            <div className="max-w-[760px] mx-auto">
+              <PageTitle title="Settings" sub="Where the apps people build are published." />
+              <HostingCard />
+            </div>
+          )}
           {perms.size > 0 && tab !== "overview" && !nav.find((n) => n.id === tab)?.show && (
             <EmptyState icon={<ShieldCheck className="w-20 h-20" />} title="Not available for your role" text="Ask a Super Admin if you need access to this section." />
           )}
@@ -1507,7 +1534,28 @@ function auditDetails(a: AuditRow) {
     const t = (v: unknown) => (typeof v === "number" ? v.toLocaleString() : "no limit");
     if ("enabled" in d) parts.push(d.enabled ? "On" : "Off");
     if ("custom" in d && !d.custom) parts.push("Back to everyone's limits");
-    else parts.push(`${t(d.window_tokens)} tokens in any 8 hours, ${t(d.monthly_tokens)} a month`);
+    else parts.push(`${t(d.window_tokens)} tokens in any ${typeof d.window_hours === "number" ? d.window_hours : 8} hours, ${t(d.monthly_tokens)} a month`);
+  } else if (a.action === "settings.plans") {
+    parts.push(d.on ? "On" : "Off");
+  } else if (a.action === "settings.plan") {
+    const [was, now] = [d.before, d.after].map((x) => (x && typeof x === "object" ? x : {}) as Record<string, unknown>);
+    const changed = Object.keys(now).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k]));
+    parts.push(String(now.name ?? d.plan), changed.length ? `Changed: ${changed.join(", ").replace(/_/g, " ")}` : "Nothing changed");
+  } else if (a.action === "settings.razorpay") {
+    parts.push(d.connected ? `Connected${d.test ? " in test mode" : ""}` : "Disconnected");
+  } else if (a.action === "settings.invoice_details") {
+    parts.push(`${String(d.name)}, ${String(d.gstin)}`);
+  } else if (a.action === "user.plan") {
+    parts.push(d.plan ? `Plan: ${String(d.plan)}` : "No plan", d.until ? `Until ${formatWhen(String(d.until))}` : "");
+  } else if (a.action === "user.extra_tokens") {
+    parts.push(`${Number(d.tokens).toLocaleString()} tokens`, d.note ? String(d.note) : "");
+  } else if (a.action.startsWith("billing.")) {
+    if (d.plan) parts.push(`Plan: ${String(d.plan)}`);
+    if (d.tokens) parts.push(`${Number(d.tokens).toLocaleString()} tokens`);
+    if (d.amount) parts.push(rupees(Number(d.amount)));
+    if (d.until) parts.push(`Until ${formatWhen(String(d.until))}`);
+    if (d.by) parts.push(d.by === "customer" ? "Cancelled by the customer" : "Stopped at Razorpay");
+    if (d.test) parts.push("Test");
   } else if (a.action === "settings.company_ai_payg") {
     const pro = d.price_pro != null && d.price_pro !== d.price_per_million ? `, PRO ${String(d.price_pro)}` : "";
     parts.push(d.enabled ? `On at ${String(d.price_per_million)} per million extra tokens${pro}` : "Off");
@@ -1552,12 +1600,12 @@ function auditDetails(a: AuditRow) {
   if ((a.action === "user.created" || a.action === "user.password_set") && d.must_change_password) parts.push("Chooses own password at sign-in");
   if (a.action === "user.password_set" && d.confirmed_email) parts.push("Email marked as verified");
   if (d.reason) parts.push(`Reason: ${String(d.reason)}`);
-  return parts.join(" · ") || "—";
+  return parts.filter(Boolean).join(" · ") || "—";
 }
 
-// ---------------------------------------------------------------- settings
+// ---------------------------------------------------------------- AI setup
 
-function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => void }) {
+function AiSetupTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => void }) {
   const planMode = usePlanMode();
   const plansOnServer = planMode?.mode === "server";
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -1585,7 +1633,7 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
 
   return (
     <div className="max-w-[760px] mx-auto">
-      <PageTitle title="Settings" sub="Rules for how people in your workspace build with AI, and where their apps are published." />
+      <PageTitle title="AI setup" sub="The AI your workspace offers, and which models people may use. What each customer gets is set by their plan, under Plans & payments." />
       {loadError && (
         <div className="mb-16">
           <ErrorNote>{loadError}</ErrorNote>
@@ -1597,8 +1645,6 @@ function SettingsTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => v
       <CompanyAiAdminCard />
 
       <FreeAiAdminCard />
-
-      <HostingCard />
 
       <section className="lm-card p-20 mt-16" aria-labelledby="set-own-plan">
         <div className="flex items-start justify-between gap-16">
@@ -2579,7 +2625,7 @@ function WorkspaceAccess({
             <div>
               <div className="font-medium">Can build with the workspace AI key</div>
               <p className="mt-2 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-                Their builds with API-key models use the key connected in Settings
+                Their builds with API-key models use the key connected in AI setup
                 {user.role === "customer" ? ", even while customers must use their own AI plan" : ""}.
               </p>
             </div>
@@ -2663,7 +2709,7 @@ function WorkspaceAccess({
             <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
             <span>
               No workspace AI key is connected yet, so they can&apos;t build with it.{" "}
-              {viewerIsSuperAdmin ? "Connect one in Settings." : "A Super Admin connects it in Settings."}
+              {viewerIsSuperAdmin ? "Connect one in AI setup." : "A Super Admin connects it in AI setup."}
             </span>
           </p>
         )}

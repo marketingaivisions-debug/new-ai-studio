@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarCheck, CalendarClock, Gift, Hourglass, Lock } from "lucide-react";
 import { authClient } from "@/lib/auth/browser";
 import { authEnabled } from "@/lib/auth/config";
+import { useMyPlan } from "@/lib/billing-client";
 import { clockOffset, formatWhen, timeLeft, trialTotalText, type Trial } from "@/lib/trials";
 
 /**
@@ -14,6 +15,7 @@ import { clockOffset, formatWhen, timeLeft, trialTotalText, type Trial } from "@
  */
 export default function TrialCard({ className = "" }: { className?: string }) {
   const [trial, setTrial] = useState<Trial | null>(null);
+  const plans = !!useMyPlan().mine?.plan;
   const offset = useRef(0);
   const [, tick] = useState(0);
 
@@ -76,6 +78,11 @@ export default function TrialCard({ className = "" }: { className?: string }) {
               {trial.status === "revoked" ? "An administrator ended your free access." : "Your free access period has ended."} Please upgrade your account or contact our team to
               continue using premium features.
             </p>
+            {plans && (
+              <a href="/billing" className="lm-btn lm-btn-dark mt-10">
+                Choose a plan
+              </a>
+            )}
             <p className="mt-8 text-[12px] text-[var(--lm-ink-3)]">
               {given} trial · started {formatWhen(trial.starts_at)} · ended {formatWhen(trial.ended_at || trial.expires_at)}
             </p>

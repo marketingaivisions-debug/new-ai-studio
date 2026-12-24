@@ -2,19 +2,28 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { LayoutGrid, List, Plug, Plus, RefreshCw, Server, Sparkles, Trash2, Unplug } from 'lucide-react';
+import { LayoutGrid, List, Lock, Plug, Plus, RefreshCw, Server, Sparkles, Trash2, Unplug } from 'lucide-react';
 import { notifyBackendChanged, ownerCall, useBackendInfo, useComposioReady, type Toolkit } from '@/lib/cloud/backend-client';
 import { CATEGORY_LABELS, connectorById, CONNECTORS, type ConnectorDef } from '@/lib/cloud/connectors';
 import { dateTime, num, prettyName, useOwner, useSettled, type Activity, type McpServer, type RunStatus } from '@/lib/cloud/more-client';
 import { confirmDialog } from '@/lib/ui/confirm';
+import { openPlanPopup, useMyPlan } from '@/lib/billing-client';
+import { connectorIncluded, UPGRADE_CONNECTOR } from '@/lib/plans';
 import { ACCESS, AllowDialog, AppsNotice, CONNECTION_STATUS, Logo, useConnections } from './connections';
 import { TurnOnCloud, useMore } from './context';
 import ServiceDialog, { CATEGORY_ICON } from './ServiceDialog';
 import { useAppSite } from './site';
 import { Card, Empty, ErrorNote, Field, Loading, Modal, Note, Page, Pager, Pill, RefreshButton, SearchBox, Select, Spinner, Table, TD, TH } from './ui';
 
+/** Whether the person's plan includes a connector. Until their plan is known everything looks open; the server decides. */
+function useIncluded() {
+  const { mine } = useMyPlan();
+  return (name: string, categories?: string[]) => connectorIncluded(mine?.plan, { names: mine?.free_connectors ?? [], categories: mine?.free_categories ?? [] }, name, categories);
+}
+
 /** More › Connectors: the services this app can use, what it may do with them, and what it did */
 export default function ConnectorsPage() {
+  const included = useIncluded();
   const { go, view, backendId } = useMore();
   const [adding, setAdding] = useState(false);
   const servers = useOwner<{ servers: McpServer[] }>('mcp_servers', backendId ? { appId: backendId } : null);
@@ -24,7 +33,7 @@ export default function ConnectorsPage() {
       title="Connectors"
       sub="Connect the services you already use. Your app can then work with them, only in the ways you allow."
       actions={
-        <button type="button" className="lm-btn lm-btn-outline" onClick={() => setAdding(true)}>
+        <button type="button" className="lm-btn lm-btn-outline" onClick={() => (included('mcp') ? setAdding(true) : openPlanPopup('upgrade'))}>
           <Plus className="w-14 h-14" /> Add MCP server
         </button>
       }
@@ -126,6 +135,12 @@ function Connections({ servers }: { servers: ReturnType<typeof useOwner<{ server
     if (def) setService(def);
   }, [view, go]);
   const { known, learn } = catalog;
+  const included = useIncluded();
+  const upgrade = (
+    <button type="button" className={SMALL} onClick={() => openPlanPopup('upgrade')}>
+      <Lock className="w-12 h-12" /> Upgrade
+    </button>
+  );
 
   useEffect(() => {
     try {
@@ -207,16 +222,19 @@ function Connections({ servers }: { servers: ReturnType<typeof useOwner<{ server
     const c = byToolkit.get(t.slug);
     const state = c && CONNECTION_STATUS[c.status];
     const active = c?.status === 'ACTIVE';
+    const open = included(t.slug, t.categories);
     return (
       <Item
         key={t.slug}
         list={list}
         logo={<Logo toolkit={t} slug={t.slug} />}
         name={t.name}
-        text={t.description}
+        text={open ? t.description : UPGRADE_CONNECTOR}
         status={state ? <Pill tone={state.tone}>{state.label}</Pill> : t.ready ? 'Not connected' : 'Needs its own setup'}
       >
-        {active ? (
+        {!open ? (
+          upgrade
+        ) : active ? (
           <button type="button" className={SMALL} onClick={() => setAllow({ toolkit: t.slug, name: t.name })}>
             <Plus className="w-12 h-12" /> Allow an action
           </button>
@@ -247,8 +265,8 @@ function Connections({ servers }: { servers: ReturnType<typeof useOwner<{ server
     </Item>
   );
   const serviceCard = (c: ConnectorDef) => (
-    <Item key={c.id} list={list} logo={<Square icon={CATEGORY_ICON[c.category]} />} name={c.name} text={c.description} status={rows.has(c.id) ? <Pill tone="ok">Connected</Pill> : 'Not connected'}>
-      <button type="button" className={SMALL} onClick={() => setService(c)}>
+    <Item key={c.id} list={list} logo={<Square icon={CATEGORY_ICON[c.category]} />} name={c.name} text={included(c.id) ? c.description : UPGRADE_CONNECTOR} status={rows.has(c.id) ? <Pill tone="ok">Connected</Pill> : 'Not connected'}>
+      {!included(c.id) && !rows.has(c.id) ? upgrade : <button type="button" className={SMALL} onClick={() => setService(c)}>
         {rows.has(c.id) ? (
           'Manage'
         ) : (
@@ -256,7 +274,7 @@ function Connections({ servers }: { servers: ReturnType<typeof useOwner<{ server
             <Plus className="w-12 h-12" /> Connect
           </>
         )}
-      </button>
+      </button>}
     </Item>
   );
   const grid = list ? 'lm-card divide-y divide-[var(--lm-line)] px-14' : 'grid sm:grid-cols-2 xl:grid-cols-3 gap-12';

@@ -38,6 +38,8 @@ export interface Toolkit {
   logo: string | null;
   description: string;
   tools: number | null;
+  /** What kind of app it is, to know which plans include it */
+  categories?: string[];
   ready: boolean;
 }
 

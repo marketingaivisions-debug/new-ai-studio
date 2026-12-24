@@ -6,7 +6,7 @@ import { aiAuthForRequest, CLAUDE_CODE_REQUIRED, type AiAccess } from '@/lib/aut
 import { getUserAnthropicKey } from './request-keys';
 
 /**
- * The workspace AI key: one Anthropic API key a Super Admin connects in Admin → Settings. People an
+ * The workspace AI key: one Anthropic API key a Super Admin connects in Admin → AI setup. People an
  * admin chooses can build with it, each with an optional monthly build limit (the database counts
  * builds and enforces the limit: use_workspace_ai).
  *
@@ -90,7 +90,7 @@ export async function checkApiKey(apiKey: string): Promise<{ ok: true } | { ok: 
 }
 
 export const WORKSPACE_KEY_UNAVAILABLE =
-  "Your workspace's AI key can't be used right now. Ask your admin to check it in Admin → Settings.";
+  "Your workspace's AI key can't be used right now. Ask your admin to check it in Admin → AI setup.";
 
 export const workspaceLimitMessage = (limit: number | null | undefined) =>
   `You've used all ${limit ?? 'your'} builds your admin gave you with the workspace AI key this month. Ask your admin to raise your limit, or wait until it resets on the 1st.`;

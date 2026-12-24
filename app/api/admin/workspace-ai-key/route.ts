@@ -14,7 +14,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 /**
- * The workspace AI key, for Admin → Settings.
+ * The workspace AI key, for Admin → AI setup.
  * GET: its status. POST { action: 'connect', key } checks the key with Anthropic, encrypts it here and
  * saves only the ciphertext; POST { action: 'test' } checks the saved key again. DELETE removes it.
  * Connecting, testing and removing need a Super Admin (settings.manage); the database checks it again.

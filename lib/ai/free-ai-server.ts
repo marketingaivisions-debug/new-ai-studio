@@ -91,7 +91,7 @@ export async function freeChatModel(request: NextRequest, access: AiAccess | nul
   const apiKey = decryptKey(result.ciphertext);
   if (!apiKey) {
     console.error(`[free-ai] This server can't read the saved OpenRouter key: check ${ENCRYPTION_ENV}.`);
-    return { ok: false, status: 503, error: "Free AI can't be used right now. Ask your admin to check it in Admin → Settings.", reason: 'free_ai_unreadable' };
+    return { ok: false, status: 503, error: "Free AI can't be used right now. Ask your admin to check it in Admin → AI setup.", reason: 'free_ai_unreadable' };
   }
   return openRouterFallbackModel(apiKey, await nextModels(), FREE_MODEL_NAME);
 }

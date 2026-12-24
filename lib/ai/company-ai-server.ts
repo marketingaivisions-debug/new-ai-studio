@@ -28,6 +28,7 @@ import {
   type CompanyAiStatus,
   type CompanyTier,
 } from './company-ai';
+import { CHOOSE_PLAN_MESSAGE } from '@/lib/plans';
 import { costWithCache, deepSeekModel, pricesAt, type BackupModel } from './deepseek-models';
 import { decryptKey, ENCRYPTION_ENV } from './workspace-key';
 
@@ -62,6 +63,12 @@ type UseResult = {
   cap?: number | null;
   owed?: number | null;
   payg?: boolean;
+  /** Runs on extra tokens the person paid for */
+  credit?: boolean;
+  /** Their plan's name, when the limit is the plan's */
+  plan?: string | null;
+  hours?: number;
+  month_ends?: string;
   deepseek_ciphertext?: string | null;
   backup_ciphertext?: string | null;
 };
@@ -88,7 +95,7 @@ const textChars = (content: ReadonlyArray<{ type: string; text?: string }> | und
  * Adds one request's tokens and cost to the person's count, with the model (core or pro) that answered. Cost: the
  * main price in effect when the request ended (peak or off-peak), or the backup's price, per million tokens.
  */
-function recorder(sb: Supabase, payg: boolean, tier: CompanyTier, prices: { main: () => Prices; backup: Prices | null }) {
+function recorder(sb: Supabase, payg: boolean, credit: boolean, tier: CompanyTier, prices: { main: () => Prices; backup: Prices | null }) {
   return ({ input, output, cached = 0 }: Tokens, backup: boolean) => {
     if (!(input + output > 0)) return;
     const p = backup && prices.backup ? prices.backup : prices.main();
@@ -101,6 +108,7 @@ function recorder(sb: Supabase, payg: boolean, tier: CompanyTier, prices: { main
         p_payg: payg,
         p_cost: cost,
         p_tier: tier,
+        ...(credit ? { p_credit: true } : {}),
       }),
     ).then(
       ({ error }) => error && console.error('[company-ai] Could not count tokens:', error.message),
@@ -191,10 +199,11 @@ export async function companyChatModel(
       return {
         ok: false,
         status: 429,
-        error: companyLimitMessage(result.period === 'month' ? 'month' : 'window', name, result.limit),
+        error: companyLimitMessage(result.period === 'month' ? 'month' : 'window', name, result.limit, result.plan, result.hours, result.month_ends),
         reason: 'company_ai_limit',
       };
     }
+    if (result.reason === 'plan_needed') return { ok: false, status: 402, error: CHOOSE_PLAN_MESSAGE, reason: 'plan_needed' };
     if (result.reason === 'team_limit') {
       return { ok: false, status: 429, error: companyTeamLimitMessage(result.period === 'month' ? 'month' : 'window', name), reason: 'company_ai_team_limit' };
     }
@@ -220,7 +229,7 @@ export async function companyChatModel(
     return {
       ok: false,
       status: 503,
-      error: `${name} can't be used right now. Ask your admin to check it in Admin → Settings.`,
+      error: `${name} can't be used right now. Ask your admin to check it in Admin → AI setup.`,
       reason: 'company_ai_unreadable',
     };
   }
@@ -234,7 +243,7 @@ export async function companyChatModel(
 
   const mainModelInfo = deepSeekModel(TIER_API_MODEL[tier])!;
   const backupPrice = backupModel ? { input: backupModel.input, output: backupModel.output } : null;
-  const record = recorder(sb, !!result.payg, tier, { main: () => pricesAt(mainModelInfo), backup: backupPrice });
+  const record = recorder(sb, !!result.payg, !!result.credit, tier, { main: () => pricesAt(mainModelInfo), backup: backupPrice });
   const wrapped = wrapLanguageModel({ model: main, middleware: companyMiddleware(mainModel ? backupChat : null, record, !mainModel) });
   // Every request in the build (the plan, the code, finishing a cut-off file) goes through the same model
   const client = Object.assign(() => wrapped, { chat: () => wrapped, languageModel: () => wrapped }) as unknown as OpenAIProvider;
@@ -253,7 +262,10 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
   const none: CompanyAiStatus = {
     available: false,
     windowTokens: null,
+    windowHours: 8,
     monthlyTokens: null,
+    monthEnds: null,
+    extraTokens: 0,
     usedWindow: 0,
     usedMonth: 0,
     paygAllowed: false,
@@ -272,6 +284,9 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
   return {
     available: d.available === true,
     windowTokens: num(d.window_tokens),
+    windowHours: Number(d.window_hours) || 8,
+    monthEnds: typeof d.month_ends === 'string' ? d.month_ends : null,
+    extraTokens: Number(d.extra_tokens) || 0,
     monthlyTokens: num(d.monthly_tokens),
     usedWindow: Number(d.used_window) || 0,
     usedMonth: Number(d.used_month) || 0,

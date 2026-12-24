@@ -14,6 +14,8 @@ export interface ProductUpdate {
   /** Short name for the home page pill */
   pill: string;
   intro: string;
+  /** About using your own AI: not shown to people whose plan doesn't include that */
+  ownAi?: boolean;
   points: { title: string; text: string }[];
 }
 
@@ -22,6 +24,7 @@ export const UPDATES: ProductUpdate[] = [
     date: 'Dec 17, 2026',
     title: 'Google Antigravity on your own Google account',
     pill: 'connect Google Antigravity',
+    ownAi: true,
     intro: 'Connect your own Google account and build with Google Antigravity, like Codex and your AI plan.',
     points: [
       { title: 'Your own account', text: 'Open More, then AI, and connect your Google account on Google\'s own page. Free accounts get a weekly allowance; Google AI Pro and Ultra get more.' },
@@ -32,6 +35,7 @@ export const UPDATES: ProductUpdate[] = [
     date: 'Dec 17, 2026',
     title: 'Show AI Studio a picture',
     pill: 'attach pictures to your prompt',
+    ownAi: true,
     intro: 'Attach a screenshot, a sketch or a design you like, and AI Studio builds from it.',
     points: [
       { title: 'Up to 4 pictures', text: 'Use the picture button next to the model menu, paste a picture, or drop it on the message box. On the home page and in the chat.' },
@@ -42,6 +46,7 @@ export const UPDATES: ProductUpdate[] = [
     date: 'Dec 17, 2026',
     title: 'Free AI, and Codex on your own ChatGPT plan',
     pill: 'Free AI and Codex',
+    ownAi: true,
     intro: 'Build for free with free AI models, or connect your own ChatGPT account through Codex.',
     points: [
       { title: 'Free AI', text: 'When your workspace turns it on, everyone gets free builds every day with free models, picked and rotated automatically.' },
@@ -53,6 +58,7 @@ export const UPDATES: ProductUpdate[] = [
     date: 'Dec 17, 2026',
     title: 'Your own API keys',
     pill: 'use your own API keys',
+    ownAi: true,
     intro: 'Add your own key for OpenRouter, OpenAI, Groq and many more, and build with their models.',
     points: [{ title: 'Kept in your browser', text: 'Your key is saved only in your browser and sent only with your own builds.' }],
   },
@@ -72,7 +78,9 @@ export const UPDATES: ProductUpdate[] = [
   },
 ];
 
-export function WhatsNewDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export const updatesFor = (ownAi: boolean) => (ownAi ? UPDATES : UPDATES.filter((u) => !u.ownAi));
+
+export function WhatsNewDialog({ open, onClose, updates = UPDATES }: { open: boolean; onClose: () => void; updates?: ProductUpdate[] }) {
   const [at, setAt] = useState(0);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -86,7 +94,7 @@ export function WhatsNewDialog({ open, onClose }: { open: boolean; onClose: () =
   }, [open, onClose]);
 
   if (!open) return null;
-  const u = UPDATES[at];
+  const u = updates[at];
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-16 bg-black/60" onClick={onClose}>
@@ -110,7 +118,7 @@ export function WhatsNewDialog({ open, onClose }: { open: boolean; onClose: () =
         </div>
         <div className="flex min-h-0 flex-1 md-max:flex-col">
           <nav className="w-[190px] md-max:w-full shrink-0 p-10 flex md:flex-col gap-4 overflow-auto border-r md-max:border-r-0 md-max:border-b border-[var(--lm-line)]">
-            {UPDATES.map((x, i) => (
+            {updates.map((x, i) => (
               <button
                 key={i}
                 type="button"

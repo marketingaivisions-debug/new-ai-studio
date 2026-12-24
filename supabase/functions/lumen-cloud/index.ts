@@ -911,6 +911,10 @@ async function setConnector(userId: string, body: any) {
   const id = String(body.connector ?? "");
   const values: Record<string, unknown> = body.values && typeof body.values === "object" ? body.values : {};
   const { data: existing } = await db.from("site_connectors").select("*").eq("site_id", site.id).eq("connector", id).maybeSingle();
+  // PGRST202: the database is older than this function, so there are no plans yet
+  const { data: included, error: planError } = await db.rpc("plan_connector_ok", { p_owner: userId, p_slug: id });
+  if (planError && planError.code !== "PGRST202") throw new Fail(500, "Could not check your plan. Try again in a moment.");
+  if (!planError && included !== true) throw new Fail(402, "Upgrade to Pro to use this connector.", "plan_upgrade");
 
   let fields: { key: string; kind: Kind; required?: boolean }[];
   if (id === "custom") {

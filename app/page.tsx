@@ -14,10 +14,10 @@ import ProjectsGallery from "@/components/lovable/ProjectsGallery";
 import HomeTemplates from "@/components/lovable/HomeTemplates";
 import TrialCard from "@/components/lovable/TrialCard";
 import Typewriter from "@/components/lovable/Typewriter";
-import { UPDATES, WhatsNewDialog } from "@/components/lovable/WhatsNew";
+import { updatesFor, WhatsNewDialog } from "@/components/lovable/WhatsNew";
 import { useLumenUser } from "@/lib/auth/browser";
 import { onModelPicked } from "@/components/lovable/aiConnection";
-import { fitModelToAccess, rememberModel, rememberedModel, useAiAccess } from "@/components/lovable/useAiConfig";
+import { fitModelToAccess, planAiOnly, rememberModel, rememberedModel, useAiAccess } from "@/components/lovable/useAiConfig";
 
 interface SearchResult {
   url: string;
@@ -135,6 +135,7 @@ export default function HomePage() {
   // Lumen: customers who must use their own AI plan are switched to it, and a model the admin
   // turned off for this person's role is swapped for the nearest allowed one
   const { access: aiAccess } = useAiAccess();
+  const updates = updatesFor(!planAiOnly(aiAccess));
   useEffect(() => {
     const fitted = fitModelToAccess(aiAccess, selectedModel);
     if (fitted !== selectedModel) setSelectedModel(fitted);
@@ -281,8 +282,8 @@ export default function HomePage() {
             <button type="button" className="lm-pill" onClick={() => setWhatsNewOpen(true)} aria-haspopup="dialog">
               <span className="lm-new">New</span>
               <span className="min-w-0">
-                <span className="font-medium">{UPDATES[0].title}</span>
-                <span className="hidden sm:inline text-[var(--lm-ink-2)]">: {UPDATES[0].pill}</span>
+                <span className="font-medium">{updates[0].title}</span>
+                <span className="hidden sm:inline text-[var(--lm-ink-2)]">: {updates[0].pill}</span>
               </span>
               <ArrowRight className="w-14 h-14 text-[var(--lm-ink-2)]" />
             </button>
@@ -410,7 +411,7 @@ export default function HomePage() {
       {/* The settings dialog, in the same dark look as the rest of the app */}
       <div className="lm-app">
         <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-        <WhatsNewDialog open={whatsNewOpen} onClose={closeWhatsNew} />
+        <WhatsNewDialog open={whatsNewOpen} onClose={closeWhatsNew} updates={updates} />
       </div>
     </>
   );
