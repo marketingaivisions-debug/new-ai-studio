@@ -8,7 +8,7 @@
  * only; nothing here spreads requests over several accounts to get past OpenRouter's limits.
  */
 import type { NextRequest } from 'next/server';
-import { authForRequest, type AiAccess } from '@/lib/auth/server';
+import { aiAuthForRequest, type AiAccess } from '@/lib/auth/server';
 import { openRouterFallbackModel, type ApiChatModel } from './api-provider-server';
 import { FREE_AI_OFF, FREE_MODEL_NAME, freeLimitMessage, type FreeAiStatus } from './free-ai';
 import { decryptKey, ENCRYPTION_ENV } from './workspace-key';
@@ -79,7 +79,7 @@ type UseResult = { ok: boolean; reason?: string; ciphertext?: string; used?: num
  * (counts toward today's limit). Call it after checkAiAccess.
  */
 export async function freeChatModel(request: NextRequest, access: AiAccess | null, { count }: { count: boolean }): Promise<ApiChatModel> {
-  const sb = access ? authForRequest(request) : null;
+  const sb = access ? aiAuthForRequest(request) : null;
   if (!sb) return { ok: false, status: 401, error: 'Sign in to AI Studio to use Free AI.', reason: 'signed_out' };
   const { data, error } = await sb.rpc('use_free_ai', { p_count: count });
   const result = (error ? null : data) as UseResult | null;
@@ -98,7 +98,7 @@ export async function freeChatModel(request: NextRequest, access: AiAccess | nul
 
 /** The signed-in person's Free AI: open to them or not, and today's count */
 export async function myFreeAi(request: NextRequest): Promise<FreeAiStatus> {
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   if (!sb) return { available: false, limit: null, used: 0 };
   const { data, error } = await sb.rpc('my_free_ai');
   if (error || !data) return { available: false, limit: null, used: 0 };

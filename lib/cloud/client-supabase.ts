@@ -1,9 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { currentVisit } from '@/lib/auth/visit';
 
 // The user's Supabase connection, kept only in this browser (like the Anthropic key).
-const STORAGE_KEY = 'lumen.supabase';
+const OWN_KEY = 'lumen.supabase';
+// Inside a customer's account (lib/auth/visit.ts) the admin's own connection must not end up in the customer's app:
+// a connection made there is kept apart, for that visit only
+const storageKey = () => {
+  const visit = currentVisit();
+  return visit ? `${OWN_KEY}.visit.${visit.id}` : OWN_KEY;
+};
 const CHANGE_EVENT = 'lumen:supabase-changed';
 
 export const SUPABASE_HEADERS = {
@@ -21,7 +28,7 @@ export interface SupabaseConnection {
 export function getSupabaseConnection(): SupabaseConnection | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey());
     if (!raw) return null;
     const c = JSON.parse(raw);
     return c?.url && c?.anonKey ? c : null;
@@ -31,8 +38,8 @@ export function getSupabaseConnection(): SupabaseConnection | null {
 }
 
 export function setSupabaseConnection(conn: SupabaseConnection | null) {
-  if (conn) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(conn));
-  else window.localStorage.removeItem(STORAGE_KEY);
+  if (conn) window.localStorage.setItem(storageKey(), JSON.stringify(conn));
+  else window.localStorage.removeItem(storageKey());
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 

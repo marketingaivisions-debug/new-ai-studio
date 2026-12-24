@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { ChevronsUpDown, FolderOpen, LogOut, Rocket, ShieldCheck, UserCog } from 'lucide-react';
 import { signOut, useLumenProfile } from '@/lib/auth/browser';
 import { ROLE_LABEL } from '@/lib/auth/config';
+import { currentVisit } from '@/lib/auth/visit';
 
 /**
  * Header controls for the signed-in person: an "Admin" button for admin roles, and an avatar
@@ -116,7 +117,7 @@ export default function AccountMenu({ showAdminButton = true, variant = 'avatar'
               }}
               disabled={leaving}
             >
-              <LogOut className="w-14 h-14" /> {leaving ? 'Signing out…' : 'Sign out'}
+              <LogOut className="w-14 h-14" /> {currentVisit() ? (leaving ? 'Going back…' : 'Back to admin') : leaving ? 'Signing out…' : 'Sign out'}
             </button>
           </div>
         )}

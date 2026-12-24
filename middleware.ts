@@ -9,6 +9,7 @@ import {
   isPublicPath,
   type SignedOutReason,
 } from '@/lib/auth/config';
+import { LEAVE_PATH, PARKED, VISIT_COOKIE, VISIT_HEADER } from '@/lib/auth/visit';
 
 /**
  * Lumen sign-in guard (runs on the server for every page and API request).
@@ -20,7 +21,7 @@ import {
  * Otherwise pages go to /login with the reason, and APIs answer 401/403.
  */
 
-type SessionState = { status: string; role: string | null; active: boolean; must_change_password?: boolean };
+type SessionState = { status: string; role: string | null; active: boolean; must_change_password?: boolean; visit?: { id: string } };
 
 // Short cache of good answers so busy pages don't ask the database on every request.
 // Bad answers are never cached, so a sign-out or suspension takes effect within seconds.
@@ -28,10 +29,12 @@ const okCache = new Map<string, { state: SessionState; at: number }>();
 const CACHE_MS = 10_000;
 
 export async function middleware(request: NextRequest) {
-  if (!authEnabled) return NextResponse.next();
+  // Only this file says that a request belongs to a visit ("Switch to account", lib/auth/visit.ts)
+  request.headers.delete(VISIT_HEADER);
+  if (!authEnabled) return NextResponse.next({ request });
 
   const { pathname, search } = request.nextUrl;
-  if (isPublicPath(pathname)) return NextResponse.next();
+  if (isPublicPath(pathname)) return NextResponse.next({ request });
 
   let response = NextResponse.next({ request });
   const supabase = createServerClient(LUMEN_AUTH_URL, LUMEN_AUTH_KEY, {
@@ -47,6 +50,12 @@ export async function middleware(request: NextRequest) {
 
   const deny = (reason: SignedOutReason | null, status = 401) => {
     const isApi = pathname.startsWith('/api/');
+    // A visit to a customer's account that is over: back to the admin's own sign-in, which is still here
+    if (request.cookies.has(VISIT_COOKIE) && request.cookies.getAll().some((c) => c.name.startsWith(PARKED))) {
+      return isApi
+        ? NextResponse.json({ success: false, error: 'Your visit to this account has ended.', reason: 'visit_ended' }, { status })
+        : NextResponse.redirect(new URL(LEAVE_PATH, request.url));
+    }
     const res = isApi
       ? NextResponse.json(
           { success: false, error: reason === 'other_device' ? 'Signed out: your account signed in on another device.' : 'Sign in to AI Studio to continue.', reason },
@@ -119,12 +128,23 @@ export async function middleware(request: NextRequest) {
 
   // The admin panel and its data are for admins only: customers are sent home, and their requests refused
   if (!state.role || state.role === 'customer') {
-    if (/^\/(admin|guest)(\/|$)/.test(pathname)) return NextResponse.redirect(new URL('/', request.url));
-    if (/^\/api\/(admin|guest)\//.test(pathname)) {
+    if (/^\/admin(\/|$)/.test(pathname)) return NextResponse.redirect(new URL('/', request.url));
+    if (/^\/api\/admin\//.test(pathname) || pathname === '/api/visit/start') {
       return NextResponse.json({ success: false, error: 'Only admins can do this.', reason: 'not_admin' }, { status: 403 });
     }
   }
 
+  if (state.visit) {
+    // The routes read this to use the admin's own AI and a preview of their own
+    request.headers.set(VISIT_HEADER, state.visit.id);
+    const res = NextResponse.next({ request });
+    response.cookies.getAll().forEach((c) => res.cookies.set(c));
+    return res;
+  }
+  if (request.cookies.has(VISIT_COOKIE)) {
+    // Signed in as somebody else since: nothing of an old visit stays behind
+    for (const c of request.cookies.getAll()) if (c.name === VISIT_COOKIE || c.name.startsWith(PARKED)) response.cookies.delete(c.name);
+  }
   return response;
 }
 

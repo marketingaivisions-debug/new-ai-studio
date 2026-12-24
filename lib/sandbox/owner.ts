@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { authForRequest } from '@/lib/auth/server';
+import { previewOwner, visitIdOf } from '@/lib/auth/visit-server';
 import { SandboxLimitError } from './sandbox-manager';
 
 /** Sign-in is off (a copy on someone's own computer): there is only one person, so one sandbox. */
@@ -25,6 +26,8 @@ const recent = (shared.__aiStudioSandboxOwners ??= new Map());
 export async function sandboxOwnerForRequest(request: NextRequest): Promise<SandboxOwner> {
   const sb = authForRequest(request);
   if (!sb) return { ok: true, owner: LOCAL_OWNER };
+  // An admin inside a customer's account (middleware.ts checked the visit) has a preview of their own there
+  if (visitIdOf(request)) return { ok: true, owner: previewOwner(request, '') };
 
   const session = request.cookies
     .getAll()

@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, Loader2, LogOut, R
 import { appConfig } from '@/config/app.config';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
+import { aiRpc } from '@/lib/auth/visit';
 import ModelGrid from './ModelGrid';
 import { aiConnectionChanged, onAiConnectionChanged, onPlanSwitch } from './aiConnection';
 import { modelAllowed, useAiAccess } from './useAiConfig';
@@ -404,7 +405,7 @@ export default function SubscriptionSettings({
       return;
     }
     let alive = true;
-    Promise.resolve(sb.rpc('verify_ai_account', { p_email: signedInEmail })).then(
+    aiRpc(sb, 'verify_ai_account', { p_email: signedInEmail }).then(
       ({ data }) => alive && setCheck((data as AccountCheck) || null),
       () => alive && setCheck(null),
     );

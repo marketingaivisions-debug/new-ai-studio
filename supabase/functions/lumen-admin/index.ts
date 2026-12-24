@@ -2,6 +2,7 @@
 //
 //   create_user    - add an account with a temporary password (approved, email verified)
 //   set_password   - give someone a new temporary password (signs them out everywhere)
+//   open_account   - "Switch to account": a sign-in to a customer's account for a Super Admin, for one visit
 //   confirm_email  - mark someone's email as verified when the email never reached them
 //
 // The caller's session is verified here; then the database decides whether the caller's role
@@ -49,8 +50,10 @@ function claims(jwt: string): Record<string, unknown> {
   }
 }
 
+const bearer = (req: Request) => (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+
 async function caller(req: Request) {
-  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const jwt = bearer(req);
   if (!jwt) throw new Fail(401, "Sign in to continue.");
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user) throw new Fail(401, "Your session has ended. Sign in again.");
@@ -143,6 +146,40 @@ async function confirmEmail(actor: string, body: Record<string, unknown>) {
   return { ok: true };
 }
 
+// The admin gets their own sign-in to the account: no password is read, changed or sent, no email goes out and the
+// customer stays signed in. The database opens the visit (guest_begin) and lets the sign-in work only while it lasts.
+async function openAccount(actor: string, session: unknown, body: Record<string, unknown>) {
+  const target = targetId(body);
+  const refuse = (error: { code?: string; message: string }) => new Fail(error.code === "42501" ? 403 : 400, error.message);
+  const { data: email, error: no } = await db.rpc("guest_check", { p_actor: actor, p_session: session, p_user: target });
+  if (no) throw refuse(no);
+
+  const { data: link, error: linkError } = await db.auth.admin.generateLink({ type: "magiclink", email });
+  if (linkError || link.user?.id !== target) throw new Fail(500, "The account could not be opened. Try again.");
+  const visitor = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: made, error: signInError } = await visitor.auth.verifyOtp({ type: "magiclink", token_hash: link.properties.hashed_token });
+  if (signInError || !made.session) throw new Fail(500, "The account could not be opened. Try again.");
+  const drop = () => db.auth.admin.signOut(made.session!.access_token, "local").catch(() => {});
+  if (made.user?.id !== target) {
+    await drop();
+    throw new Fail(500, "The account could not be opened. Try again.");
+  }
+  const { data: visit, error } = await db.rpc("guest_begin", {
+    p_actor: actor,
+    p_session: session,
+    p_user: target,
+    p_customer_session: claims(made.session.access_token).session_id,
+    p_reason: String(body.reason ?? "").slice(0, 300),
+  });
+  if (error) {
+    await drop();
+    throw refuse(error);
+  }
+  return { visit, session: { access_token: made.session.access_token, refresh_token: made.session.refresh_token } };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -154,6 +191,8 @@ Deno.serve(async (req) => {
         return json(await createUser(actor, body));
       case "set_password":
         return json(await setPassword(actor, body));
+      case "open_account":
+        return json(await openAccount(actor, claims(bearer(req)).session_id, body));
       case "confirm_email":
         return json(await confirmEmail(actor, body));
       default:

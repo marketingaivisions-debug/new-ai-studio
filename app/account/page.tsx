@@ -9,6 +9,7 @@ import AccountMenu from "@/components/lovable/AccountMenu";
 import { Dialog, ErrorNote, Field, PasswordChecklist, PasswordInput, TextInput } from "@/components/auth/AuthUI";
 import { authClient, describeDevice, friendlyAuthError, passwordIsStrong, signOut, timeAgo, useLumenProfile } from "@/lib/auth/browser";
 import { ROLE_LABEL } from "@/lib/auth/config";
+import { currentVisit } from "@/lib/auth/visit";
 
 type SessionRow = { id: string; user_agent: string | null; ip: string | null; signed_in_at: string; last_active: string; is_current: boolean };
 type LoginRow = { event: string; ip: string | null; user_agent: string | null; created_at: string };
@@ -26,6 +27,9 @@ const EVENT_LABEL: Record<string, string> = {
 
 export default function AccountPage() {
   const { profile, reload } = useLumenProfile();
+  // An admin inside this account: the password and signing out everywhere stay the customer's own
+  const [visiting, setVisiting] = useState(false);
+  useEffect(() => setVisiting(!!currentVisit()), []);
   const [name, setName] = useState("");
   const [savingName, setSavingName] = useState(false);
   const [sessions, setSessions] = useState<SessionRow[] | null>(null);
@@ -164,7 +168,7 @@ export default function AccountPage() {
               ))}
             </ul>
           )}
-          <div className="mt-14 flex flex-wrap gap-8 justify-end">
+          {!visiting && <div className="mt-14 flex flex-wrap gap-8 justify-end">
             <button className="lm-btn lm-btn-outline" onClick={() => setEverywhereOpen(true)}>
               Sign out of all devices
             </button>
@@ -178,11 +182,11 @@ export default function AccountPage() {
             >
               {leaving ? <Loader2 className="w-14 h-14 animate-spin" /> : <LogOut className="w-14 h-14" />} Sign out
             </button>
-          </div>
+          </div>}
         </section>
 
         {/* Password */}
-        <section className="lm-card p-20 mt-14">
+        {!visiting && <section className="lm-card p-20 mt-14">
           <h2 className="text-[15px] font-semibold">Change password</h2>
           <form onSubmit={changePassword} className="mt-14 flex flex-col gap-14" noValidate>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-14">
@@ -201,7 +205,7 @@ export default function AccountPage() {
               </button>
             </div>
           </form>
-        </section>
+        </section>}
 
         {/* History */}
         <section className="lm-card p-20 mt-14">

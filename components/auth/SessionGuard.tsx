@@ -4,8 +4,12 @@ import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled, isPublicPath } from '@/lib/auth/config';
+import { currentVisit, leaveVisit } from '@/lib/auth/visit';
 
 const CHECK_EVERY_MS = 15_000;
+// Whose account this tab shows, kept from page to page. Another tab can switch this browser to a customer's
+// account, or back (lib/auth/visit.ts).
+let person: string | null = null;
 
 /** The sign-in (session) id inside an access token, or null. */
 function sessionIdOf(accessToken: string | undefined) {
@@ -28,23 +32,42 @@ export default function SessionGuard() {
   const pathname = usePathname();
 
   useEffect(() => {
-    if (!authEnabled || isPublicPath(pathname || '/')) return;
+    if (!authEnabled) return;
+    if (isPublicPath(pathname || '/')) {
+      person = null;
+      return;
+    }
     const sb = authClient();
     if (!sb) return;
     let stopped = false;
     // The sign-in this tab is using. The server only shows these pages to the account's signed-in device.
     let mine: string | null = null;
     sb.auth.getSession().then(({ data }) => {
+      person = person ?? data.session?.user.id ?? null;
       mine = mine ?? sessionIdOf(data.session?.access_token);
     });
 
     const check = async () => {
       if (stopped || document.visibilityState === 'hidden') return;
       const { data: session } = await sb.auth.getSession();
-      if (!session.session) return;
+      if (!session.session) {
+        if (currentVisit()) leaveVisit();
+        return;
+      }
       const sid = sessionIdOf(session.session.access_token);
       const { data, error } = await sb.rpc('session_state');
       if (stopped) return;
+      // A visit to a customer's account that is over: back to the admin's own
+      if (currentVisit() && (error ? /jwt|session|auth/i.test(error.message) : data && !(data as { active: boolean }).active)) {
+        stopped = true;
+        return leaveVisit();
+      }
+      if (!error && (data as { active?: boolean } | null)?.active && person && session.session.user.id !== person) {
+        // What is on screen belongs to the other account; working on with it would mix the two
+        stopped = true;
+        window.location.href = '/';
+        return;
+      }
       let reason: string | null = null;
       if (error) {
         reason = /jwt|session|auth/i.test(error.message) ? 'other_device' : null;

@@ -1,10 +1,10 @@
 import type { NextRequest } from 'next/server';
 import { planHomeForRequest } from '@/lib/auth/ai-account';
-import { authForRequest } from '@/lib/auth/server';
+import { aiAuthForRequest } from '@/lib/auth/server';
 import { codexAccountHash } from './codex-sign-in';
 import { plansOnServer } from './plan-homes';
 
-type SupabaseClient = NonNullable<ReturnType<typeof authForRequest>>;
+type SupabaseClient = NonNullable<ReturnType<typeof aiAuthForRequest>>;
 
 /** Links the connected ChatGPT account to this person; 'taken' when another AI Studio account already has it */
 export async function claimCodexAccount(sb: SupabaseClient, home: string): Promise<'ok' | 'taken' | 'unknown'> {
@@ -18,7 +18,7 @@ export async function claimCodexAccount(sb: SupabaseClient, home: string): Promi
 /** Before a build with Codex on this server: the ChatGPT account connected must be this person's own */
 export async function checkCodexAccount(request: NextRequest): Promise<{ ok: true } | { ok: false; error: string; reason: string }> {
   if (!plansOnServer()) return { ok: true };
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   const plan = await planHomeForRequest(request).catch(() => null);
   if (!sb || !plan?.ok || !plan.home) return { ok: false, error: 'Sign in to AI Studio to use Codex.', reason: 'signed_out' };
   const verdict = await claimCodexAccount(sb, plan.home);

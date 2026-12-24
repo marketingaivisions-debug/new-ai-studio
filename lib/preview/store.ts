@@ -20,8 +20,6 @@ export interface PreviewRecord {
   /** Goes up on every change, so a built page is only reused while nothing changed */
   version: number;
   touched: number;
-  /** Never written to the server's disk: gone when it is dropped or the server restarts (guest visits) */
-  memoryOnly?: boolean;
 }
 
 /** Longest a whole preview may be (the same order as a saved project) */
@@ -79,7 +77,6 @@ const sizeOf = (files: Map<string, string>) => {
 };
 
 function scheduleSave(rec: PreviewRecord) {
-  if (rec.memoryOnly) return;
   const old = store.timers.get(rec.id);
   if (old) clearTimeout(old);
   const timer = setTimeout(() => {
@@ -119,9 +116,9 @@ function tidy() {
 }
 
 /** A new, empty preview */
-export function createPreview(owner: string | null = null, memoryOnly = false): PreviewRecord {
+export function createPreview(owner: string | null = null): PreviewRecord {
   tidy();
-  const rec: PreviewRecord = { id: newPreviewId(), owner, files: new Map(), version: 1, touched: Date.now(), memoryOnly };
+  const rec: PreviewRecord = { id: newPreviewId(), owner, files: new Map(), version: 1, touched: Date.now() };
   store.records.set(rec.id, rec);
   scheduleSave(rec);
   return rec;
@@ -194,11 +191,6 @@ export async function ownerPreview(owner: string): Promise<PreviewRecord | null>
   } catch {
     return null;
   }
-}
-
-/** Removes a memory-only preview for good: its address stops working at once */
-export function dropPreview(id: string) {
-  if (store.records.get(id)?.memoryOnly) store.records.delete(id);
 }
 
 /** Takes a preview out of memory; its files stay on disk for a few days, so its address keeps working */

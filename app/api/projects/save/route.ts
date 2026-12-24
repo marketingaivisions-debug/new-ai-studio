@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { authForRequest } from '@/lib/auth/server';
+import { previewOwner } from '@/lib/auth/visit-server';
 import { readProjectFiles, refreshThumbnail } from '@/lib/projects/server';
 import { serverPreviewUrl } from '@/lib/preview/store';
 
@@ -22,14 +23,15 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Sign in again to save your project.' }, { status: 401 });
 
   // The app in this person's own sandbox (keyed by the user id the sign-in service just confirmed)
-  await sandboxManager.revive(user.id).catch(() => {});
-  const provider = sandboxManager.getProvider(user.id);
+  const owner = previewOwner(request, user.id);
+  await sandboxManager.revive(owner).catch(() => {});
+  const provider = sandboxManager.getProvider(owner);
   if (!provider) return NextResponse.json({ error: 'There is no app to save yet.' }, { status: 400 });
 
   const body = await request.json().catch(() => ({}));
   // Each person has one sandbox. When it was replaced meanwhile (another project in another tab, or it
   // ended), its files are not this project's, and saving them would overwrite the project with them.
-  const me = sandboxManager.person(user.id);
+  const me = sandboxManager.person(owner);
   if (typeof body.sandboxId === 'string' && body.sandboxId !== me.sandboxId) {
     return NextResponse.json({ error: 'The preview now holds something else, so this was not saved. Open the project again.' }, { status: 409 });
   }

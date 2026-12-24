@@ -4,6 +4,7 @@ import { getStoredAnthropicKey, getStoredProviderKeys } from '@/lib/ai/client-ke
 import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
 import { COMPANY_MODEL_ID } from '@/lib/ai/company-ai';
 import { authClient } from '@/lib/auth/browser';
+import { aiRpc } from '@/lib/auth/visit';
 import { loadCompanyAi, loadFreeAi, modelAllowed, rememberModel, workspaceAiReady, type AiAccessInfo } from './useAiConfig';
 
 /**
@@ -104,7 +105,8 @@ async function planFound(): Promise<Found> {
   let connected: boolean | null = s?.installed ? (s.signedIn ?? null) : false;
   if (connected) {
     // An AI account belongs to one person: one that is already somebody else's doesn't count
-    const check = await Promise.resolve(authClient()?.rpc('verify_ai_account', { p_email: s.account?.email ?? null })).catch(() => null);
+    const sb = authClient();
+    const check = sb && (await aiRpc(sb, 'verify_ai_account', { p_email: s.account?.email ?? null }).catch(() => null));
     if ((check?.data as { verdict?: string } | null)?.verdict === 'taken') connected = false;
   }
   // On this computer, Codex is signed in next to the plan

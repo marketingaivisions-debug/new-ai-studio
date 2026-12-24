@@ -1289,3 +1289,29 @@ html:has(.lm-night) body {
   color: #a1a1aa;
 }
 .lm-ptb-pick button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+
+/* Inside a customer's account (components/lovable/VisitBar.tsx): a bar on top of every page, which makes room for it */
+.lm-visit {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1100;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--lm-warn-ink);
+  background: linear-gradient(var(--lm-warn-bg), var(--lm-warn-bg)), #16151a;
+  border-bottom: 1px solid var(--lm-warn-line);
+}
+html[data-visit] body { padding-top: 40px; }
+html[data-visit] .h-screen { height: calc(100vh - 40px); }
+html[data-visit] .min-h-screen { min-height: calc(100vh - 40px); }
+html[data-visit] header.sticky.top-0,
+html[data-visit] .lm-side,
+html[data-visit] .lm-side-bar { top: 40px; }
+
+/* The last column of the user list ("Switch to account") stays in view when the table is wider than its card */
+.lm-pin { position: sticky; right: 0; background: var(--lm-surface); }
+th.lm-pin { background: var(--lm-bg); }

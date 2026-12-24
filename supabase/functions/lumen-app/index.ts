@@ -39,7 +39,31 @@ function claims(jwt: string): Body {
   }
 }
 
-async function owner(req: Request) {
+// ---- A Super Admin working inside this account ("Switch to account", migration 20261224150000)
+// Their sign-in isn't the account's own device: it counts only while its visit is open. What they do is written
+// to the audit log under their own name before it is done, so nothing happens without its entry.
+const LOOKS = new Set([
+  "owner.status", "owner.toolkits", "owner.connections", "owner.tools", "owner.backend", "owner.activity", "owner.analytics", "owner.visit_relay", "owner.submissions", "owner.workflows",
+  "owner.chat_widgets", "owner.chat_leads", "owner.chat_open", "owner.chat_unread", "owner.rows", "owner.records", "owner.backups", "owner.users", "owner.signups", "owner.auth_settings",
+  "owner.buckets", "owner.files", "owner.usage", "owner.git_link", "owner.git_status", "owner.mcp_servers", "owner.payments", "owner.orders",
+]);
+
+/** True when this sign-in is an admin's visit. Raises when that visit is over or its entry can't be written. */
+async function visitLog(session: unknown, action: string, body: Record<string, unknown>, failed = false): Promise<boolean> {
+  if (typeof session !== "string") return false;
+  const { data, error } = await db.rpc("guest_log", {
+    p_session: session,
+    p_what: LOOKS.has(action) ? null : action,
+    p_details: { site_id: body.siteId ?? null, app_id: body.appId ?? null, project_id: body.projectId ?? null, failed: failed || null },
+  });
+  if (error) {
+    if (error.code === "42501") throw new Fail(401, "Your visit to this account has ended.", "visit_ended");
+    throw new Fail(500, "This could not be recorded, so it was not done. Try again.");
+  }
+  return data === true;
+}
+
+async function owner(req: Request, action: string, body: Body) {
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!jwt || jwt.startsWith("ls_")) throw new Fail(401, "Sign in to AI Studio to manage this app.");
   const { data, error } = await db.auth.getUser(jwt);
@@ -48,10 +72,11 @@ async function owner(req: Request) {
   if (!profile) throw new Fail(403, "Account not found.");
   if (profile.status !== "approved") throw new Fail(403, "Your account isn't approved yet.");
   const sid = claims(jwt).session_id;
-  if (profile.active_session_id && sid && profile.active_session_id !== sid) {
+  const visit = profile.active_session_id !== sid && (await visitLog(sid, action, body));
+  if (!visit && profile.active_session_id && sid && profile.active_session_id !== sid) {
     throw new Fail(401, "You signed in on another device. Sign in again to continue here.", "session_replaced");
   }
-  return data.user.id as string;
+  return { id: data.user.id as string, visit: visit ? sid : null };
 }
 
 async function ownBackend(userId: string, appId: unknown): Promise<App> {
@@ -538,7 +563,15 @@ Deno.serve(async (req) => {
     const body = object(raw ? JSON.parse(raw) : {});
     const action = typeof body.action === "string" ? body.action : "";
 
-    if (action.startsWith("owner.")) return json(await ownerAction(await owner(req), action, body));
+    if (action.startsWith("owner.")) {
+      const who = await owner(req, action, body);
+      try {
+        return json(await ownerAction(who.id, action, body));
+      } catch (e) {
+        if (who.visit && !LOOKS.has(action)) await visitLog(who.visit, action, body, true).catch(() => false);
+        throw e;
+      }
+    }
 
     const app = await appFor(req, body);
     const source = sourceOf(req);

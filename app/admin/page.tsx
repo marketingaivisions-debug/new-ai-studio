@@ -14,7 +14,7 @@ import {
   Clock,
   Copy,
   Download,
-  Eye,
+  LogIn,
   Gift,
   Globe,
   KeyRound,
@@ -51,8 +51,7 @@ import { appConfig, modelAccessName, OTHER_MODELS, STUDIO_MODELS } from "@/confi
 import { brand } from "@/config/brand";
 import { useDialogFocus } from "@/lib/a11y/useDialogFocus";
 import { adminCall, generatePassword } from "@/lib/auth/admin-client";
-import { startGuestVisit } from "@/lib/auth/guest";
-import GuestBar from "@/components/lovable/GuestBar";
+import { switchToAccount } from "@/lib/auth/visit";
 import { authClient, describeDevice, passwordIsStrong, timeAgo, useLumenProfile } from "@/lib/auth/browser";
 import { ROLE_LABEL, type LumenRole, type LumenStatus } from "@/lib/auth/config";
 
@@ -189,10 +188,40 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.hosting_connected": "Connected the workspace's hosting",
   "settings.hosting_removed": "Disconnected the workspace's hosting",
   "settings.sites_domain": "Changed the domain for site addresses",
-  "guest.started": "Opened account as a guest",
-  "guest.opened_project": "Opened a project as a guest",
-  "guest.ended": "Ended guest visit",
+  "guest.started": "Switched to a customer's account",
+  "guest.extended": "Added time in a customer's account",
+  "guest.opened_project": "Opened a customer's project",
+  "guest.changed": "Changed something in a customer's account",
+  "guest.ended": "Left a customer's account",
 };
+/** What was changed in a visit; anything else is a server action, named by its own words */
+const GUEST_CHANGE: Record<string, string> = {
+  project_created: "Created a project",
+  project_saved: "Saved a project's code",
+  project_renamed: "Renamed a project",
+  project_deleted: "Deleted a project",
+  project_pinned: "Pinned or unpinned a project",
+  project_linked: "Changed what a project is connected to",
+  project_chat_cleared: "Cleared a project's chat",
+  site_details: "Changed a site",
+  account_name: "Changed the account's name",
+  publish: "Published a site",
+  unpublish: "Took a site offline",
+  delete_site: "Deleted a site",
+  create_site: "Created a site",
+  set_address: "Changed a site's address",
+  add_domain: "Added a domain",
+  remove_domain: "Removed a domain",
+  set_connector: "Connected a service",
+  remove_connector: "Disconnected a service",
+  remove_secret: "Removed a stored key",
+  host_connect: "Connected hosting",
+  host_disconnect: "Disconnected hosting",
+};
+function guestChange(what: string) {
+  const plain = what.replace(/^owner\./, "").replace(/_/g, " ");
+  return GUEST_CHANGE[what] || plain.charAt(0).toUpperCase() + plain.slice(1);
+}
 const GUEST_END: Record<string, string> = {
   left: "Left the account",
   time_limit: "Time limit reached",
@@ -341,6 +370,13 @@ function AdminDashboard() {
     const q = new URLSearchParams({ tab: t, ...(extra || {}) });
     router.push(`${pathname}?${q.toString()}`);
   };
+  // Sent back here because the time in a customer's account was over
+  const visitEnded = params.get("visit") === "ended";
+  useEffect(() => {
+    if (!visitEnded) return;
+    toast.info("Your time in the customer's account is over. You are back in your own.");
+    router.replace(`${pathname}?tab=users`);
+  }, [visitEnded, router, pathname]);
   const refresh = () => setRefreshKey((k) => k + 1);
   const can = (p: string) => perms.has(p);
 
@@ -362,7 +398,6 @@ function AdminDashboard() {
 
   return (
     <div className="lm-app min-h-screen flex flex-col">
-      <GuestBar />
       <header className="h-60 border-b border-[var(--lm-line)] bg-[var(--lm-glass)] backdrop-blur sticky top-0 z-30">
         <div className="h-full px-16 sm:px-20 flex items-center justify-between gap-12">
           <div className="flex items-center gap-12 min-w-0">
@@ -852,20 +887,21 @@ function UsersTab({
                 <th className="font-medium px-12">Device</th>
                 <th className="font-medium px-12 whitespace-nowrap">Joined</th>
                 <th className="font-medium px-12 whitespace-nowrap">Last sign-in</th>
+                {can("users.guest") && <th className="lm-pin px-12"><span className="sr-only">Switch to account</span></th>}
               </tr>
             </thead>
             <tbody>
               {rows === null ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i} className="border-b border-[var(--lm-line)]">
-                    <td colSpan={7} className="px-16 py-12">
+                    <td colSpan={can("users.guest") ? 8 : 7} className="px-16 py-12">
                       <div className="h-20 rounded-6 bg-[var(--lm-chip)] animate-pulse" />
                     </td>
                   </tr>
                 ))
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={can("users.guest") ? 8 : 7}>
                     <EmptyState icon={<Users className="w-20 h-20" />} title="No users found" text={query || status || role || claude ? "Try a different search or filter." : "New sign-ups will appear here."} />
                   </td>
                 </tr>
@@ -913,6 +949,7 @@ function UsersTab({
                     </td>
                     <td className="px-12 whitespace-nowrap text-[var(--lm-ink-2)]">{new Date(u.created_at).toLocaleDateString()}</td>
                     <td className="px-12 whitespace-nowrap text-[var(--lm-ink-2)]">{timeAgo(u.last_login_at)}</td>
+                    {can("users.guest") && <td className="lm-pin px-12 text-right">{canSwitch(u) && <SwitchButton user={u} className="lm-btn-outline !h-30" />}</td>}
                   </tr>
                 ))
               )}
@@ -953,11 +990,33 @@ function UsersTab({
   );
 }
 
+const canSwitch = (u: AdminUser) => u.role === "customer" && u.status === "approved" && u.email_verified;
+
+/** Opens the customer's own account with full access (lib/auth/visit.ts) */
+function SwitchButton({ user, className = "" }: { user: AdminUser; className?: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      className={`lm-btn whitespace-nowrap ${className}`}
+      disabled={busy || !canSwitch(user)}
+      aria-label={`Switch to the account of ${user.full_name || user.email}`}
+      onKeyDown={(e) => e.stopPropagation()}
+      onClick={async (e) => {
+        e.stopPropagation(); // in the list, the row itself opens the details
+        setBusy(true);
+        toast.error(await switchToAccount(user.id));
+        setBusy(false);
+      }}
+    >
+      {busy ? <Loader2 className="w-14 h-14 animate-spin" /> : <LogIn className="w-14 h-14" />} Switch to account
+    </button>
+  );
+}
+
 function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminUser; me?: string; myRole?: LumenRole; can: (p: string) => boolean; onClose: () => void; onChanged: () => void }) {
   const [history, setHistory] = useState<LoginRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | "reject" | "suspend" | "delete" | "pause" | "password" | "guest">(null);
-  const router = useRouter();
+  const [dialog, setDialog] = useState<null | "reject" | "suspend" | "delete" | "pause" | "password">(null);
   const isMe = user.id === me;
   const adminTarget = user.role !== "customer";
   const canTouch = !isMe && (!adminTarget || myRole === "super_admin");
@@ -1076,9 +1135,16 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
           </dl>
 
           {!isMe && !adminTarget && can("users.guest") && (
-            <button className="lm-btn lm-btn-dark w-full mt-18" disabled={!!busy} onClick={() => setDialog("guest")}>
-              <Eye className="w-14 h-14" /> Open account as a guest
-            </button>
+            <div className="mt-18">
+              <SwitchButton user={user} className="lm-btn-dark w-full" />
+              <p className="mt-6 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">
+                {canSwitch(user)
+                  ? "You work in their account with full access. They stay signed in, and the audit log records what you change."
+                  : user.status !== "approved"
+                    ? "Approve or reactivate this account first."
+                    : "Mark their email as verified first."}
+              </p>
+            </div>
           )}
 
           {!isMe && (
@@ -1305,22 +1371,6 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
           onChanged();
         }}
       />
-      <ReasonDialog
-        open={dialog === "guest"}
-        title={`Open ${user.email} as a guest?`}
-        text="You see their projects, sites and account as they do, and can change nothing. They stay signed in. The visit lasts up to an hour, and the audit log records who, why, when it started and when it ended."
-        confirm="Open account"
-        confirmStyle="lm-btn-dark"
-        required
-        reasonLabel="Reason (kept in the audit log)"
-        placeholder="For example: their preview is blank"
-        onClose={() => setDialog(null)}
-        onConfirm={async (reason) => {
-          const { error } = await startGuestVisit(user.id, reason || "");
-          if (error) return error;
-          router.push("/guest");
-        }}
-      />
       <TempPasswordDialog open={dialog === "password"} user={user} onClose={() => setDialog(null)} onDone={onChanged} />
       <DeleteDialog
         open={dialog === "delete"}
@@ -1472,6 +1522,15 @@ function auditDetails(a: AuditRow) {
     if (d.email) parts.push(String(d.email));
   } else if (a.action === "guest.opened_project") {
     if (d.project) parts.push(String(d.project));
+  } else if (a.action === "guest.changed") {
+    parts.push(guestChange(String(d.what)));
+    const on = d.project || d.site || d.app;
+    if (on) parts.push(String(on));
+    if (d.was) parts.push(`Was: ${String(d.was)}`);
+    if (d.now) parts.push(`Now: ${String(d.now)}`);
+    if (d.failed) parts.push("Did not work");
+  } else if (a.action === "guest.extended") {
+    parts.push(`Until ${formatWhen(String(d.expires_at), true, true)}`);
   } else if (a.action === "guest.ended") {
     parts.push(GUEST_END[String(d.ended)] || String(d.ended));
     const minutes = Math.round((+new Date(String(d.ended_at)) - +new Date(String(d.started_at))) / 60_000);
@@ -2618,9 +2677,6 @@ function ReasonDialog({
   title,
   text,
   confirm,
-  confirmStyle = "lm-btn-danger",
-  required = false,
-  placeholder = "Optional",
   reasonLabel = "Reason (shown to them when they try to sign in)",
   onClose,
   onConfirm,
@@ -2629,10 +2685,6 @@ function ReasonDialog({
   title: string;
   text: string;
   confirm: string;
-  confirmStyle?: string;
-  /** The reason must be filled in (3 characters or more) */
-  required?: boolean;
-  placeholder?: string;
   reasonLabel?: string;
   onClose: () => void;
   onConfirm: (reason: string | null) => Promise<string | void>;
@@ -2654,7 +2706,7 @@ function ReasonDialog({
       <p className="mt-6 text-[14px] leading-[21px] text-[var(--lm-ink-2)]">{text}</p>
       <label className="mt-14 flex flex-col gap-6">
         <span className="text-[13px] font-medium">{reasonLabel}</span>
-        <textarea className="lm-input !h-80 py-8 resize-none" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} required={required} />
+        <textarea className="lm-input !h-80 py-8 resize-none" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional" />
       </label>
       {error && (
         <div className="mt-12">
@@ -2666,8 +2718,8 @@ function ReasonDialog({
           Cancel
         </button>
         <button
-          className={`lm-btn ${confirmStyle}`}
-          disabled={busy || (required && reason.trim().length < 3)}
+          className="lm-btn lm-btn-danger"
+          disabled={busy}
           onClick={async () => {
             setBusy(true);
             const err = await onConfirm(reason.trim() || null);

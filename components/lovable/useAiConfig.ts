@@ -8,6 +8,7 @@ import { formatTokens, isCompanyModel, type CompanyAiStatus } from '@/lib/ai/com
 import { DEFAULT_STUDIO_MODEL, OTHER_MODELS, STUDIO_MODELS, modelAccessKey, normalizeModel, studioModel } from '@/config/app.config';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
+import { aiRpc } from '@/lib/auth/visit';
 
 const MODEL_KEY = 'lumen.model';
 
@@ -69,7 +70,7 @@ export function loadAiAccess(force = false): Promise<AiAccessInfo | null> {
   const sb = authEnabled ? authClient() : null;
   if (!sb) return Promise.resolve(null);
   if (!accessRequest || force) {
-    accessRequest = Promise.resolve(sb.rpc('my_ai_access')).then(
+    accessRequest = aiRpc(sb, 'my_ai_access').then(
       ({ data, error }) => (error ? null : (data as AiAccessInfo)),
       () => null
     );

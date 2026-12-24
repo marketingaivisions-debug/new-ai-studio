@@ -3,7 +3,7 @@ import { planDataDirSet, planMode, plansOnServer } from '@/lib/ai/plan-homes';
 import { cancelPlanSignIn, finishPlanSignIn, PlanSignInError, signOutPlan, startPlanSignIn } from '@/lib/ai/plan-sign-in';
 import { engineStatus, type EngineStatus } from '@/lib/ai/subscription-engines';
 import { forgetPlanStatus, planHomeForRequest, reportPlanConnection } from '@/lib/auth/ai-account';
-import { authForRequest, type AiAccess } from '@/lib/auth/server';
+import { aiAuthForRequest, type AiAccess } from '@/lib/auth/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
   if (!plansOnServer()) {
     return fail(404, 'On this AI Studio, an AI plan connects on the computer that runs it, not here.');
   }
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   if (!sb) return fail(400, 'AI plans connect on the server only when AI Studio sign-in is turned on.');
 
   let body: { action?: unknown; flowId?: unknown; code?: unknown } = {};

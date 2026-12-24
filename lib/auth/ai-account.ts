@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { ensurePlanHome, planHomeFor, plansOnServer } from '@/lib/ai/plan-homes';
 import { engineStatus, subscriptionsAllowed, type EngineStatus } from '@/lib/ai/subscription-engines';
-import { authForRequest } from './server';
+import { aiAuthForRequest } from './server';
 
 // Reading the signed-in account takes about a second, so builds reuse a recent answer: one per folder
 // (this computer's own sign-in, or each person's own folder when AI plans connect on this server).
@@ -34,7 +34,7 @@ export type PlanHome = { ok: true; home: string | null } | { ok: false; error: s
  */
 export async function planHomeForRequest(request: NextRequest): Promise<PlanHome> {
   if (!plansOnServer()) return { ok: true, home: null };
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   if (!sb) return { ok: false, error: 'AI plans connect on the server only when AI Studio sign-in is turned on.' };
   const { data, error } = await sb.auth.getUser();
   if (error || !data.user) return { ok: false, error: 'Sign in to AI Studio to use your AI plan.' };
@@ -53,7 +53,7 @@ const stateOf = (s: EngineStatus) =>
  * method are stored, never a login.
  */
 export async function reportPlanConnection(request: NextRequest, s: EngineStatus): Promise<boolean> {
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   const state = stateOf(s);
   if (!sb || !state) return false;
   const { error } = await sb.rpc('report_claude_connection', {
@@ -75,7 +75,7 @@ type Verdict = { verdict: 'ok' | 'taken' };
  * (verify_ai_account).
  */
 export async function checkAiAccount(request: NextRequest): Promise<{ ok: true } | { ok: false; error: string; reason: string }> {
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   // Sign-in off, or the plan can't run from here anyway (the build explains why)
   if (!sb || !subscriptionsAllowed(request).ok) return { ok: true };
 

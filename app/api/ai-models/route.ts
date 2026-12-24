@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { apiEnvForRequest, configuredApiProviders, providerModels } from '@/lib/ai/api-provider-server';
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
-import { authForRequest, CLAUDE_CODE_REQUIRED, type AiAccess } from '@/lib/auth/server';
+import { aiAuthForRequest, CLAUDE_CODE_REQUIRED, type AiAccess } from '@/lib/auth/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   // Whether the server's own provider keys may be offered too (not to customers on the own-plan rule)
   let serverKeysToo = OTHER_PROVIDERS_ON;
   let blocked: string[] = [];
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   if (sb) {
     const { data, error } = await sb.rpc('my_ai_access');
     if (error || !data) return answer({ providers: [], error: 'Sign in to AI Studio to continue.', reason: 'signed_out' }, 401);

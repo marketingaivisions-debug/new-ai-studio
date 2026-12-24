@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
 import { authForRequest } from '@/lib/auth/server';
+import { previewOwner } from '@/lib/auth/visit-server';
 import { LUMEN_AUTH_URL } from '@/lib/auth/config';
 import { APP_KEY, LUMEN_SDK_PATH, lumenSdkSource } from '@/lib/cloud/lumen-sdk';
 import { addSiteScript } from '@/lib/cloud/site-script';
@@ -22,7 +23,7 @@ export async function POST(request: NextRequest) {
   if (typeof body.key !== 'string' || !APP_KEY.test(body.key)) return NextResponse.json({ error: 'Invalid app key' }, { status: 400 });
 
   // This person's own sandbox (keyed by the user id the sign-in service just confirmed)
-  const provider = await sandboxManager.getReadyProvider(data.user.id);
+  const provider = await sandboxManager.getReadyProvider(previewOwner(request, data.user.id));
   if (!provider) return NextResponse.json({ error: 'The sandbox is not ready yet.' }, { status: 409 });
 
   const url = `${LUMEN_AUTH_URL}/functions/v1/lumen-app`;

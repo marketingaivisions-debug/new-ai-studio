@@ -4,7 +4,7 @@ import { claimCodexAccount } from '@/lib/ai/codex-account';
 import { cancelCodexSignIn, codexSignInState, CodexSignInError, signOutCodex, startCodexSignIn } from '@/lib/ai/codex-sign-in';
 import { engineStatus } from '@/lib/ai/subscription-engines';
 import { planHomeForRequest } from '@/lib/auth/ai-account';
-import { authForRequest, type AiAccess } from '@/lib/auth/server';
+import { aiAuthForRequest, type AiAccess } from '@/lib/auth/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,11 +21,11 @@ export const dynamic = 'force-dynamic';
 
 const fail = (status: number, error: string) => NextResponse.json({ success: false, error }, { status });
 
-type SupabaseClient = NonNullable<ReturnType<typeof authForRequest>>;
+type SupabaseClient = NonNullable<ReturnType<typeof aiAuthForRequest>>;
 
 async function own(request: NextRequest) {
   if (!plansOnServer()) return { error: fail(404, 'On this AI Studio, Codex connects on the computer that runs it, not here.') };
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   if (!sb) return { error: fail(400, 'Codex connects on the server only when AI Studio sign-in is turned on.') };
   const plan = await planHomeForRequest(request).catch(() => null);
   if (!plan || !plan.ok || !plan.home) return { error: fail(401, plan && !plan.ok ? plan.error : 'Sign in to AI Studio to continue.') };

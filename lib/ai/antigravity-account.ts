@@ -1,10 +1,10 @@
 import type { NextRequest } from 'next/server';
 import { planHomeForRequest } from '@/lib/auth/ai-account';
-import { authForRequest } from '@/lib/auth/server';
+import { aiAuthForRequest } from '@/lib/auth/server';
 import { antigravityAccountHash } from './antigravity';
 import { plansOnServer } from './plan-homes';
 
-type SupabaseClient = NonNullable<ReturnType<typeof authForRequest>>;
+type SupabaseClient = NonNullable<ReturnType<typeof aiAuthForRequest>>;
 
 /** Links the connected Google account to this person; 'taken' when another AI Studio account already has it */
 export async function claimAntigravityAccount(sb: SupabaseClient, home: string): Promise<'ok' | 'taken' | 'unknown'> {
@@ -30,7 +30,7 @@ export async function moveAntigravityAccount(sb: SupabaseClient, home: string): 
 /** Before a build with Antigravity: the Google account connected must be this person's own */
 export async function checkAntigravityAccount(request: NextRequest): Promise<{ ok: true } | { ok: false; error: string; reason: string }> {
   if (!plansOnServer()) return { ok: false, error: 'Google Antigravity connects only on the AI Studio server.', reason: 'not_on_server' };
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   const plan = await planHomeForRequest(request).catch(() => null);
   if (!sb || !plan?.ok || !plan.home) return { ok: false, error: 'Sign in to AI Studio to use Antigravity.', reason: 'signed_out' };
   if ((await claimAntigravityAccount(sb, plan.home)) === 'taken') {

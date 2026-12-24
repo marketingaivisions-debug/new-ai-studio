@@ -6,6 +6,7 @@ import { Toaster } from "sonner";
 import ApiKeyBridge from "@/components/lovable/ApiKeyBridge";
 import ConnectAiGate from "@/components/lovable/ConnectAiGate";
 import SessionGuard from "@/components/auth/SessionGuard";
+import VisitBar from "@/components/lovable/VisitBar";
 import { brand } from "@/config/brand";
 
 const inter = Inter({ 
@@ -46,6 +47,7 @@ export default function RootLayout({
       <body className={`${inter.variable} ${geistSans.variable} ${geistMono.variable} ${robotoMono.variable} font-sans lm-night`}>
         <ApiKeyBridge />
         <SessionGuard />
+        <VisitBar />
         <ConnectAiGate>{children}</ConnectAiGate>
         <Toaster position="bottom-right" richColors theme="dark" />
       </body>

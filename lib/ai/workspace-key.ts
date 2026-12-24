@@ -2,7 +2,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import Anthropic from '@anthropic-ai/sdk';
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import type { NextRequest } from 'next/server';
-import { authForRequest, CLAUDE_CODE_REQUIRED, type AiAccess } from '@/lib/auth/server';
+import { aiAuthForRequest, CLAUDE_CODE_REQUIRED, type AiAccess } from '@/lib/auth/server';
 import { getUserAnthropicKey } from './request-keys';
 
 /**
@@ -128,7 +128,7 @@ export async function anthropicForBuild(
   if (ownKey) return { ok: true, source: 'own_key', client: createAnthropic({ apiKey: ownKey, baseURL: anthropicBaseURL() }) };
 
   const ws = access?.workspace_ai;
-  const sb = ws?.connected && ws.allowed ? authForRequest(request) : null;
+  const sb = ws?.connected && ws.allowed ? aiAuthForRequest(request) : null;
   if (sb) {
     const { data, error } = await sb.rpc('use_workspace_ai', { p_count: count });
     const result = (error ? null : data) as UseResult | null;

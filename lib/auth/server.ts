@@ -7,6 +7,7 @@ import { parseApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
 import { isCompanyModel } from '@/lib/ai/company-ai';
 import { TRIAL_ENDED_MESSAGE, type Trial } from '@/lib/trials';
+import { clientOn, parkedCookies, visitIdOf } from './visit-server';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, type LumenRole } from './config';
 
 /**
@@ -24,6 +25,15 @@ export function authForRequest(request: NextRequest) {
       },
     },
   });
+}
+
+/**
+ * Whose AI a request uses: the signed-in person's, or during a visit to a customer's account ("Switch to
+ * account", lib/auth/visit.ts) the admin's own. Everything about AI plans, keys, limits and counting goes
+ * through here, so a customer's AI plan is never used by somebody else.
+ */
+export function aiAuthForRequest(request: NextRequest) {
+  return authEnabled && visitIdOf(request) ? clientOn(parkedCookies(request)) : authForRequest(request);
 }
 
 export interface AiAccess {
@@ -96,7 +106,7 @@ export async function checkAiAccess(
     }
     return { ok: false, status: 403, error: CLAUDE_ONLY_MESSAGE, reason: 'claude_only' };
   }
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   if (!sb) return { ok: true, access: null };
   const { data, error } = await sb.rpc('my_ai_access');
   if (error || !data) return { ok: false, status: 401, error: 'Sign in to AI Studio to continue.', reason: 'signed_out' };
@@ -158,7 +168,7 @@ export async function checkAiAccess(
 
 /** Count a build made with the person's own Claude Code (best effort, never blocks the build). */
 export function recordClaudeBuild(request: NextRequest) {
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   if (!sb) return;
   sb.rpc('record_claude_build').then(
     () => {},

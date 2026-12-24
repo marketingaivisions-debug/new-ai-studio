@@ -12,6 +12,7 @@ import {
   type LumenRole,
   type LumenStatus,
 } from './config';
+import { currentVisit, leaveVisit } from './visit';
 import { suggestEmailFix } from './emailTypos';
 
 let client: SupabaseClient | null = null;
@@ -96,6 +97,8 @@ export function setRememberMe(remember: boolean) {
 
 /** Signs out of this device (and records it). `everywhere` also ends every other session of the account. */
 export async function signOut(opts: { everywhere?: boolean; redirect?: string | false } = {}) {
+  // Inside a customer's account, signing out means going back to one's own; the customer stays signed in
+  if (currentVisit()) return leaveVisit();
   const sb = authClient();
   if (!sb) return;
   try {
@@ -108,6 +111,7 @@ export async function signOut(opts: { everywhere?: boolean; redirect?: string | 
 /** "Chrome on Windows" from a browser's user-agent text. */
 export function describeDevice(ua: string | null | undefined) {
   if (!ua) return 'Unknown device';
+  if (ua === 'AI Studio support') return ua; // an admin's visit (my_sessions)
   const browser = /Edg\//.test(ua)
     ? 'Edge'
     : /OPR\/|Opera/.test(ua)

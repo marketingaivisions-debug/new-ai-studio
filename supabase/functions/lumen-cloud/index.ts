@@ -274,9 +274,32 @@ function claims(jwt: string): Record<string, unknown> {
   }
 }
 
-type Who = { id: string; role: string };
 
-async function caller(req: Request): Promise<Who> {
+// ---- A Super Admin working inside this account ("Switch to account", migration 20261224150000)
+// Their sign-in isn't the account's own device: it counts only while its visit is open. What they do is written
+// to the audit log under their own name before it is done, so nothing happens without its entry.
+const LOOKS = new Set([
+  "status", "host_admin_status", "check_address", "deployment_status", "check_domain",
+]);
+
+/** True when this sign-in is an admin's visit. Raises when that visit is over or its entry can't be written. */
+async function visitLog(session: unknown, action: string, body: Record<string, unknown>, failed = false): Promise<boolean> {
+  if (typeof session !== "string") return false;
+  const { data, error } = await db.rpc("guest_log", {
+    p_session: session,
+    p_what: LOOKS.has(action) ? null : action,
+    p_details: { site_id: body.siteId ?? null, app_id: body.appId ?? null, project_id: body.projectId ?? null, failed: failed || null },
+  });
+  if (error) {
+    if (error.code === "42501") throw new Fail(401, "Your visit to this account has ended.", "visit_ended");
+    throw new Fail(500, "This could not be recorded, so it was not done. Try again.");
+  }
+  return data === true;
+}
+
+type Who = { id: string; role: string; visit?: unknown };
+
+async function caller(req: Request, action: string, body: Record<string, unknown>): Promise<Who> {
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!jwt) throw new Fail(401, "Sign in to use Studio Cloud.");
   const { data, error } = await db.auth.getUser(jwt);
@@ -289,10 +312,11 @@ async function caller(req: Request): Promise<Who> {
   if (!profile) throw new Fail(403, "Account not found.");
   if (profile.status !== "approved") throw new Fail(403, "Your account isn't approved for Studio Cloud.");
   const sid = claims(jwt).session_id;
-  if (profile.active_session_id && sid && profile.active_session_id !== sid) {
+  const visit = profile.active_session_id !== sid && (await visitLog(sid, action, body));
+  if (!visit && profile.active_session_id && sid && profile.active_session_id !== sid) {
     throw new Fail(401, "You signed in on another device. Sign in again to continue here.", "session_replaced");
   }
-  return { id: data.user.id as string, role: String(profile.role ?? "customer") };
+  return { id: data.user.id as string, role: String(profile.role ?? "customer"), ...(visit ? { visit: sid } : {}) };
 }
 
 async function can(who: Who, permission: string) {
@@ -1198,9 +1222,12 @@ async function hostCheckBase(who: Who) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  let failed = async () => {};
   try {
     const body = await req.json().catch(() => ({}));
-    const who = await caller(req);
+    const action = String(body.action ?? "");
+    const who = await caller(req, action, body);
+    if (who.visit && !LOOKS.has(action)) failed = async () => void (await visitLog(who.visit, action, body, true).catch(() => false));
     const userId = who.id;
     switch (body.action) {
       case "status":
@@ -1246,6 +1273,7 @@ Deno.serve(async (req) => {
         throw new Fail(400, "Unknown action.");
     }
   } catch (e) {
+    await failed();
     if (e instanceof Fail) return json({ error: e.message, code: e.code }, e.status);
     console.error(e);
     return json({ error: "Something went wrong in Studio Cloud." }, 500);

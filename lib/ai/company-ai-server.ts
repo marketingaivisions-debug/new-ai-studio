@@ -14,7 +14,7 @@ import type { NextRequest } from 'next/server';
 import type { OpenAIProvider } from '@ai-sdk/openai';
 import type { LanguageModelV2, LanguageModelV2Middleware, LanguageModelV2Usage } from '@ai-sdk/provider';
 import { wrapLanguageModel } from 'ai';
-import { authForRequest, type AiAccess } from '@/lib/auth/server';
+import { aiAuthForRequest, type AiAccess } from '@/lib/auth/server';
 import { apiProviderById, type ApiProviderSettings } from './api-providers';
 import { chatClient, describeApiError, type ApiChatModel } from './api-provider-server';
 import {
@@ -66,7 +66,7 @@ type UseResult = {
   backup_ciphertext?: string | null;
 };
 
-type Supabase = NonNullable<ReturnType<typeof authForRequest>>;
+type Supabase = NonNullable<ReturnType<typeof aiAuthForRequest>>;
 
 /** Tokens read (of which `cached` came from the provider's cache) and written */
 type Tokens = { input: number; output: number; cached?: number };
@@ -181,7 +181,7 @@ export async function companyChatModel(
 ): Promise<ApiChatModel> {
   const tier = companyTier(model);
   const name = COMPANY_TIER_NAMES[tier];
-  const sb = access ? authForRequest(request) : null;
+  const sb = access ? aiAuthForRequest(request) : null;
   if (!sb) return { ok: false, status: 401, error: `Sign in to AI Studio to use ${name}.`, reason: 'signed_out' };
   const { data, error } = await sb.rpc('use_company_ai', { p_count: count });
   const result = (error ? null : data) as UseResult | null;
@@ -263,7 +263,7 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
     owed: 0,
     blocked: null,
   };
-  const sb = authForRequest(request);
+  const sb = aiAuthForRequest(request);
   if (!sb) return none;
   const { data, error } = await sb.rpc('my_company_ai');
   if (error || !data) return none;
