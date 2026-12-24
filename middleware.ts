@@ -119,8 +119,8 @@ export async function middleware(request: NextRequest) {
 
   // The admin panel and its data are for admins only: customers are sent home, and their requests refused
   if (!state.role || state.role === 'customer') {
-    if (pathname === '/admin' || pathname.startsWith('/admin/')) return NextResponse.redirect(new URL('/', request.url));
-    if (pathname.startsWith('/api/admin/')) {
+    if (/^\/(admin|guest)(\/|$)/.test(pathname)) return NextResponse.redirect(new URL('/', request.url));
+    if (/^\/api\/(admin|guest)\//.test(pathname)) {
       return NextResponse.json({ success: false, error: 'Only admins can do this.', reason: 'not_admin' }, { status: 403 });
     }
   }

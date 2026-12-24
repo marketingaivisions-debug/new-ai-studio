@@ -14,6 +14,7 @@ import {
   Clock,
   Copy,
   Download,
+  Eye,
   Gift,
   Globe,
   KeyRound,
@@ -50,6 +51,8 @@ import { appConfig, modelAccessName, OTHER_MODELS, STUDIO_MODELS } from "@/confi
 import { brand } from "@/config/brand";
 import { useDialogFocus } from "@/lib/a11y/useDialogFocus";
 import { adminCall, generatePassword } from "@/lib/auth/admin-client";
+import { startGuestVisit } from "@/lib/auth/guest";
+import GuestBar from "@/components/lovable/GuestBar";
 import { authClient, describeDevice, passwordIsStrong, timeAgo, useLumenProfile } from "@/lib/auth/browser";
 import { ROLE_LABEL, type LumenRole, type LumenStatus } from "@/lib/auth/config";
 
@@ -186,6 +189,16 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.hosting_connected": "Connected the workspace's hosting",
   "settings.hosting_removed": "Disconnected the workspace's hosting",
   "settings.sites_domain": "Changed the domain for site addresses",
+  "guest.started": "Opened account as a guest",
+  "guest.opened_project": "Opened a project as a guest",
+  "guest.ended": "Ended guest visit",
+};
+const GUEST_END: Record<string, string> = {
+  left: "Left the account",
+  time_limit: "Time limit reached",
+  signed_out: "The admin signed out",
+  new_visit: "Opened another account",
+  access_removed: "Access was removed",
 };
 
 function rpcError(e: { message: string } | null) {
@@ -349,6 +362,7 @@ function AdminDashboard() {
 
   return (
     <div className="lm-app min-h-screen flex flex-col">
+      <GuestBar />
       <header className="h-60 border-b border-[var(--lm-line)] bg-[var(--lm-glass)] backdrop-blur sticky top-0 z-30">
         <div className="h-full px-16 sm:px-20 flex items-center justify-between gap-12">
           <div className="flex items-center gap-12 min-w-0">
@@ -686,8 +700,10 @@ function UsersTab({
         ["Workspace key builds this month", (u) => u.workspace_ai_builds],
       ];
       const cell = (v: unknown) => {
-        const s = v === null || v === undefined ? "" : String(v);
-        return /[",\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        let s = v === null || v === undefined ? "" : String(v);
+        // Names are typed by the people themselves: a leading ' keeps a spreadsheet from running one as a formula
+        if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
       };
       const csv = [cols.map(([h]) => h).join(","), ...all.map((u) => cols.map(([, f]) => cell(f(u))).join(","))].join("\n");
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -726,8 +742,11 @@ function UsersTab({
       })
       .then(({ data, error }) => {
         if (cancelled) return;
-        if (error) setError(rpcError(error));
-        else setRows((data as AdminUser[]) || []);
+        if (error) return setError(rpcError(error));
+        const list = (data as AdminUser[]) || [];
+        // The last person on this page is gone (approved, deleted, …): show the page before it
+        if (!list.length && page > 0) return setPage(page - 1);
+        setRows(list);
       });
     return () => {
       cancelled = true;
@@ -742,10 +761,21 @@ function UsersTab({
   };
 
   useEffect(() => {
-    if (selected && rows) {
-      const fresh = rows.find((r) => r.id === selected.id);
-      if (fresh) setSelected(fresh);
-    }
+    if (!selected || !rows) return;
+    const update = (fresh: AdminUser) => setSelected((now) => (now?.id === fresh.id ? fresh : now));
+    const fresh = rows.find((r) => r.id === selected.id);
+    if (fresh) return update(fresh);
+    // Their change took them out of this list (approved while it shows Pending, say): look them up on their own
+    let cancelled = false;
+    authClient()!
+      .rpc("admin_list_users", { p_search: selected.email, p_status: null, p_role: null, p_limit: PAGE_SIZE, p_offset: 0, p_claude: null })
+      .then(({ data }) => {
+        const found = ((data as AdminUser[]) || []).find((r) => r.id === selected.id);
+        if (found && !cancelled) update(found);
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
 
@@ -926,7 +956,8 @@ function UsersTab({
 function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminUser; me?: string; myRole?: LumenRole; can: (p: string) => boolean; onClose: () => void; onChanged: () => void }) {
   const [history, setHistory] = useState<LoginRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | "reject" | "suspend" | "delete" | "pause" | "password">(null);
+  const [dialog, setDialog] = useState<null | "reject" | "suspend" | "delete" | "pause" | "password" | "guest">(null);
+  const router = useRouter();
   const isMe = user.id === me;
   const adminTarget = user.role !== "customer";
   const canTouch = !isMe && (!adminTarget || myRole === "super_admin");
@@ -1043,6 +1074,12 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
               </Detail>
             )}
           </dl>
+
+          {!isMe && !adminTarget && can("users.guest") && (
+            <button className="lm-btn lm-btn-dark w-full mt-18" disabled={!!busy} onClick={() => setDialog("guest")}>
+              <Eye className="w-14 h-14" /> Open account as a guest
+            </button>
+          )}
 
           {!isMe && (
             <UserTrialSection
@@ -1268,6 +1305,22 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
           onChanged();
         }}
       />
+      <ReasonDialog
+        open={dialog === "guest"}
+        title={`Open ${user.email} as a guest?`}
+        text="You see their projects, sites and account as they do, and can change nothing. They stay signed in. The visit lasts up to an hour, and the audit log records who, why, when it started and when it ended."
+        confirm="Open account"
+        confirmStyle="lm-btn-dark"
+        required
+        reasonLabel="Reason (kept in the audit log)"
+        placeholder="For example: their preview is blank"
+        onClose={() => setDialog(null)}
+        onConfirm={async (reason) => {
+          const { error } = await startGuestVisit(user.id, reason || "");
+          if (error) return error;
+          router.push("/guest");
+        }}
+      />
       <TempPasswordDialog open={dialog === "password"} user={user} onClose={() => setDialog(null)} onDone={onChanged} />
       <DeleteDialog
         open={dialog === "delete"}
@@ -1337,7 +1390,7 @@ function AuditTab() {
                     <td className="px-12">{a.actor_email || "System"}</td>
                     <td className="px-12 whitespace-nowrap font-medium">{AUDIT_LABEL[a.action] || a.action}</td>
                     <td className="px-12">{a.target_email || String(a.details?.email || "—")}</td>
-                    <td className="px-12 text-[var(--lm-ink-2)]">{auditDetails(a)}</td>
+                    <td className="px-12 py-10 min-w-[280px] text-[var(--lm-ink-2)]">{auditDetails(a)}</td>
                   </tr>
                 ))
               )}
@@ -1417,6 +1470,13 @@ function auditDetails(a: AuditRow) {
     parts.push(`Recorded $${String(d.amount_usd)}`);
   } else if (a.action === "settings.ai_account_removed") {
     if (d.email) parts.push(String(d.email));
+  } else if (a.action === "guest.opened_project") {
+    if (d.project) parts.push(String(d.project));
+  } else if (a.action === "guest.ended") {
+    parts.push(GUEST_END[String(d.ended)] || String(d.ended));
+    const minutes = Math.round((+new Date(String(d.ended_at)) - +new Date(String(d.started_at))) / 60_000);
+    if (Number.isFinite(minutes)) parts.push(minutes < 1 ? "Lasted under a minute" : `Lasted ${minutes} minute${minutes === 1 ? "" : "s"}`);
+    parts.push(`Started ${formatWhen(String(d.started_at), true, true)}, ended ${formatWhen(String(d.ended_at), true, true)}`);
   } else if (a.action === "settings.hosting_connected") {
     if (d.account) parts.push(`Vercel account: ${String(d.account)}`);
   } else if (a.action === "settings.sites_domain") {
@@ -2558,6 +2618,9 @@ function ReasonDialog({
   title,
   text,
   confirm,
+  confirmStyle = "lm-btn-danger",
+  required = false,
+  placeholder = "Optional",
   reasonLabel = "Reason (shown to them when they try to sign in)",
   onClose,
   onConfirm,
@@ -2566,6 +2629,10 @@ function ReasonDialog({
   title: string;
   text: string;
   confirm: string;
+  confirmStyle?: string;
+  /** The reason must be filled in (3 characters or more) */
+  required?: boolean;
+  placeholder?: string;
   reasonLabel?: string;
   onClose: () => void;
   onConfirm: (reason: string | null) => Promise<string | void>;
@@ -2587,7 +2654,7 @@ function ReasonDialog({
       <p className="mt-6 text-[14px] leading-[21px] text-[var(--lm-ink-2)]">{text}</p>
       <label className="mt-14 flex flex-col gap-6">
         <span className="text-[13px] font-medium">{reasonLabel}</span>
-        <textarea className="lm-input !h-80 py-8 resize-none" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional" />
+        <textarea className="lm-input !h-80 py-8 resize-none" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} required={required} />
       </label>
       {error && (
         <div className="mt-12">
@@ -2599,8 +2666,8 @@ function ReasonDialog({
           Cancel
         </button>
         <button
-          className="lm-btn lm-btn-danger"
-          disabled={busy}
+          className={`lm-btn ${confirmStyle}`}
+          disabled={busy || (required && reason.trim().length < 3)}
           onClick={async () => {
             setBusy(true);
             const err = await onConfirm(reason.trim() || null);

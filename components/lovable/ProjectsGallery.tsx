@@ -40,20 +40,25 @@ export default function ProjectsGallery({
   title,
   templates,
   initialTab = 'recent',
+  guest,
 }: {
   limit?: number;
   browseAll?: boolean;
   title?: string;
   templates?: (query: string) => React.ReactNode;
   initialTab?: ProjectTab;
+  /** An admin's guest visit (app/guest): these projects of the visited customer, to look at only */
+  guest?: { projects: ProjectSummary[]; owner: string; onOpen: (id: string) => void };
 }) {
   const router = useRouter();
-  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  const [mine, setProjects] = useState<ProjectSummary[] | null>(null);
+  const projects = guest ? guest.projects : mine;
+  const visiting = !!guest;
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>(initialTab);
   useEffect(() => setTab(initialTab), [initialTab]);
   const { user, profile } = useLumenProfile();
-  const owner = (profile?.full_name || profile?.email || user?.email || '').trim();
+  const owner = (guest?.owner || profile?.full_name || profile?.email || user?.email || '').trim();
   const ownerInitials = owner
     .split(/[\s@._-]+/)
     .filter(Boolean)
@@ -80,6 +85,7 @@ export default function ProjectsGallery({
   }, []);
 
   useEffect(() => {
+    if (visiting) return;
     reload();
     const onChange = () => reload();
     const onVisible = () => document.visibilityState === 'visible' && reload();
@@ -89,14 +95,14 @@ export default function ProjectsGallery({
       window.removeEventListener('lumen-projects-change', onChange);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [reload]);
+  }, [reload, visiting]);
 
   // Pictures are taken a few seconds after a save; check again shortly for any that are missing
   useEffect(() => {
-    if (!projects?.some((p) => !p.thumbnail_path && Date.now() - new Date(p.updated_at).getTime() < 60_000)) return;
+    if (visiting || !projects?.some((p) => !p.thumbnail_path && Date.now() - new Date(p.updated_at).getTime() < 60_000)) return;
     const t = setTimeout(reload, 8000);
     return () => clearTimeout(t);
-  }, [projects, reload]);
+  }, [projects, reload, visiting]);
 
   useEffect(() => {
     if (searching) searchRef.current?.focus();
@@ -205,7 +211,7 @@ export default function ProjectsGallery({
                   <div className="mt-10 h-14 w-[60%] rounded-6 bg-[var(--lm-chip)] animate-pulse" />
                 </div>
               ))
-            : visible.map((p) => <ProjectCard key={p.id} project={p} initials={ownerInitials} onOpen={() => router.push(`/generation?project=${p.id}`)} />)}
+            : visible.map((p) => <ProjectCard key={p.id} project={p} initials={ownerInitials} viewOnly={visiting} onOpen={() => (guest ? guest.onOpen(p.id) : router.push(`/generation?project=${p.id}`))} />)}
         </div>
       )}
 
@@ -227,7 +233,7 @@ export default function ProjectsGallery({
   );
 }
 
-function ProjectCard({ project: p, initials, onOpen }: { project: ProjectSummary; initials: string; onOpen: () => void }) {
+function ProjectCard({ project: p, initials, viewOnly = false, onOpen }: { project: ProjectSummary; initials: string; viewOnly?: boolean; onOpen: () => void }) {
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(p.name);
@@ -336,7 +342,7 @@ function ProjectCard({ project: p, initials, onOpen }: { project: ProjectSummary
             )}
           </div>
         </div>
-        <div ref={menuRef} className="relative shrink-0">
+        {!viewOnly && <div ref={menuRef} className="relative shrink-0">
           <button
             className="lm-icon-btn rounded-8 text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)]"
             onClick={() => setMenu((v) => !v)}
@@ -377,7 +383,7 @@ function ProjectCard({ project: p, initials, onOpen }: { project: ProjectSummary
               </button>
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );
