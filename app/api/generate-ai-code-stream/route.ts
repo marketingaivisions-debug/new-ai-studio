@@ -226,7 +226,7 @@ export async function POST(request: NextRequest) {
       : isFreeModel(model)
         ? await freeChatModel(request, access.access, { count: true })
         : isCompanyModel(model)
-          ? await companyChatModel(request, access.access, { count: true, model })
+          ? await companyChatModel(request, access.access, { count: true })
           : null;
     if (apiModel && !apiModel.ok) {
       return NextResponse.json({ success: false, error: apiModel.error, reason: apiModel.reason }, { status: apiModel.status });

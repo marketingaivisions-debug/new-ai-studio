@@ -148,13 +148,16 @@ export function chooseCompany(uid: string) {
   } catch {}
 }
 
-/** Company AI (the company's own key) when an admin turned it on: connected once the person picked it */
+/**
+ * Company AI (the company's own key) when an admin turned it on: connected once the person picked it, here or on
+ * another device (then they have used it this month)
+ */
 async function companyFound(access: AiAccessInfo, uid: string): Promise<Found> {
   const company = await loadCompanyAi(true);
   const usable = !!company?.available && modelAllowed(access, COMPANY_MODEL_ID);
-  let chosen = false;
+  let chosen = !!company && company.usedMonth + company.usedWindow > 0;
   try {
-    chosen = localStorage.getItem(companyKey(uid)) === '1';
+    chosen ||= localStorage.getItem(companyKey(uid)) === '1';
   } catch {}
   return { option: 'company', usable, connected: usable && chosen };
 }

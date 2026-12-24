@@ -1,7 +1,7 @@
 // MCP servers an owner adds to an app. AI Studio is the client: it lists a server's tools, the owner
 // allows some of them, and the built app runs those like any other connected-app action.
 
-import { type App, type Body, Fail, LIMITS, UPGRADE, countOf, db, inPlan, object, ok, publicFetch, publicUrl, readSecret, removeSecret, saveSecret, str, uuid } from "./core.ts";
+import { type App, type Body, Fail, LIMITS, countOf, db, needConnector, object, ok, publicFetch, publicUrl, readSecret, removeSecret, saveSecret, str, uuid } from "./core.ts";
 
 const VERSION = "2025-06-18";
 const MAX_REPLY = 2_000_000;
@@ -154,7 +154,7 @@ export async function mcpOwnerActions(app: App, action: string, body: Body) {
     }
 
     case "owner.mcp_add": {
-      if (!(await inPlan(app.owner_id, "mcp"))) throw new Fail(402, UPGRADE, "plan_upgrade");
+      await needConnector(app.owner_id, "mcp");
       const name = str(body.name, 60);
       if (!name) throw new Fail(400, "Give the server a name.");
       const url = publicUrl(str(body.url, 500)).toString();

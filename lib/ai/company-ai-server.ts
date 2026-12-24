@@ -1,9 +1,9 @@
 /**
- * Company AI on the server: AI STUDIO CORE and AI STUDIO PRO, built on the company's main key, and on the company's
+ * Company AI on the server: AI STUDIO CORE, built on the company's main key, and on the company's
  * OpenRouter key when the main one can't answer (refused key, no balance left, busy, down). A Super Admin saves both
  * keys in Admin -> Settings, encrypted by this server (lib/ai/workspace-key.ts): the database only holds ciphertext.
  *
- * Each model maps to a provider model here (lib/ai/deepseek-models.ts); nothing of that name reaches a browser.
+ * It maps to a provider model here (lib/ai/deepseek-models.ts); nothing of that name reaches a browser.
  *
  * Tokens: every request adds the tokens it read and wrote to the person's count (record_company_ai_tokens), from the
  * provider's own usage report, or estimated from the text (4 characters a token) when there is none. The cost to the
@@ -18,15 +18,13 @@ import { aiAuthForRequest, type AiAccess } from '@/lib/auth/server';
 import { apiProviderById, type ApiProviderSettings } from './api-providers';
 import { chatClient, describeApiError, type ApiChatModel } from './api-provider-server';
 import {
+  COMPANY_AI_NAME,
   COMPANY_AI_OFF,
   COMPANY_BUDGET_MESSAGE,
-  COMPANY_TIER_NAMES,
   companyLimitMessage,
   companyPaygCapMessage,
   companyTeamLimitMessage,
-  companyTier,
   type CompanyAiStatus,
-  type CompanyTier,
 } from './company-ai';
 import { CHOOSE_PLAN_MESSAGE } from '@/lib/plans';
 import { costWithCache, deepSeekModel, pricesAt, type BackupModel } from './deepseek-models';
@@ -35,23 +33,19 @@ import { decryptKey, ENCRYPTION_ENV } from './workspace-key';
 const DEEPSEEK_MODELS_URL = 'https://api.deepseek.com/models';
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 
-/** The provider's model name for each tier */
-export const TIER_API_MODEL: Record<CompanyTier, string> = { core: 'deepseek-flash', pro: 'deepseek-v4-pro' };
+/** The provider's model name */
+export const COMPANY_API_MODEL = 'deepseek-flash';
 
 /**
- * Which OpenRouter model stands in for each tier when the main key can't answer: the plain model id, else the newest
+ * Which OpenRouter model stands in when the main key can't answer: the plain model id, else the newest
  * dated one with no ":batch" or ":tee" suffix (those are other products with other prices).
  */
-const TIER_BACKUP_IDS: Record<CompanyTier, { exact: string; dated: RegExp }> = {
-  core: { exact: 'deepseek/deepseek-v4.1-flash', dated: /^deepseek\/deepseek-v4\.1-flash-\d+$/ },
-  pro: { exact: 'deepseek/deepseek-v4-pro', dated: /^deepseek\/deepseek-v4-pro-\d+$/ },
-};
+const BACKUP_DATED = /^deepseek\/deepseek-v4\.1-flash-\d+$/;
 
-export function pickBackupModel(models: BackupModel[], tier: CompanyTier): BackupModel | undefined {
-  const { exact, dated } = TIER_BACKUP_IDS[tier];
-  const plain = models.find((m) => m.id === exact);
+export function pickBackupModel(models: BackupModel[]): BackupModel | undefined {
+  const plain = models.find((m) => m.id === 'deepseek/deepseek-v4.1-flash');
   if (plain) return plain;
-  return models.filter((m) => dated.test(m.id)).sort((a, b) => b.id.localeCompare(a.id))[0];
+  return models.filter((m) => BACKUP_DATED.test(m.id)).sort((a, b) => b.id.localeCompare(a.id))[0];
 }
 
 type UseResult = {
@@ -92,10 +86,10 @@ const textChars = (content: ReadonlyArray<{ type: string; text?: string }> | und
   (content || []).reduce((n, p) => n + (p.type === 'text' || p.type === 'reasoning' ? (p.text?.length ?? 0) : 0), 0);
 
 /**
- * Adds one request's tokens and cost to the person's count, with the model (core or pro) that answered. Cost: the
+ * Adds one request's tokens and cost to the person's count. Cost: the
  * main price in effect when the request ended (peak or off-peak), or the backup's price, per million tokens.
  */
-function recorder(sb: Supabase, payg: boolean, credit: boolean, tier: CompanyTier, prices: { main: () => Prices; backup: Prices | null }) {
+function recorder(sb: Supabase, payg: boolean, credit: boolean, prices: { main: () => Prices; backup: Prices | null }) {
   return ({ input, output, cached = 0 }: Tokens, backup: boolean) => {
     if (!(input + output > 0)) return;
     const p = backup && prices.backup ? prices.backup : prices.main();
@@ -107,7 +101,7 @@ function recorder(sb: Supabase, payg: boolean, credit: boolean, tier: CompanyTie
         p_backup: backup,
         p_payg: payg,
         p_cost: cost,
-        p_tier: tier,
+        p_tier: 'core',
         ...(credit ? { p_credit: true } : {}),
       }),
     ).then(
@@ -179,16 +173,15 @@ const describe = (error: unknown) => {
 };
 
 /**
- * The AI model for one request with company AI (`model`: company/core or company/pro), or why it can't be used.
+ * The AI model for one request with company AI, or why it can't be used.
  * `count`: this request is a new build. Call it after checkAiAccess.
  */
 export async function companyChatModel(
   request: NextRequest,
   access: AiAccess | null,
-  { count, model }: { count: boolean; model: string },
+  { count }: { count: boolean },
 ): Promise<ApiChatModel> {
-  const tier = companyTier(model);
-  const name = COMPANY_TIER_NAMES[tier];
+  const name = COMPANY_AI_NAME;
   const sb = access ? aiAuthForRequest(request) : null;
   if (!sb) return { ok: false, status: 401, error: `Sign in to AI Studio to use ${name}.`, reason: 'signed_out' };
   const { data, error } = await sb.rpc('use_company_ai', { p_count: count });
@@ -220,8 +213,8 @@ export async function companyChatModel(
   const openrouter = apiProviderById('openrouter')!;
   if (deepseek.kind !== 'cloud' || openrouter.kind !== 'cloud') throw new Error('The main and backup providers must be cloud providers.');
 
-  // The backup's model for this tier, from OpenRouter's live list
-  const backupModel: BackupModel | undefined = backupKey ? pickBackupModel(await openRouterDeepSeekModels(), tier) : undefined;
+  // The backup's model, from OpenRouter's live list
+  const backupModel: BackupModel | undefined = backupKey ? pickBackupModel(await openRouterDeepSeekModels()) : undefined;
   const mainSettings: ApiProviderSettings | null = mainKey ? { baseURL: deepseek.baseURL, apiKey: mainKey, label: name } : null;
   const backupSettings: ApiProviderSettings | null = backupKey && backupModel ? { baseURL: openrouter.baseURL, apiKey: backupKey, label: name } : null;
   if (!mainSettings && !backupSettings) {
@@ -234,16 +227,16 @@ export async function companyChatModel(
     };
   }
 
-  const mainModel = mainSettings ? chatClient(deepseek, mainSettings).chat(TIER_API_MODEL[tier]) : null;
+  const mainModel = mainSettings ? chatClient(deepseek, mainSettings).chat(COMPANY_API_MODEL) : null;
   const backupChat = backupSettings && backupModel ? chatClient(openrouter, backupSettings).chat(backupModel.id) : null;
   const main = (mainModel || backupChat)!;
   const provider = mainModel ? deepseek : openrouter;
   const settings = (mainSettings || backupSettings)!;
-  const apiName = mainModel ? TIER_API_MODEL[tier] : backupModel!.id;
+  const apiName = mainModel ? COMPANY_API_MODEL : backupModel!.id;
 
-  const mainModelInfo = deepSeekModel(TIER_API_MODEL[tier])!;
+  const mainModelInfo = deepSeekModel(COMPANY_API_MODEL)!;
   const backupPrice = backupModel ? { input: backupModel.input, output: backupModel.output } : null;
-  const record = recorder(sb, !!result.payg, !!result.credit, tier, { main: () => pricesAt(mainModelInfo), backup: backupPrice });
+  const record = recorder(sb, !!result.payg, !!result.credit, { main: () => pricesAt(mainModelInfo), backup: backupPrice });
   const wrapped = wrapLanguageModel({ model: main, middleware: companyMiddleware(mainModel ? backupChat : null, record, !mainModel) });
   // Every request in the build (the plan, the code, finishing a cut-off file) goes through the same model
   const client = Object.assign(() => wrapped, { chat: () => wrapped, languageModel: () => wrapped }) as unknown as OpenAIProvider;
@@ -270,7 +263,6 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
     usedMonth: 0,
     paygAllowed: false,
     paygPricePerMillion: 0,
-    paygPricePro: 0,
     paygCapUsd: null,
     owed: 0,
     blocked: null,
@@ -292,7 +284,6 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
     usedMonth: Number(d.used_month) || 0,
     paygAllowed: d.payg_allowed === true,
     paygPricePerMillion: Number(d.payg_price_per_million) || 0,
-    paygPricePro: Number(d.payg_price_pro ?? d.payg_price_per_million) || 0,
     paygCapUsd: num(d.payg_cap_usd),
     owed: Number(d.owed) || 0,
     blocked: d.blocked === 'budget' || d.blocked === 'team_window' || d.blocked === 'team_month' ? d.blocked : null,

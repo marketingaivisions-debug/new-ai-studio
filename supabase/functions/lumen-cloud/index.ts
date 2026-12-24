@@ -319,6 +319,14 @@ async function caller(req: Request, action: string, body: Record<string, unknown
   return { id: data.user.id as string, role: String(profile.role ?? "customer"), ...(visit ? { visit: sid } : {}) };
 }
 
+/** Stops here when an admin turned this off for the account, or its limit is reached (account_refusal in the database) */
+async function included(userId: string, what: string) {
+  const { data, error } = await db.rpc("account_refusal", { p_user: userId, p_what: what });
+  // PGRST202: the database is older than this function, so accounts have no rules of their own yet
+  if (error && error.code !== "PGRST202") throw new Fail(500, "Could not check your account. Try again in a moment.");
+  if (!error && data) throw new Fail(403, data, "not_included");
+}
+
 async function can(who: Who, permission: string) {
   const { data } = await db.from("role_permissions").select("permission").eq("role", who.role).eq("permission", permission).maybeSingle();
   return !!data;
@@ -482,6 +490,7 @@ async function giveAddress(acct: Acct, pid: string, label: string, chosen: boole
 
 async function createSite(userId: string, rawName: unknown, rawAddress?: unknown) {
   const name = String(rawName ?? "").trim().slice(0, 80) || "My AI Studio app";
+  await included(userId, "new_site");
   const { count } = await db.from("sites").select("id", { count: "exact", head: true }).eq("owner_id", userId);
   if ((count ?? 0) >= LIMITS.sitesPerUser) throw new Fail(400, `You can have up to ${LIMITS.sitesPerUser} sites. Delete one to add another.`);
   const acct = await freshBase(await acctForNew(userId));
@@ -554,6 +563,7 @@ async function checkAddress(userId: string, body: any) {
 
 /** Gives a site another name. The old address stops working. */
 async function setAddress(userId: string, body: any) {
+  await included(userId, "publish");
   const site = await ownSite(userId, body.siteId);
   if (site.status === "building") throw new Fail(409, "Wait until publishing has finished, then change the address.");
   const acct = await freshBase(await acctForSite(site));
@@ -625,6 +635,7 @@ async function uploadAll(acct: Acct, files: { file: string; bytes: Uint8Array; s
 }
 
 async function publish(userId: string, body: any) {
+  await included(userId, body.siteId ? "publish" : "new_site");
   const since = new Date(Date.now() - 3600_000).toISOString();
   const { count: recent } = await db
     .from("site_deployments")
@@ -846,6 +857,7 @@ async function refreshDomain(acct: Acct, site: any, domain: string) {
 }
 
 async function addDomain(userId: string, body: any) {
+  await included(userId, "new_domain");
   const site = await ownSite(userId, body.siteId);
   if (site.status !== "live" && !site.production_url) throw new Fail(400, "Publish the site first, then connect a domain.");
   const domain = cleanDomain(body.domain);
@@ -912,9 +924,13 @@ async function setConnector(userId: string, body: any) {
   const values: Record<string, unknown> = body.values && typeof body.values === "object" ? body.values : {};
   const { data: existing } = await db.from("site_connectors").select("*").eq("site_id", site.id).eq("connector", id).maybeSingle();
   // PGRST202: the database is older than this function, so there are no plans yet
-  const { data: included, error: planError } = await db.rpc("plan_connector_ok", { p_owner: userId, p_slug: id });
+  const { data: open, error: planError } = await db.rpc("plan_connector_ok", { p_owner: userId, p_slug: id });
   if (planError && planError.code !== "PGRST202") throw new Fail(500, "Could not check your plan. Try again in a moment.");
-  if (!planError && included !== true) throw new Fail(402, "Upgrade to Pro to use this connector.", "plan_upgrade");
+  if (!planError && open !== true) {
+    await included(userId, id === "github" ? "github" : "connectors");
+    await included(userId, "all_connectors");
+    throw new Fail(402, "Upgrade to Pro to use this connector.", "plan_upgrade");
+  }
 
   let fields: { key: string; kind: Kind; required?: boolean }[];
   if (id === "custom") {

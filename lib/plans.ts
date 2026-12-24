@@ -61,7 +61,9 @@ export const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { 
 // ---------------------------------------------------------------- messages
 
 export const CHOOSE_PLAN_MESSAGE = 'Choose a plan to keep building. Your projects are safe and stay just as they are.';
-export const OWN_AI_MESSAGE = 'Your plan includes AI STUDIO CORE. Upgrade to Pro to use this AI, or your own API key or AI subscription.';
+export const OWN_AI_MESSAGE = 'Your plan includes AI STUDIO CORE. Upgrade to Pro to use your own API key or AI subscription.';
+/** An admin turned their own AI off for this account; a bigger plan wouldn't bring it back */
+export const OWN_AI_OFF = 'Your account builds with AI STUDIO CORE. To use your own API key or AI subscription, contact our team.';
 export const UPGRADE_CONNECTOR = 'Upgrade to Pro to use this connector.';
 const TOKENS_OVER = 'Token limit reached.';
 

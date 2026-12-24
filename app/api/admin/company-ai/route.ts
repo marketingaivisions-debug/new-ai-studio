@@ -6,16 +6,16 @@ import {
   looksLikeDeepSeekKey,
   openRouterDeepSeekModels,
   pickBackupModel,
-  TIER_API_MODEL,
+  COMPANY_API_MODEL,
 } from '@/lib/ai/company-ai-server';
 import { deepSeekModel, isPeakTime, type BackupModel } from '@/lib/ai/deepseek-models';
-import { COMPANY_TIER_NAMES, type CompanyTier } from '@/lib/ai/company-ai';
+import { COMPANY_AI_NAME } from '@/lib/ai/company-ai';
 import { ENCRYPTION_ENV, decryptKey, encryptKey, encryptionState, keyHint } from '@/lib/ai/workspace-key';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Company AI, for Admin → AI setup (lib/ai/company-ai-server.ts). Two models, AI STUDIO CORE and AI STUDIO PRO.
+ * Company AI, for Admin → AI setup (lib/ai/company-ai-server.ts). One model, AI STUDIO CORE.
  * GET: its status, the two models with their prices, and the people with usage or their own limits.
  * GET ?person=<id>: that person's usage by hour (last 24 hours) and by day (last 31 days), and their payments.
  * POST { action: 'save_primary' | 'save_backup', key }: checks a key, encrypts it here and saves only the ciphertext.
@@ -32,7 +32,7 @@ export const dynamic = 'force-dynamic';
  */
 
 type SupabaseClient = NonNullable<ReturnType<typeof authForRequest>>;
-/** primary: the main key (both models); backup: the OpenRouter key */
+/** primary: the main key; backup: the OpenRouter key */
 type Which = 'primary' | 'backup';
 const dbWhich = (w: Which) => (w === 'primary' ? 'deepseek' : 'backup');
 
@@ -61,22 +61,22 @@ function dollars(v: unknown): number | null | 'bad' {
   return Number.isFinite(n) && n >= 0 ? n : 'bad';
 }
 
-/** The two models for the admin: their names, prices in dollars per million tokens, and the backup's prices now */
+/** The model for the admin: its name, prices in dollars per million tokens, and the backup's prices now */
 function tierInfo(backup: BackupModel[]) {
-  return (['core', 'pro'] as CompanyTier[]).map((key) => {
-    const api = deepSeekModel(TIER_API_MODEL[key])!;
-    const b = pickBackupModel(backup, key);
-    return {
-      key,
-      name: COMPANY_TIER_NAMES[key],
+  const api = deepSeekModel(COMPANY_API_MODEL)!;
+  const b = pickBackupModel(backup);
+  return [
+    {
+      key: 'core',
+      name: COMPANY_AI_NAME,
       context: api.context,
       maxOutput: api.maxOutput,
       note: api.note,
       peak: { input: api.peak.input, output: api.peak.output, cacheHit: api.peak.cacheHit },
       offPeak: { input: api.offPeak.input, output: api.offPeak.output, cacheHit: api.offPeak.cacheHit },
       backup: b ? { input: b.input, output: b.output } : null,
-    };
-  });
+    },
+  ];
 }
 
 async function readStatus(sb: SupabaseClient) {

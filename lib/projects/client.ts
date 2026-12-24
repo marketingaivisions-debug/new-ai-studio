@@ -98,6 +98,12 @@ export async function peekProject(id: string) {
   return { name: data.name as string, files, picture };
 }
 
+/** Why this person can't start another project (their account's limit), or null */
+export async function newProjectRefusal(): Promise<string | null> {
+  const { data } = (await authClient()?.rpc('my_account_refusal', { p_what: 'new_project' })) ?? { data: null };
+  return typeof data === 'string' ? data : null;
+}
+
 /** A short project name from the first request ("A landing page for my coffee shop with…"). */
 export function nameFromPrompt(prompt: string) {
   const clean = prompt.replace(/\s+/g, ' ').trim();

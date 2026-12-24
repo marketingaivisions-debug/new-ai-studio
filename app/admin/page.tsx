@@ -52,7 +52,7 @@ import { usePlanMode } from "@/components/lovable/usePlanMode";
 import { Dialog, ErrorNote, PasswordChecklist, TextInput } from "@/components/auth/AuthUI";
 import { appConfig, modelAccessName, OTHER_MODELS, STUDIO_MODELS } from "@/config/app.config";
 import { brand } from "@/config/brand";
-import { useDialogFocus } from "@/lib/a11y/useDialogFocus";
+import AccountAdmin, { accountChangeText, type AccountLogRow } from "@/components/lovable/AccountAdmin";
 import { adminCall, generatePassword } from "@/lib/auth/admin-client";
 import { switchToAccount } from "@/lib/auth/visit";
 import { authClient, describeDevice, passwordIsStrong, timeAgo, useLumenProfile } from "@/lib/auth/browser";
@@ -196,6 +196,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "settings.plan_connectors": "Changed the connectors in Core",
   "settings.razorpay": "Changed the Razorpay account",
   "settings.invoice_details": "Changed the GST details for invoices",
+  "user.account_rules": "Changed an account's features or limits",
   "user.plan": "Changed someone's plan",
   "user.extra_tokens": "Gave or took extra tokens",
   "billing.plan_paid": "Paid for a plan",
@@ -469,6 +470,8 @@ function AdminDashboard() {
               initialRole={params.get("role") || ""}
               initialClaude={params.get("claude") || ""}
               openAdd={params.get("add") === "1"}
+              account={params.get("account") || ""}
+              onOpen={(id) => go("users", id ? { account: id } : undefined)}
             />
           )}
           {tab === "trials" && can("users.view") && <TrialsTab canManage={can("users.trials")} />}
@@ -688,6 +691,8 @@ function UsersTab({
   initialRole,
   initialClaude,
   openAdd,
+  account,
+  onOpen,
 }: {
   can: (p: string) => boolean;
   me?: string;
@@ -697,6 +702,9 @@ function UsersTab({
   initialRole: string;
   initialClaude: string;
   openAdd: boolean;
+  /** The id of the account that is open, from the address, so the browser's Back button closes it */
+  account: string;
+  onOpen: (id: string | null) => void;
 }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -706,7 +714,32 @@ function UsersTab({
   const [page, setPage] = useState(0);
   const [rows, setRows] = useState<AdminUser[] | null>(null);
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState<AdminUser | null>(null);
+  const [found, setSelected] = useState<AdminUser | null>(null);
+  const selected = account && found?.id === account ? found : null;
+  const [missing, setMissing] = useState(false);
+  const open = (u: AdminUser) => {
+    setSelected(u);
+    onOpen(u.id);
+  };
+  // Opened from a link, or with Forward: look the person up
+  useEffect(() => {
+    if (!account || found?.id === account) return;
+    let cancelled = false;
+    setMissing(false);
+    void (async () => {
+      const sb = authClient()!;
+      const { data } = await sb.rpc("admin_account", { p_user: account });
+      const email = (data as { person?: { email: string } } | null)?.person?.email;
+      const list = email && (await sb.rpc("admin_list_users", { p_search: email, p_status: null, p_role: null, p_limit: PAGE_SIZE, p_offset: 0, p_claude: null })).data;
+      const person = ((list as AdminUser[]) || []).find((r) => r.id === account);
+      if (cancelled) return;
+      if (person) setSelected(person);
+      else setMissing(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [account, found]);
   const [reload, setReload] = useState(0);
   const trialIds = useMemo(() => (rows || []).filter((u) => u.role === "customer").map((u) => u.id).join(","), [rows]);
   const trials = useTrialsFor(trialIds ? trialIds.split(",") : [], reload);
@@ -841,11 +874,37 @@ function UsersTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
 
+  if (account && !selected) {
+    return (
+      <div className="max-w-[960px] mx-auto">
+        <button type="button" className="lm-btn lm-btn-ghost !px-0 hover:!bg-transparent" onClick={() => onOpen(null)}>
+          <ArrowLeft className="w-14 h-14" aria-hidden /> All accounts
+        </button>
+        {missing ? <EmptyState icon={<Users className="w-20 h-20" />} title="Account not found" text="It may have been deleted." /> : <ListSkeleton rows={4} />}
+      </div>
+    );
+  }
+  if (selected) {
+    return (
+      <AccountAdmin
+        key={selected.id}
+        id={selected.id}
+        revision={selected}
+        can={can}
+        onBack={() => onOpen(null)}
+        onChanged={changed}
+        actions={can("users.guest") && canSwitch(selected) ? <SwitchButton user={selected} className="lm-btn-dark" /> : undefined}
+        security={<UserPanel user={selected} me={me} myRole={myRole} can={can} onClose={() => onOpen(null)} onChanged={changed} />}
+        log={(entries) => <AccountLog rows={entries} />}
+      />
+    );
+  }
+
   return (
     <div className="max-w-[1120px] mx-auto">
       <PageTitle
         title="User management"
-        sub="Add people, approve sign-ups, help them sign in, manage roles and AI access."
+        sub="Open an account to manage its plan, tokens, features and limits. Add people, approve sign-ups, help them sign in, manage roles and AI access."
         action={
           <div className="flex gap-8">
             <button className="lm-btn lm-btn-outline" onClick={exportCsv} disabled={exporting} title="Download the accounts that match your filters">
@@ -936,10 +995,10 @@ function UsersTab({
                 rows.map((u) => (
                   <tr
                     key={u.id}
-                    onClick={() => setSelected(u)}
-                    onKeyDown={(e) => e.key === "Enter" && setSelected(u)}
+                    onClick={() => open(u)}
+                    onKeyDown={(e) => e.key === "Enter" && open(u)}
                     tabIndex={0}
-                    className={`border-b last:border-b-0 border-[var(--lm-line)] cursor-pointer hover:bg-[var(--lm-bg)] focus:outline-none focus:bg-[var(--lm-bg)] ${selected?.id === u.id ? "bg-[var(--lm-bg)]" : ""}`}
+                    className={`border-b last:border-b-0 border-[var(--lm-line)] cursor-pointer hover:bg-[var(--lm-bg)] focus:outline-none focus:bg-[var(--lm-bg)]`}
                   >
                     <td className="px-16 py-10">
                       <div className="flex items-center gap-10 min-w-[220px]">
@@ -1000,7 +1059,6 @@ function UsersTab({
         )}
       </div>
 
-      {selected && <UserPanel user={selected} me={me} myRole={myRole} can={can} onClose={() => setSelected(null)} onChanged={changed} />}
       <AddUserDialog
         open={adding}
         canAssignRoles={can("users.roles") && myRole === "super_admin"}
@@ -1040,6 +1098,7 @@ function SwitchButton({ user, className = "" }: { user: AdminUser; className?: s
   );
 }
 
+/** The person's status, role, sign-in, AI access and login history, inside their account's page */
 function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminUser; me?: string; myRole?: LumenRole; can: (p: string) => boolean; onClose: () => void; onChanged: () => void }) {
   const [history, setHistory] = useState<LoginRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -1082,9 +1141,6 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
       .then(({ data }) => setHistory((data as LoginRow[]) || []));
   }, [user.id, user.status, user.signed_in]);
 
-  // Keyboard focus stays in the drawer; a confirmation opened on top of it takes over Escape
-  const drawerRef = useDialogFocus<HTMLElement>(true, onClose);
-
   const run = async (key: string, fn: () => PromiseLike<{ error: { message: string } | null }>, ok: string) => {
     setBusy(key);
     const { error } = await fn();
@@ -1099,25 +1155,9 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
   const setStatus = (s: LumenStatus, reason: string | null = null) => sb.rpc("admin_set_status", { p_user: user.id, p_status: s, p_reason: reason });
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
-      <div className="absolute inset-0 bg-[var(--lm-scrim)] lm-fade-in" onClick={onClose} aria-hidden />
-      <aside ref={drawerRef} role="dialog" aria-modal="true" aria-label={`Account details for ${user.email}`} className="relative w-full max-w-[440px] h-full bg-[var(--lm-raised)] border-l border-[var(--lm-line)] shadow-2xl flex flex-col lm-pop-in">
-        <div className="flex items-center justify-between px-20 h-60 border-b border-[var(--lm-line)]">
-          <h2 className="text-[15px] font-semibold">Account details</h2>
-          <button className="lm-btn lm-btn-ghost lm-icon-btn" onClick={onClose} aria-label="Close account details">
-            <X className="w-16 h-16" />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto lm-scroll px-20 py-20">
-          <div className="flex items-center gap-12">
-            <Avatar user={user} size={44} />
-            <div className="min-w-0">
-              <div className="text-[16px] font-semibold truncate">{user.full_name || "—"}</div>
-              <div className="text-[13px] text-[var(--lm-ink-2)] truncate">{user.email}</div>
-            </div>
-          </div>
-
-          <dl className="mt-18 grid grid-cols-2 gap-x-12 gap-y-12 text-[13px]">
+    <div className="lm-card p-20">
+      <div className="max-w-[640px]">
+          <dl className="grid grid-cols-2 gap-x-12 gap-y-12 text-[13px]">
             <Detail label="Status">
               <StatusPill status={user.status} />
             </Detail>
@@ -1161,17 +1201,10 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
             )}
           </dl>
 
-          {!isMe && !adminTarget && can("users.guest") && (
-            <div className="mt-18">
-              <SwitchButton user={user} className="lm-btn-dark w-full" />
-              <p className="mt-6 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">
-                {canSwitch(user)
-                  ? "You work in their account with full access. They stay signed in, and the audit log records what you change."
-                  : user.status !== "approved"
-                    ? "Approve or reactivate this account first."
-                    : "Mark their email as verified first."}
-              </p>
-            </div>
+          {!isMe && !adminTarget && can("users.guest") && !canSwitch(user) && (
+            <p className="mt-18 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">
+              To switch to their account, {user.status !== "approved" ? "approve or reactivate it first." : "mark their email as verified first."}
+            </p>
           )}
 
           {!isMe && (
@@ -1366,8 +1399,7 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
               ))}
             </ul>
           )}
-        </div>
-      </aside>
+      </div>
 
       <ReasonDialog
         open={dialog === "reject" || dialog === "suspend"}
@@ -1489,6 +1521,25 @@ function AuditTab() {
   );
 }
 
+function AccountLog({ rows }: { rows: AccountLogRow[] }) {
+  return (
+    <ul className="mt-10 divide-y divide-[var(--lm-line)]">
+      {rows.map((r) => {
+        const details = auditDetails(r as AuditRow);
+        return (
+          <li key={r.id} className="py-10 text-[13px]">
+            <div className="font-medium">{AUDIT_LABEL[r.action] || r.action}</div>
+            {details !== "—" && <div className="mt-2 text-[var(--lm-ink-2)] [overflow-wrap:anywhere]">{details}</div>}
+            <div className="mt-2 text-[12px] text-[var(--lm-ink-3)]">
+              {r.actor_email || "System"}, {new Date(r.created_at).toLocaleString()}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function auditDetails(a: AuditRow) {
   const d = a.details || {};
   const parts: string[] = [];
@@ -1545,6 +1596,8 @@ function auditDetails(a: AuditRow) {
     parts.push(d.connected ? `Connected${d.test ? " in test mode" : ""}` : "Disconnected");
   } else if (a.action === "settings.invoice_details") {
     parts.push(`${String(d.name)}, ${String(d.gstin)}`);
+  } else if (a.action === "user.account_rules") {
+    parts.push(...accountChangeText(d));
   } else if (a.action === "user.plan") {
     parts.push(d.plan ? `Plan: ${String(d.plan)}` : "No plan", d.until ? `Until ${formatWhen(String(d.until))}` : "");
   } else if (a.action === "user.extra_tokens") {

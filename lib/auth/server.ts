@@ -5,8 +5,8 @@ import { CLAUDE_ONLY_MESSAGE, providerAllowed } from '@/lib/ai/provider-policy';
 import { getUserAnthropicKey, getUserProviderKeys } from '@/lib/ai/request-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
-import { companyTier, isCompanyModel } from '@/lib/ai/company-ai';
-import { CHOOSE_PLAN_MESSAGE, OWN_AI_MESSAGE, planOver, type PlanInfo } from '@/lib/plans';
+import { isCompanyModel } from '@/lib/ai/company-ai';
+import { CHOOSE_PLAN_MESSAGE, OWN_AI_MESSAGE, OWN_AI_OFF, planOver, type PlanInfo } from '@/lib/plans';
 import { TRIAL_ENDED_MESSAGE, type Trial } from '@/lib/trials';
 import { clientOn, parkedCookies, visitIdOf } from './visit-server';
 import { LUMEN_AUTH_KEY, LUMEN_AUTH_URL, authEnabled, type LumenRole } from './config';
@@ -57,6 +57,8 @@ export interface AiAccess {
   trial?: Trial | null;
   /** Their plan (lib/plans.ts); null while plans are off, and for admin roles */
   plan?: PlanInfo | null;
+  /** Features an admin turned off for this account (Admin, User management, an account) */
+  off?: string[];
 }
 
 export interface WorkspaceAiAccess {
@@ -137,15 +139,16 @@ export async function checkAiAccess(
     };
   }
   // Plans: someone without one (or whose plan ended) chooses one first. A plan without "own AI" builds only with
-  // the AI STUDIO models it includes, Free AI when it's on, and the workspace key when an admin gave it to them.
+  // AI STUDIO CORE, Free AI when it's on, and the workspace key when an admin gave it to them.
   const plan = access.role === 'customer' ? access.plan : null;
+  const included = isCompanyModel(model) || isFreeModel(model) || usesWorkspaceKey(access, model);
   if (plan) {
     if (planOver(plan)) return { ok: false, status: 402, error: CHOOSE_PLAN_MESSAGE, reason: 'plan_needed' };
-    const ours = isCompanyModel(model) && plan.tiers.includes(companyTier(model));
-    if (isCompanyModel(model) ? !ours : !plan.own_ai && !isFreeModel(model) && !usesWorkspaceKey(access, model)) {
-      return { ok: false, status: 402, error: OWN_AI_MESSAGE, reason: 'plan_upgrade' };
-    }
   }
+  if (access.role === 'customer' && access.off?.includes('own_ai') && !included) {
+    return { ok: false, status: 403, error: OWN_AI_OFF, reason: 'not_included' };
+  }
+  if (plan && !plan.own_ai && !included) return { ok: false, status: 402, error: OWN_AI_MESSAGE, reason: 'plan_upgrade' };
   // Their own API key (Anthropic, or another provider's, saved in their browser) is their own account too
   // Free AI and company AI are allowances an admin turned on for everyone, so the own-plan rule allows them too
   if (

@@ -7,18 +7,18 @@ import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import { isFreeModel, FREE_MODEL_ID, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
-import { isCompanyModel, COMPANY_MODEL_IDS, COMPANY_TIER_NAMES } from '@/lib/ai/company-ai';
+import { isCompanyModel, COMPANY_AI_BY, COMPANY_AI_NAME, COMPANY_MODEL_ID } from '@/lib/ai/company-ai';
 import { openPlanPopup } from '@/lib/billing-client';
 import { brandedStudioName } from '@/lib/ai/brand';
-import { buildsWithWorkspaceKey, claudeCodeOnly, companyUsageText, freeUsageText, planAiOnly, planAllows, useCompanyAi, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
+import { buildsWithWorkspaceKey, claudeCodeOnly, companyUsageText, freeUsageText, ownAiOff, planAiOnly, planAllows, useCompanyAi, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
 
 /** How the model is paid for: the person's own plan, an API key, or another provider */
 type Tab = 'claude-code' | 'free' | 'anthropic' | 'other';
 
 const TABS: { key: Tab; label: string; note: string }[] = [
-  { key: 'claude-code', label: 'Your plan', note: 'Uses your own AI plan, connected under More, in AI.' },
-  { key: 'free', label: 'Free', note: 'Free models, chosen automatically, on your workspace.' },
-  { key: 'anthropic', label: 'API key', note: 'Billed to the API key in Settings.' },
+  { key: 'free', label: 'Free AI', note: '' },
+  { key: 'claude-code', label: 'My plan', note: 'Uses your own AI plan. Connect it under More, then AI.' },
+  { key: 'anthropic', label: 'My key', note: 'Uses your own API key. Add it under More, then AI.' },
   { key: 'other', label: 'Other', note: 'Other providers, billed to their own key or plan.' },
 ];
 
@@ -68,8 +68,9 @@ export default function ModelPicker({
   // Free AI: when an admin turned it on and this person's role may use it
   const freeOnly = !!free?.available && modelAllowed(access, FREE_MODEL_ID);
   // Company AI: the company's own key, when an admin turned it on (it shares the tab with Free AI)
-  const companyOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_IDS.core) && planAllows(access, COMPANY_MODEL_IDS.core);
-  const companyProOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_IDS.pro) && planAllows(access, COMPANY_MODEL_IDS.pro);
+  const companyOpen = !!company?.available && modelAllowed(access, COMPANY_MODEL_ID) && planAllows(access, COMPANY_MODEL_ID);
+  // On a plan, AI STUDIO CORE is part of what they pay for; otherwise it's simply free to them
+  const planName = access?.role === 'customer' ? access.plan?.name : null;
   // A plan without their own AI: only what is included, and a way to upgrade
   const includedOnly = planAiOnly(access);
   const freeOpen = freeOnly || companyOpen;
@@ -98,10 +99,10 @@ export default function ModelPicker({
       ? companyOpen
         ? {
             ...t,
-            label: 'Included',
-            note: `Included with your workspace. ${companyUsageText(company)}${freeOnly ? ` Free AI: ${freeUsageText(free)}` : ''}`,
+            label: planName ? 'AI Studio' : t.label,
+            note: companyUsageText(company),
           }
-        : { ...t, note: `Free builds every day on your workspace. ${freeUsageText(free)}` }
+        : { ...t, note: freeUsageText(free) }
       : t.key === 'anthropic' && workspace
       ? {
           ...t,
@@ -353,9 +354,8 @@ export default function ModelPicker({
               <p className="px-10 py-12 text-[13px] text-[var(--lm-ink-2)]">{includedOnly ? 'The AI in your plan is not available right now. Contact our team.' : 'Your admin has turned off every model here for your account.'}</p>
             ) : activeTab === 'free' ? (
               <>
-                {companyOpen && row(COMPANY_MODEL_IDS.core, COMPANY_TIER_NAMES.core, 'Included with your workspace')}
-                {companyProOpen && row(COMPANY_MODEL_IDS.pro, COMPANY_TIER_NAMES.pro, 'Included with your workspace')}
-                {freeOnly && row(FREE_MODEL_ID, FREE_MODEL_NAME, 'Free builds every day, on your workspace')}
+                {companyOpen && row(COMPANY_MODEL_ID, COMPANY_AI_NAME, `${planName ? 'In your plan' : 'Free'}, ${COMPANY_AI_BY}`, true)}
+                {freeOnly && row(FREE_MODEL_ID, FREE_MODEL_NAME, 'A few free builds every day')}
               </>
             ) : activeTab === 'other' ? (
               <>
@@ -404,9 +404,9 @@ export default function ModelPicker({
 
           <div className="mt-4 px-10 pt-6 pb-2 border-t border-[var(--lm-line)] text-[11px] leading-[16px] text-[var(--lm-ink-3)]">
             {activeInfo?.note}
-            {includedOnly && (
+            {includedOnly && !ownAiOff(access) && (
               <button type="button" className="block mt-2 mb-2 font-medium text-[var(--lm-ink)] underline underline-offset-2" onClick={() => (setOpen(false), openPlanPopup('upgrade'))}>
-                Upgrade to Pro for AI STUDIO PRO and your own AI
+                Upgrade to Pro to use your own AI
               </button>
             )}
             {someTurnedOff && !includedOnly && !noneHere && ' Some models are turned off by your admin.'}

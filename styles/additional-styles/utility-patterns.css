@@ -93,10 +93,12 @@ input[type="search"]::-webkit-search-results-decoration {
   @apply rounded-sm;
 }
 
-/* Fix input cursor visibility on Windows Chrome */
+/* The typing cursor has the colour of the text, so it shows on dark and light boxes alike */
 input,
-textarea {
-  caret-color: hsl(var(--foreground));
+textarea,
+select,
+[contenteditable] {
+  caret-color: currentColor;
 }
 
 /* Chrome, Safari and Opera */

@@ -52,8 +52,8 @@ export function planFeatures(p: Plan, period: Period): string[] {
     p.monthly_tokens ? `${formatTokens(p.monthly_tokens)} tokens every month` : 'No monthly token limit',
     p.window_tokens ? `${hours}-hour usage window, ${formatTokens(p.window_tokens)} tokens each` : 'No hourly limits',
     `Extra tokens at ${rupees(extraPriceOf(p, period))} per million`,
-    p.tiers.includes('pro') ? 'AI STUDIO CORE and AI STUDIO PRO' : 'AI STUDIO CORE',
-    p.own_ai ? 'Your own API key or AI subscription, without using your tokens' : 'AI included, no API key needed',
+    'AI STUDIO CORE, ready to use',
+    p.own_ai ? 'Your own API key or AI subscription, without using your tokens' : 'No API key needed',
     p.all_connectors ? 'Every connector' : 'Connectors for websites, funnels, payments, marketing and CRM',
   ];
   // The perks written as text that repeat a line above are left out

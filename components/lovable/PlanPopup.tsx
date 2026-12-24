@@ -61,7 +61,7 @@ function Body({ what, close }: { what: PlanProblem; close: () => void }) {
       <p className="mt-6 text-[14px] leading-[21px] text-[var(--lm-ink-2)]">
         {what === 'tokens' && limitText(mine)}
         {what === 'choose' && 'Your projects are safe and stay just as they are. Pick a plan to build with AI again.'}
-        {what === 'upgrade' && 'Pro opens every connector, AI STUDIO PRO, and building with your own API key or AI subscription. It has no hourly limits.'}
+        {what === 'upgrade' && 'Pro opens every connector, and building with your own API key or AI subscription. It has no hourly limits.'}
       </p>
       {what === 'tokens' && mine && (
         <div className="mt-18">

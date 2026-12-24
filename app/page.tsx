@@ -17,7 +17,9 @@ import Typewriter from "@/components/lovable/Typewriter";
 import { updatesFor, WhatsNewDialog } from "@/components/lovable/WhatsNew";
 import { useLumenUser } from "@/lib/auth/browser";
 import { onModelPicked } from "@/components/lovable/aiConnection";
-import { fitModelToAccess, planAiOnly, rememberModel, rememberedModel, useAiAccess } from "@/components/lovable/useAiConfig";
+import { COMPANY_MODEL_ID } from "@/lib/ai/company-ai";
+import { newProjectRefusal } from "@/lib/projects/client";
+import { fitModelToAccess, planAiOnly, coreByDefault, rememberModel, rememberedModel, useAiAccess } from "@/components/lovable/useAiConfig";
 
 interface SearchResult {
   url: string;
@@ -120,11 +122,12 @@ export default function HomePage() {
   const [input, setInput] = useState("");
   // Pictures attached to the prompt (a screenshot, sketch or design); they go to the builder with it
   const [images, setImages] = useState<PromptImage[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>(appConfig.ai.defaultModel);
+  const [selectedModel, setSelectedModel] = useState<string>(COMPANY_MODEL_ID);
   // Lumen: start with the model picked last time, and remember new picks
   useEffect(() => {
     const m = rememberedModel();
     if (m) setSelectedModel(m);
+    else void coreByDefault().then((core) => !core && !rememberedModel() && setSelectedModel(appConfig.ai.defaultModel));
     // Connecting an AI picks a model that works with it
     return onModelPicked(setSelectedModel);
   }, []);
@@ -170,7 +173,9 @@ export default function HomePage() {
   };
 
   // Clone flow — same sessionStorage contract the generation page already understands
-  const startClone = (url: string, markdown?: string) => {
+  const startClone = async (url: string, markdown?: string) => {
+    const full = await newProjectRefusal();
+    if (full) return void toast.error(full);
     sessionStorage.setItem("targetUrl", url);
     sessionStorage.setItem("selectedModel", selectedModel);
     sessionStorage.setItem("autoStart", "true");

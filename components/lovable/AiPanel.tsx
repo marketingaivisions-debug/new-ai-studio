@@ -6,7 +6,7 @@ import { parseApiModelId } from '@/lib/ai/api-providers';
 import ApiKeySettings, { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import CodexCard from './CodexCard';
 import AntigravityCard from './AntigravityCard';
-import FreeAiCard from './FreeAiCard';
+import FreeAiCard, { CoreAiCard } from './FreeAiCard';
 import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
 import { isCompanyModel } from '@/lib/ai/company-ai';
 import ModelGrid from './ModelGrid';
@@ -15,7 +15,7 @@ import SubscriptionSettings from './SubscriptionSettings';
 import WorkspaceAiCard from './WorkspaceAiCard';
 import PlanAccountActions, { planKindOf } from './PlanAccountActions';
 import { openPlanPopup } from '@/lib/billing-client';
-import { claudeCodeOnly, companyUsageText, pausedMessage, planAiOnly, useCompanyAi, useAiAccess, useAiConfig, workspaceAiReady, workspaceBuildsLeft } from './useAiConfig';
+import { claudeCodeOnly, companyUsageText, ownAiOff, pausedMessage, planAiOnly, useCompanyAi, useAiAccess, useAiConfig, workspaceAiReady, workspaceBuildsLeft } from './useAiConfig';
 
 const PROVIDERS: { key: 'anthropic' | 'aiGateway' | 'openai' | 'google' | 'groq' | 'morph'; label: string; env: string }[] = [
   { key: 'anthropic', label: 'Anthropic', env: 'ANTHROPIC_API_KEY' },
@@ -69,14 +69,14 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             <div className="flex items-center gap-8 text-[13px] text-[var(--lm-ink-3)] font-medium uppercase tracking-wide">
               <Sparkles className="w-14 h-14" /> AI
             </div>
-            <h2 className="text-[26px] font-semibold tracking-tight mt-4">AI is included in your plan</h2>
+            <h2 className="text-[26px] font-semibold tracking-tight mt-4">{access?.plan ? 'AI is included in your plan' : 'Your AI is ready'}</h2>
             <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">You build with {modelDisplayName(model)}. There is nothing to connect and no key to add.</p>
           </div>
           {pausedCard}
           <div className="lm-card p-20">
             <div className="text-[15px] font-semibold">Your tokens</div>
             <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">{companyUsageText(company) || 'Loading…'}</p>
-            <div className="mt-14 flex flex-wrap gap-8">
+            <div className={`mt-14 flex flex-wrap gap-8 ${access?.plan ? '' : 'hidden'}`}>
               <button type="button" className="lm-btn lm-btn-dark" onClick={() => openPlanPopup('tokens')}>Add tokens</button>
               <a href="/billing" className="lm-btn lm-btn-outline">Plan and billing</a>
             </div>
@@ -87,9 +87,9 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             </WorkspaceAiCard>
           )}
           <FreeAiCard model={model} onModelChange={onModelChange} />
-          <div className="lm-card p-20">
+          <div className="lm-card p-20" hidden={ownAiOff(access)}>
             <div className="text-[15px] font-semibold">Use your own AI with Pro</div>
-            <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">On Pro you can also build with AI STUDIO PRO, your own API key, or your own AI subscription, without using your tokens.</p>
+            <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">On Pro you can also build with your own API key, or your own AI subscription, without using your tokens.</p>
             <button type="button" className="lm-btn lm-btn-accent mt-14" onClick={() => openPlanPopup('upgrade')}>See Pro</button>
           </div>
         </div>
@@ -106,14 +106,15 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             <div className="flex items-center gap-8 text-[13px] text-[var(--lm-ink-3)] font-medium uppercase tracking-wide">
               <Sparkles className="w-14 h-14" /> AI
             </div>
-            <h2 className="text-[26px] font-semibold tracking-tight mt-4">{workspace ? 'Your AI access' : 'Your AI plan'}</h2>
+            <h2 className="text-[26px] font-semibold tracking-tight mt-4">Your AI</h2>
             <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">
               {workspace
-                ? 'Build with the workspace AI key your admin gave you, or connect your own AI plan. Choose a model from either one.'
-                : 'AI Studio builds your apps with your own AI plan. Connect it once, then choose the model you want.'}
+                ? 'Use AI Studio\'s AI, the workspace AI key your admin gave you, or your own AI plan.'
+                : 'Use AI Studio\'s AI, or connect your own and choose the model you want.'}
             </p>
           </div>
           {pausedCard}
+          <CoreAiCard access={access} model={model} onModelChange={onModelChange} />
           <FreeAiCard model={model} onModelChange={onModelChange} />
           {workspace && (
             <WorkspaceAiCard access={access}>
@@ -170,6 +171,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
         </div>
 
         {pausedCard}
+        <CoreAiCard access={access} model={model} onModelChange={onModelChange} />
         <FreeAiCard model={model} onModelChange={onModelChange} />
 
         {/* Active engine */}
@@ -192,7 +194,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
                       : model === FREE_MODEL_ID
                         ? 'Free models on your workspace, rotated automatically'
                         : isCompanyModel(model)
-                        ? 'Included with your workspace'
+                        ? 'AI Studio\'s own AI, nothing to set up'
                         : model.startsWith('codex/')
                         ? 'Uses your own ChatGPT plan through Codex'
                         : apiProvider?.kind === 'local'

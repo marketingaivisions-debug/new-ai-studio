@@ -183,7 +183,7 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
   const start = () => ({
     name: plan.name, tagline: plan.tagline, month: rupeeText(plan.price_month), quarter: rupeeText(plan.price_quarter), half: rupeeText(plan.price_half), year: rupeeText(plan.price_year),
     monthly: tokenText(plan.monthly_tokens), window: tokenText(plan.window_tokens), hours: String(plan.window_hours), hoursYear: String(plan.window_hours_year),
-    extra: rupeeText(plan.extra_month), extraYear: rupeeText(plan.extra_year), own_ai: plan.own_ai, all_connectors: plan.all_connectors, pro: plan.tiers.includes("pro"),
+    extra: rupeeText(plan.extra_month), extraYear: rupeeText(plan.extra_year), own_ai: plan.own_ai, all_connectors: plan.all_connectors,
     popular: plan.popular, perks: plan.year_perks.join("\n"),
   });
   const [f, setF] = useState(start);
@@ -192,7 +192,7 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
   const text = (k: "name" | "tagline" | "month" | "quarter" | "half" | "year" | "monthly" | "window" | "hours" | "hoursYear" | "extra" | "extraYear", label: string, placeholder = "") => (
     <Field label={label}>{(id) => <TextInput id={id} value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>
   );
-  const tick = (k: "own_ai" | "all_connectors" | "pro" | "popular", label: string) => (
+  const tick = (k: "own_ai" | "all_connectors" | "popular", label: string) => (
     <label className="flex items-center gap-8 text-[13px]">
       <input type="checkbox" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} /> {label}
     </label>
@@ -210,7 +210,7 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
       p_plan: {
         id: plan.id, name: f.name, tagline: f.tagline, price_month: prices[0], price_quarter: prices[1], price_half: prices[2], price_year: prices[3], monthly_tokens: monthly, window_tokens: win,
         window_hours: hours[0], window_hours_year: hours[1], extra_month: prices[4], extra_year: prices[5], own_ai: f.own_ai, all_connectors: f.all_connectors,
-        tiers: f.pro ? ["core", "pro"] : ["core"], popular: f.popular, year_perks: f.perks.split("\n").map((x) => x.trim()).filter(Boolean),
+        tiers: plan.tiers, popular: f.popular, year_perks: f.perks.split("\n").map((x) => x.trim()).filter(Boolean),
       },
     }), `${f.name} saved.`);
     if (ok) onSaved();
@@ -243,7 +243,6 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
           </div>
           <div className="flex flex-col gap-8">
             {tick("own_ai", "May use their own API key or AI subscription")}
-            {tick("pro", "Includes AI STUDIO PRO (every plan has AI STUDIO CORE)")}
             {tick("all_connectors", "Every connector")}
             {plan.for_sale && tick("popular", "Show “Most popular”")}
           </div>
@@ -347,7 +346,7 @@ function People({ plans, onChanged }: { plans: AdminPlan[]; onChanged: () => voi
   );
 }
 
-function ChangePeople({ what, people, plans, onClose, onDone }: { what: "plan" | "limits" | "tokens"; people: Person[]; plans: AdminPlan[]; onClose: () => void; onDone: () => void }) {
+export function ChangePeople({ what, people, plans, onClose, onDone }: { what: "plan" | "limits" | "tokens"; people: Pick<Person, "id" | "email" | "full_name" | "plan_id" | "window_tokens" | "window_hours" | "monthly_tokens">[]; plans: Pick<Plan, "id" | "name">[]; onClose: () => void; onDone: () => void }) {
   const first = people[0];
   const [plan, setPlan] = useState(first.plan_id ?? plans[0].id);
   const [until, setUntil] = useState("");

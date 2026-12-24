@@ -18,7 +18,7 @@
 
 import {
   type App, type AppUser, type Body, COMPOSIO_KEY, CORS, EMAIL, Fail, LIMITS, type Source, TOOL, TOOLKIT,
-  UPGRADE, authSettings, clamp, cleanData, composio, connectionOf, countOf, db, decodeBase64, flat, hourAgo, inPlan, json, kindOf, logRun, need, object, ok, randomHex, rpc, runTool,
+  authSettings, clamp, cleanData, composio, connectionOf, countOf, db, decodeBase64, flat, hourAgo, included, json, kindOf, logRun, need, needConnector, object, ok, randomHex, rpc, runTool,
   sha256, sourceOf, str, uuid,
 } from "./core.ts";
 import { afterwards, analyticsActions, formSent, visit, visitTime } from "./analytics.ts";
@@ -367,7 +367,19 @@ async function runAction(app: App, who: AppUser | null, body: Body) {
 
 // ---------------------------------------------------------------- owner actions
 
+/** Actions that add or change something an admin can turn off for an account. What is there already stays and keeps working. */
+const FEATURE: Record<string, string> = {
+  "owner.create_backend": "new_backend",
+  "owner.git_create": "github",
+  "owner.git_sync": "github",
+  "owner.save_chat_widget": "chat",
+  "owner.payments_key": "payments",
+  "owner.save_product": "payments",
+};
+
 async function ownerAction(userId: string, action: string, body: Body) {
+  const feature = FEATURE[action] ?? (action === "owner.payments_set" && body.enabled === true ? "payments" : null);
+  if (feature) await included(userId, feature);
   switch (action) {
     case "owner.status":
       return { composio: !!COMPOSIO_KEY };
@@ -430,7 +442,7 @@ async function ownerAction(userId: string, action: string, body: Body) {
         await composio(`/connected_accounts/${encodeURIComponent(existing.connected_account_id)}`, { method: "DELETE" }).catch(() => null);
       }
       const categories = categoriesOf(await composio(`/toolkits/${encodeURIComponent(toolkit)}`).catch(() => null));
-      if (!(await inPlan(userId, toolkit, categories))) throw new Fail(402, UPGRADE, "plan_upgrade");
+      await needConnector(userId, toolkit, categories);
       const authConfig = await authConfigFor(toolkit);
       const link = await composio("/connected_accounts/link", {
         method: "POST",

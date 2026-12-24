@@ -354,7 +354,20 @@ export async function connectionOf(ownerId: string, toolkit: string) {
 /** Whether the owner's plan includes a connector, by its name or its categories (plan_connector_ok in the database) */
 export const inPlan = (ownerId: string, name: string, categories: string[] = []) =>
   rpc<boolean>("plan_connector_ok", { p_owner: ownerId, p_slug: name, p_categories: categories });
-export const UPGRADE = "Upgrade to Pro to use this connector.";
+
+/** Stops here when an admin turned this off for the account, or its limit is reached (account_refusal in the database) */
+export async function included(ownerId: string, what: string) {
+  const why = await rpc<string | null>("account_refusal", { p_user: ownerId, p_what: what });
+  if (why) throw new Fail(403, why, "not_included");
+}
+
+/** Stops here when the owner may not connect this app, saying whether their account or their plan leaves it out */
+export async function needConnector(ownerId: string, name: string, categories: string[] = []) {
+  if (await inPlan(ownerId, name, categories)) return;
+  await included(ownerId, name === "github" ? "github" : "connectors");
+  await included(ownerId, "all_connectors");
+  throw new Fail(402, "Upgrade to Pro to use this connector.", "plan_upgrade");
+}
 
 /** Runs one tool on the owner's connected account */
 export async function runTool(ownerId: string, account: string, tool: string, args: Body) {

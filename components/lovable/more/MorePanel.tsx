@@ -23,6 +23,7 @@ import {
 import type { MoreKey } from '@/lib/cloud/more-client';
 import { MoreProvider, type MoreApi } from './context';
 import { Loading, Pill } from './ui';
+import { useAiAccess } from '../useAiConfig';
 
 const loading = () => (
   <div className="max-w-[880px] mx-auto px-24 py-28">
@@ -95,6 +96,25 @@ const MENU: Group[] = [
   // AI Studio's own: the AI plan, keys and model it builds with
   { key: 'ai', label: 'AI', icon: Sparkles, apart: true },
 ];
+
+/** Pages of a feature an admin can turn off for an account */
+const FEATURE_OF: Partial<Record<MoreKey, [string, string]>> = {
+  payments: ['payments', 'payments in your apps'],
+  connectors: ['connectors', 'connectors'],
+  github: ['github', 'GitHub'],
+  widgets: ['chat', 'chat widgets'],
+};
+/** Says so on top of the page. What is there already stays, so the page itself is still shown. */
+function LeftOut({ page }: { page: MoreKey }) {
+  const { access } = useAiAccess();
+  const feature = FEATURE_OF[page];
+  if (!feature || !access?.off?.includes(feature[0])) return null;
+  return (
+    <p role="status" className="mx-14 mt-14 md:mx-24 rounded-10 border border-[var(--lm-warn-line)] bg-[var(--lm-warn-bg)] px-14 py-10 text-[13px] leading-[19px] text-[var(--lm-warn-ink)]">
+      Your account doesn&apos;t include {feature[1]}. Contact our team to turn it on.
+    </p>
+  );
+}
 
 const inGroup = (g: Group, page: MoreKey) => g.key === page || !!g.items?.some((i) => i.key === page) || !!g.also?.includes(page);
 
@@ -202,6 +222,7 @@ export default function MorePanel({ page, api, unread }: { page: MoreKey; api: M
           </nav>
 
           <div ref={scroller} className="flex-1 min-w-0 min-h-0 overflow-y-auto lm-scroll [scrollbar-gutter:stable]" key={page}>
+            <LeftOut page={page} />
             <Current />
           </div>
         </div>

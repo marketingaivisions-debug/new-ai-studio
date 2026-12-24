@@ -1,5 +1,5 @@
 /**
- * Company AI: everyone builds with AI STUDIO CORE or AI STUDIO PRO on the company's key, within the limits an admin set
+ * Company AI: everyone builds with AI STUDIO CORE on the company's key, within the limits an admin set
  * (lib/ai/company-ai-server.ts, supabase/migrations/20261221120000_company_ai.sql 20261221140000_company_ai_v2.sql and 20261222120000_company_ai_v3.sql).
  *
  * This file is sent to every browser, so it never names the provider behind the models. The provider's model names and
@@ -8,23 +8,21 @@
  * Safe in the browser: no secrets here.
  */
 
-export type CompanyTier = 'core' | 'pro';
-
-/** The model ids people pick. 'company/deepseek' is the old id of AI STUDIO CORE; saved choices keep working. */
-export const COMPANY_MODEL_IDS = { core: 'company/core', pro: 'company/pro' } as const;
-export const COMPANY_MODEL_ID = COMPANY_MODEL_IDS.core;
-
+/** The model id people pick */
+export const COMPANY_MODEL_ID = 'company/core';
 /** What everyone sees, in the menu, the chat and the limits */
-export const COMPANY_TIER_NAMES: Record<CompanyTier, string> = { core: 'AI STUDIO CORE', pro: 'AI STUDIO PRO' };
-export const COMPANY_AI_TITLE = 'AI STUDIO CORE and AI STUDIO PRO';
+export const COMPANY_AI_NAME = 'AI STUDIO CORE';
+export const COMPANY_AI_BY = 'by Marketing AI OS';
+/** What it does, wherever it is introduced (the first screen, the AI page). Only things it really does. */
+export const COMPANY_AI_CAN = [
+  'Builds websites, funnels and web apps from your own words',
+  'Changes anything when you ask in the chat',
+  'Finds and fixes errors in what it builds',
+];
 
+/** Also the ids of models that are gone (AI STUDIO PRO was removed 2026-12-24): a saved choice of one builds with CORE */
 export const isCompanyModel = (id: unknown): id is 'company/core' | 'company/pro' | 'company/deepseek' =>
-  id === COMPANY_MODEL_IDS.core || id === COMPANY_MODEL_IDS.pro || id === 'company/deepseek';
-
-/** Which tier a company model id is. Anything that isn't PRO is CORE. */
-export const companyTier = (id: unknown): CompanyTier => (id === COMPANY_MODEL_IDS.pro ? 'pro' : 'core');
-
-export const companyModelName = (id: unknown): string => COMPANY_TIER_NAMES[companyTier(id)];
+  id === COMPANY_MODEL_ID || id === 'company/pro' || id === 'company/deepseek';
 
 /** What the signed-in person sees (GET /api/company-ai) */
 export interface CompanyAiStatus {
@@ -42,9 +40,8 @@ export interface CompanyAiStatus {
   usedMonth: number;
   /** Whether this person may go past their limits and pay per use, and the price per million extra tokens */
   paygAllowed: boolean;
-  /** Pay-per-use price per million extra tokens: AI STUDIO CORE, and AI STUDIO PRO */
+  /** Pay-per-use price per million extra tokens */
   paygPricePerMillion: number;
-  paygPricePro: number;
   /** The most this person may owe for pay-per-use before they stop, or null for no credit limit */
   paygCapUsd: number | null;
   /** Dollars owed for pay-per-use tokens, not yet paid */
@@ -68,8 +65,8 @@ export const companyLimitMessage = (period: 'window' | 'month', name: string, li
       ? `Token limit reached. You've used your ${limit ? formatTokens(limit) + ' ' : ''}tokens for this ${hours}-hour window. Add tokens to keep building now, or wait until earlier builds are more than ${hours} hours old.`
       : `Token limit reached. You've used your ${limit ? formatTokens(limit) + ' ' : ''}tokens for this month. Add tokens to keep building now${monthEnds ? `, or wait until ${new Date(monthEnds).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}` : ''}.`
   : period === 'window'
-    ? `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for the last 8 hours. They come back as your builds from more than 8 hours ago drop out. To keep building now, choose the other AI STUDIO model, or ask your admin about pay-per-use or a higher limit.`
-    : `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for this month. They reset on the 1st (UTC). To keep building now, choose the other AI STUDIO model, or ask your admin about pay-per-use or a higher limit.`;
+    ? `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for the last 8 hours. They come back as your builds from more than 8 hours ago drop out. To keep building now, use your own AI, or ask your admin about pay-per-use or a higher limit.`
+    : `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for this month. They reset on the 1st (UTC). To keep building now, use your own AI, or ask your admin about pay-per-use or a higher limit.`;
 
 /** When the tokens everyone shares are used up: the company's 8-hour or monthly pool */
 export const companyTeamLimitMessage = (period: "window" | "month", name: string) =>
@@ -79,10 +76,10 @@ export const companyTeamLimitMessage = (period: "window" | "month", name: string
 
 /** When the company's monthly spend stop is reached */
 export const COMPANY_BUDGET_MESSAGE =
-  "AI STUDIO CORE and AI STUDIO PRO are paused until the 1st (UTC): your company has reached its spending limit for this month. Choose another model from the model menu, or ask your admin to raise the limit.";
+  "AI STUDIO CORE is paused until the 1st (UTC): your company has reached its spending limit for this month. Choose another model from the model menu, or ask your admin to raise the limit.";
 
 /** When a pay-per-use person owes as much as their credit limit */
 export const companyPaygCapMessage = (cap: number | null | undefined, owed: number | null | undefined) =>
   `You owe ${owed != null ? "$" + Number(owed).toFixed(2) : "the most allowed"} for pay-per-use, which is your limit${cap != null ? " of $" + Number(cap).toFixed(2) : ""}. You can keep building once your admin records your payment or raises your limit.`;
 
-export const COMPANY_AI_OFF = `${COMPANY_TIER_NAMES.core} and ${COMPANY_TIER_NAMES.pro} are turned off right now. Choose another model from the model menu.`;
+export const COMPANY_AI_OFF = `${COMPANY_AI_NAME} is turned off right now. Choose another model from the model menu.`;

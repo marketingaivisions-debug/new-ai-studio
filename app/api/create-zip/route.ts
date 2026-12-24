@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sandboxManager } from '@/lib/sandbox/sandbox-manager';
+import { authForRequest } from '@/lib/auth/server';
 import { ownerDenied, sandboxOwnerForRequest } from '@/lib/sandbox/owner';
 
 export const dynamic = 'force-dynamic';
@@ -86,6 +87,10 @@ function buildZip(files: { name: string; data: Buffer }[]) {
 export async function POST(request: NextRequest) {
   const who = await sandboxOwnerForRequest(request);
   if (!who.ok) return ownerDenied(who);
+
+  // An admin can turn downloading off for an account
+  const { data: refusal } = (await authForRequest(request)?.rpc('my_account_refusal', { p_what: 'download' })) ?? { data: null };
+  if (refusal) return NextResponse.json({ success: false, error: refusal }, { status: 403 });
 
   try {
     // Only the signed-in person's own app

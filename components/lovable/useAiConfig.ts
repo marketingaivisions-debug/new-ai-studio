@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getStoredAnthropicKey, getStoredProviderKeys } from '@/lib/ai/client-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel, type FreeAiStatus } from '@/lib/ai/free-ai';
-import { companyTier, formatTokens, isCompanyModel, type CompanyAiStatus } from '@/lib/ai/company-ai';
+import { COMPANY_MODEL_ID, formatTokens, isCompanyModel, type CompanyAiStatus } from '@/lib/ai/company-ai';
 import { DEFAULT_STUDIO_MODEL, OTHER_MODELS, STUDIO_MODELS, modelAccessKey, normalizeModel, studioModel } from '@/config/app.config';
 import { planOver, type PlanInfo } from '@/lib/plans';
 import { authClient } from '@/lib/auth/browser';
@@ -27,6 +27,16 @@ export function rememberedModel(): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The model to start with when this browser remembers none: AI STUDIO CORE, which needs no setup, when it's on for
+ * this person. Null: something was picked before, or CORE isn't open to them.
+ */
+export async function coreByDefault(): Promise<string | null> {
+  if (rememberedModel()) return null;
+  const [access, company] = await Promise.all([loadAiAccess(), loadCompanyAi()]);
+  return company?.available && modelAllowed(access, COMPANY_MODEL_ID) && !rememberedModel() ? COMPANY_MODEL_ID : null;
 }
 
 export const isSubscriptionModel = (m: string) => m.startsWith('claude-code/') || m.startsWith('codex/') || m.startsWith('antigravity/');
@@ -54,6 +64,8 @@ export interface AiAccessInfo {
   trial?: { blocked?: boolean } | null;
   /** Their plan (lib/plans.ts); null while plans are off, and for admin roles */
   plan?: PlanInfo | null;
+  /** Features an admin turned off for this account */
+  off?: string[];
 }
 
 export interface WorkspaceAiInfo {
@@ -103,13 +115,12 @@ export const claudeCodeOnly = (a: AiAccessInfo | null) => !!a && a.role === 'cus
 
 /** Whether the person's plan lets them build with `model` (same rule as checkAiAccess in lib/auth/server.ts) */
 export const planAllows = (a: AiAccessInfo | null, model: string) => {
-  const plan = a?.role === 'customer' ? a.plan : null;
-  if (!plan || planOver(plan)) return true;
-  if (isCompanyModel(model)) return plan.tiers.includes(companyTier(model));
-  return plan.own_ai || isFreeModel(model) || (model.startsWith('anthropic/') && workspaceAiReady(a));
+  return !planAiOnly(a) || isCompanyModel(model) || isFreeModel(model) || (model.startsWith('anthropic/') && workspaceAiReady(a));
 };
-/** Their plan has no "own AI": no API keys, no subscriptions of their own */
-export const planAiOnly = (a: AiAccessInfo | null) => a?.role === 'customer' && !!a.plan && !planOver(a.plan) && !a.plan.own_ai;
+/** Their plan, or an admin's change to their account, leaves out "own AI": no API keys, no subscriptions of their own */
+export const planAiOnly = (a: AiAccessInfo | null) => a?.role === 'customer' && (ownAiOff(a) || (!!a.plan && !planOver(a.plan) && !a.plan.own_ai));
+/** An admin turned it off, so a bigger plan wouldn't bring it back */
+export const ownAiOff = (a: AiAccessInfo | null) => a?.role === 'customer' && !!a.off?.includes('own_ai');
 
 /** A Super Admin connected the workspace AI key, and an admin lets this person build with it. */
 export const workspaceAiReady = (a: AiAccessInfo | null) => !!a?.workspace_ai?.connected && !!a.workspace_ai.allowed;
@@ -180,8 +191,8 @@ const FALLBACK_ORDER = (() => {
  */
 export function fitModelToAccess(a: AiAccessInfo | null, model: string): string {
   if (!a) return model;
-  // A plan without "own AI", or without this AI STUDIO model: the one it includes
-  if (!planAllows(a, model)) return `company/${a.plan!.tiers[0] || 'core'}`;
+  // A plan without "own AI": the AI it includes
+  if (!planAllows(a, model)) return COMPANY_MODEL_ID;
   const ownPlanNeeded =
     claudeCodeOnly(a) &&
     !model.startsWith('claude-code/') &&
@@ -268,8 +279,7 @@ export function companyUsageText(c: CompanyAiStatus | null): string {
   if (c.blocked === 'budget') parts.push('Paused until the 1st: your company reached its monthly spending limit');
   else if (c.blocked && !c.paygAllowed) parts.push('The tokens your company shares are used up for now');
   if (c.paygAllowed && c.paygPricePerMillion > 0) {
-    const pro = c.paygPricePro > 0 && c.paygPricePro !== c.paygPricePerMillion ? `, PRO ${c.paygPricePro.toFixed(2)}` : '';
-    parts.push(`Pay-per-use on: ${c.paygPricePerMillion.toFixed(2)} per million extra tokens${pro}`);
+    parts.push(`Pay-per-use on: ${c.paygPricePerMillion.toFixed(2)} per million extra tokens`);
   }
   if (c.owed > 0) parts.push(`${c.owed.toFixed(2)} owed for pay-per-use${c.paygCapUsd != null ? ` (limit ${c.paygCapUsd.toFixed(2)})` : ''}`);
   return parts.length ? parts.join(' · ') + '.' : 'No token limit.';

@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ id, fileCount });
   } catch (e: any) {
     const message = e?.message || 'Saving failed';
-    const status = /200 projects/.test(message) ? 409 : /row-level security|permission/i.test(message) ? 403 : 500;
+    const status = /200 projects|^Account limit reached/.test(message) ? 409 : /row-level security|permission/i.test(message) ? 403 : 500;
     if (status === 500) console.error('[projects/save]', e);
     return NextResponse.json({ error: status === 403 ? 'You cannot save projects on this device. Sign in again.' : message }, { status });
   }

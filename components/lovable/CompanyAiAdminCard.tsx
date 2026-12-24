@@ -3,13 +3,13 @@
 import { Fragment, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Calculator, Check, Download, Loader2, RefreshCw, Trash2, UserPlus } from 'lucide-react';
-import { COMPANY_AI_TITLE, formatTokens } from '@/lib/ai/company-ai';
+import { COMPANY_AI_NAME, formatTokens } from '@/lib/ai/company-ai';
 
 type Prices = { input: number; output: number; cacheHit?: number };
 
-/** One model as the admin sees it: AI STUDIO CORE or AI STUDIO PRO, with the prices (dollars per million tokens) */
+/** The model as the admin sees it, with the prices (dollars per million tokens) */
 type Tier = {
-  key: 'core' | 'pro';
+  key: 'core';
   name: string;
   context: string;
   maxOutput: string;
@@ -303,7 +303,7 @@ const csv = (rows: (string | number)[][]) =>
   rows.map((r) => r.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c))).join(',')).join('\n');
 
 /**
- * Admin → AI setup: company AI. Two models, AI STUDIO CORE and AI STUDIO PRO, run on the company's main key. A backup
+ * Admin → AI setup: company AI. AI STUDIO CORE runs on the company's main key. A backup
  * key takes over when the main one can't answer. Each person has a limit for any rolling 8 hours and for each month,
  * everyone together can have limits too, and a monthly spend stop protects the bill. People can go past their limits on
  * pay-per-use when an admin allows it, up to their credit limit (app/api/admin/company-ai).
@@ -322,7 +322,6 @@ export default function CompanyAiAdminCard() {
   const [teamMonthInput, setTeamMonthInput] = useState('');
   const [budgetInput, setBudgetInput] = useState('');
   const [paygInput, setPaygInput] = useState('');
-  const [paygProInput, setPaygProInput] = useState('');
 
   const [addEmail, setAddEmail] = useState('');
   const [addCap, setAddCap] = useState('');
@@ -346,7 +345,6 @@ export default function CompanyAiAdminCard() {
     setTeamMonthInput(toInput(s.team_monthly_tokens));
     setBudgetInput(toDollarsInput(s.monthly_budget_usd));
     setPaygInput(String(n(s.payg_price_per_million)));
-    setPaygProInput(toDollarsInput(s.payg_price_pro));
   };
 
   const load = async () => {
@@ -412,7 +410,7 @@ export default function CompanyAiAdminCard() {
   /** Turns company AI on or off for everyone, keeping the limits that are saved */
   const toggleEnabled = () => {
     if (!status) return;
-    if (status.enabled && !window.confirm('Turn off company AI for everyone? Nobody can build with AI STUDIO CORE or PRO until you turn it on again.')) return;
+    if (status.enabled && !window.confirm('Turn off company AI for everyone? Nobody can build with AI STUDIO CORE until you turn it on again.')) return;
     run('settings', 'POST', { action: 'settings', enabled: !status.enabled, windowTokens: status.window_tokens, monthlyTokens: status.monthly_tokens }, '',
       status.enabled ? 'Company AI is off for everyone.' : 'Company AI is on for everyone.');
   };
@@ -435,13 +433,10 @@ export default function CompanyAiAdminCard() {
 
   const savePayg = (enabled: boolean) => {
     const price = dollarsIn(paygInput) ?? 0;
-    const pro = dollarsIn(paygProInput);
-    if (!Number.isFinite(price) || price < 0 || (pro !== null && !(pro >= 0))) {
-      return toast.error('Enter prices in dollars per million tokens, like 2.');
-    }
-    if (enabled && (price <= 0 || pro === 0)) return toast.error('Set a price above $0 before turning pay-per-use on.');
-    run('payg', 'POST', { action: 'payg', enabled, pricePerMillion: price, pricePro: pro }, '',
-      enabled === status?.payg_enabled ? 'Prices saved.' : enabled ? 'Pay-per-use is on.' : 'Pay-per-use is off.');
+    if (!Number.isFinite(price) || price < 0) return toast.error('Enter the price in dollars per million tokens, like 2.');
+    if (enabled && price <= 0) return toast.error('Set a price above $0 before turning pay-per-use on.');
+    run('payg', 'POST', { action: 'payg', enabled, pricePerMillion: price, pricePro: null }, '',
+      enabled === status?.payg_enabled ? 'Price saved.' : enabled ? 'Pay-per-use is on.' : 'Pay-per-use is off.');
   };
 
   const addPayg = async () => {
@@ -572,8 +567,7 @@ export default function CompanyAiAdminCard() {
   };
   const allTokens = n(status.tokens_month_all ?? status.tokens_month);
   const overallPerM = allTokens >= 10_000 ? (n(status.cost_month) / allTokens) * 1e6 : null;
-  const corePrice = n(status.payg_price_per_million);
-  const chargeFor = (key: 'core' | 'pro') => (key === 'pro' && status.payg_price_pro != null ? n(status.payg_price_pro) : corePrice);
+  const price = n(status.payg_price_per_million);
   /** Cost to compare prices against: the real cost this month, else the peak price at the usual mix */
   const costBasis = (t: Tier) => actualPerM(t.key) ?? blended(t.peak);
   const calcN = amount(calcTokens) ?? 0;
@@ -590,9 +584,9 @@ export default function CompanyAiAdminCard() {
   return (
     <div className="space-y-44">
       <header>
-        <h2 className="text-[22px] font-semibold text-[var(--lm-ink)]">{COMPANY_AI_TITLE}</h2>
+        <h2 className="text-[22px] font-semibold text-[var(--lm-ink)]">{COMPANY_AI_NAME}</h2>
         <p className="mt-8 text-[13px] leading-[20px] text-[var(--lm-ink-2)] max-w-[680px]">
-          Your company&apos;s AI, for everyone in AI Studio. People choose one of the two models in the model menu. Each
+          Your company&apos;s AI, for everyone in AI Studio. New people start with it, and it needs no account or key. Each
           person has a limit for any 8 hours and one for each month, and you can also limit everyone together and stop
           spending at a set amount each month. With plans on, customers follow their plan&apos;s limits instead (Plans &amp;
           payments); the limits here are for everyone else. People who reach a limit can go on only on pay-per-use, if you allow it.
@@ -801,15 +795,13 @@ export default function CompanyAiAdminCard() {
           <span className={`text-[12px] ${status.payg_enabled ? 'text-[var(--lm-ok-ink,#15803d)]' : 'text-[var(--lm-ink-3)]'}`}>{status.payg_enabled ? 'On' : 'Off'}</span>
         </div>
         <p className={note}>
-          Lets the people you add below keep building after they reach a limit. Their extra tokens are billed at these
-          prices and added to what they owe. With a credit limit they stop when they owe that much, until you record their
+          Lets the people you add below keep building after they reach a limit. Their extra tokens are billed at this
+          price and added to what they owe. With a credit limit they stop when they owe that much, until you record their
           payment. Taking the money is done outside AI Studio.
         </p>
         <div className="grid gap-12 md:grid-cols-2">
           {tiers.map((t) => {
-            const value = t.key === 'pro' ? paygProInput : paygInput;
-            const set = t.key === 'pro' ? setPaygProInput : setPaygInput;
-            const charge = t.key === 'pro' ? dollarsIn(paygProInput) ?? paygPriceTyped : paygPriceTyped;
+            const charge = paygPriceTyped;
             const cost = costBasis(t);
             const keep = charge - cost;
             return (
@@ -820,9 +812,9 @@ export default function CompanyAiAdminCard() {
                   <input
                     id={`payg-${t.key}`}
                     inputMode="decimal"
-                    value={value}
-                    onChange={(e) => set(e.target.value)}
-                    placeholder={t.key === 'pro' ? 'Same as CORE' : '0'}
+                    value={paygInput}
+                    onChange={(e) => setPaygInput(e.target.value)}
+                    placeholder="0"
                     className={`${field} w-[120px]`}
                   />
                   <span className="text-[12px] text-[var(--lm-ink-2)]">per million extra tokens</span>
@@ -844,7 +836,7 @@ export default function CompanyAiAdminCard() {
         </div>
         <div className="flex flex-wrap gap-8 items-center">
           <button type="button" className={primaryButton} disabled={busy !== null} onClick={() => savePayg(status.payg_enabled)}>
-            {busy === 'payg' ? 'Saving…' : 'Save prices'}
+            {busy === 'payg' ? 'Saving…' : 'Save price'}
           </button>
           {status.payg_enabled ? (
             <button type="button" className={button} disabled={busy !== null} onClick={() => savePayg(false)}>
@@ -923,7 +915,7 @@ export default function CompanyAiAdminCard() {
             <tbody>
               {tiers.map((t) => {
                 const actual = actualPerM(t.key);
-                const charge = chargeFor(t.key);
+                const charge = price;
                 const keep = charge - costBasis(t);
                 const use = byTier[t.key];
                 return (
@@ -949,7 +941,7 @@ export default function CompanyAiAdminCard() {
                 );
               })}
               <tr className="border-t border-[var(--lm-line)]">
-                <td className="py-10 pr-12 font-medium text-[var(--lm-ink)]">Both together</td>
+                <td className="py-10 pr-12 font-medium text-[var(--lm-ink)]">In total</td>
                 <td className="py-10 pr-12" colSpan={5}>
                   {overallPerM != null ? `${perM(overallPerM)} per million: ${money(status.cost_month)} for ${formatTokens(allTokens)} tokens this month` : 'Not enough use yet'}
                 </td>
@@ -957,6 +949,11 @@ export default function CompanyAiAdminCard() {
             </tbody>
           </table>
         </div>
+        {byTier.pro && (
+          <p className={note}>
+            The total also counts {formatTokens(n(byTier.pro.input) + n(byTier.pro.output))} tokens ({money(byTier.pro.cost)}) built with AI STUDIO PRO this month, before it was removed.
+          </p>
+        )}
         {byTier.unknown && (
           <p className={note}>
             {formatTokens(n(byTier.unknown.input) + n(byTier.unknown.output))} tokens ({money(byTier.unknown.cost)}) this month were recorded before
@@ -980,7 +977,7 @@ export default function CompanyAiAdminCard() {
           <div className="grid gap-12 md:grid-cols-2 text-[13px] text-[var(--lm-ink-2)]">
             {tiers.map((t) => {
               const actual = actualPerM(t.key);
-              const charge = chargeFor(t.key);
+              const charge = price;
               return (
                 <div key={t.key} className="rounded-[10px] border border-[var(--lm-line)] p-14 space-y-4">
                   <div className="font-medium text-[var(--lm-ink)]">{t.name}</div>

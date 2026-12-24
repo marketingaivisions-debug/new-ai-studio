@@ -15,9 +15,10 @@ import { ConnectCard, MessageActions, PromptActions, PublishedCard, QuestionCard
 import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
 import { ANTIGRAVITY_LIMIT } from '@/lib/ai/antigravity-limit';
 import { askToSwitchGoogle, onModelPicked } from '@/components/lovable/aiConnection';
-import { buildsWithWorkspaceKey, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
+import { buildsWithWorkspaceKey, coreByDefault, connectedSubscriptionModel, fitModelToAccess, isSubscriptionModel, loadAiAccess, missingClaudeKey, modelAllowed, pausedMessage, rememberModel, rememberedModel, useAiAccess, workspaceBuildsLeft, workspaceLimitMessage } from '@/components/lovable/useAiConfig';
 import { useStoredAnthropicKey } from '@/components/lovable/ApiKeySettings';
 import { extractMigrations, getSupabaseConnection, projectRef, useSupabaseConnection } from '@/lib/cloud/client-supabase';
+import { COMPANY_MODEL_ID } from '@/lib/ai/company-ai';
 import { ArrowLeft, Box, Code2, ExternalLink, Globe, History, Monitor, MessageSquare, PanelLeft, Plus, RefreshCw, RotateCcw, Smartphone, Tablet, AlertTriangle, ChevronDown as LmChevronDown, Terminal, FileCode2, Wrench, X as LmX } from 'lucide-react';
 import PreviewToolbar from '@/components/lovable/PreviewToolbar';
 import PublishDialog from '@/components/lovable/PublishDialog';
@@ -31,7 +32,7 @@ import { LiveWork, WorkSummary } from '@/components/lovable/WorkLog';
 import { beginWork, endWork, workFromStream, workStep, type WorkLog } from '@/lib/ai/work-log';
 import { bringPublicValues, hostOf, primaryUrl, rememberSiteForSandbox, useSandboxSite } from '@/lib/cloud/sites-client';
 import { imageDataUrl, type PromptImage } from '@/lib/ai/prompt-images';
-import { linkProjectSite, loadProjectChat, lookUpProject, nameFromPrompt, notifyProjectsChanged, peekProject, renameProject, restoreProject, saveProject, saveProjectChat, type SavedChatMessage } from '@/lib/projects/client';
+import { linkProjectSite, loadProjectChat, lookUpProject, nameFromPrompt, newProjectRefusal, notifyProjectsChanged, peekProject, renameProject, restoreProject, saveProject, saveProjectChat, type SavedChatMessage } from '@/lib/projects/client';
 import ProjectMenu from '@/components/lovable/ProjectMenu';
 import OpeningProject, { type OpenStep } from '@/components/lovable/OpeningProject';
 import { toast } from 'sonner';
@@ -196,7 +197,7 @@ function AISandboxPage() {
   const [projectSite, setProjectSite] = useState<string | null>(null);
   const [aiModel, setAiModel] = useState(() => {
     // Older links name a model the old way (e.g. claude-code/opus); normalizeModel upgrades them
-    return normalizeModel(searchParams.get('model')) || appConfig.ai.defaultModel;
+    return normalizeModel(searchParams.get('model')) || COMPANY_MODEL_ID;
   });
   const [urlOverlayVisible, setUrlOverlayVisible] = useState(false);
   const [urlInput, setUrlInput] = useState('');
@@ -697,7 +698,7 @@ function AISandboxPage() {
       return info && !own ? { enabled: true, actions: info.actions, features: info.features } : null;
     } catch (e) {
       console.warn('[lumen cloud] backend unavailable:', e);
-      if (create && !own) addChatMessage(`Studio Cloud backend unavailable: ${(e as Error).message}. Building without it.`, 'system');
+      if (create && !own && (e as { code?: string }).code !== 'not_included') addChatMessage(`Studio Cloud backend unavailable: ${(e as Error).message}. Building without it.`, 'system');
       return null;
     }
   };
@@ -1026,6 +1027,7 @@ function AISandboxPage() {
     if (searchParams.get('model')) return;
     const m = rememberedModel();
     if (m) setAiModel(m);
+    else void coreByDefault().then((core) => !core && !rememberedModel() && setAiModel((now) => (now === COMPANY_MODEL_ID ? appConfig.ai.defaultModel : now)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -2524,6 +2526,13 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     const latestAccess = await loadAiAccess(true);
     if (latestAccess?.ai_paused) {
       addChatMessage(pausedMessage(latestAccess), 'system');
+      return;
+    }
+
+    // A new project that couldn't be saved afterwards isn't built
+    const full = savedProjectRef.current.id ? null : await newProjectRefusal();
+    if (full) {
+      addChatMessage(full, 'system');
       return;
     }
 

@@ -4,7 +4,7 @@
 import { apiModelDisplayName, isApiModelId, parseApiModelId } from '@/lib/ai/api-providers';
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { isFreeModel, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
-import { isCompanyModel, companyModelName } from '@/lib/ai/company-ai';
+import { COMPANY_AI_NAME, COMPANY_MODEL_ID, isCompanyModel } from '@/lib/ai/company-ai';
 import { brandedStudioName } from '@/lib/ai/brand';
 
 /**
@@ -274,7 +274,7 @@ export function normalizeModel(modelId: string | null | undefined): string | nul
   // Free AI (lib/ai/free-ai.ts): whether it's open to this person is checked with the database
   if (isFreeModel(modelId)) return modelId;
   // Company AI (lib/ai/company-ai.ts): the same
-  if (isCompanyModel(modelId)) return modelId;
+  if (isCompanyModel(modelId)) return COMPANY_MODEL_ID;
   // Claude only (the default): a saved or linked choice of another provider falls back to Claude
   if (!OTHER_PROVIDERS_ON && !/^(anthropic|claude-code|codex|antigravity)\//.test(LEGACY_MODEL_IDS[modelId] || modelId)) return null;
   const id = LEGACY_MODEL_IDS[modelId] || modelId;
@@ -296,14 +296,14 @@ export function modelAccessKey(modelId: string): string {
 /** A readable name for a model access key: "Fable 5.2", "GPT-5". */
 export function modelAccessName(key: string): string {
   if (isFreeModel(key)) return FREE_MODEL_NAME;
-  if (isCompanyModel(key)) return companyModelName(key);
+  if (isCompanyModel(key)) return COMPANY_AI_NAME;
   return STUDIO_MODELS.find((m) => m.id === key)?.name || appConfig.ai.modelDisplayNames[key] || apiModelDisplayName(key) || key;
 }
 
 /** The name people see for a model id: "Opus 5.5", "GPT-5", "anthropic/claude-sonnet-4.5 (OpenRouter)". */
 export function modelDisplayName(modelId: string): string {
   if (isFreeModel(modelId)) return FREE_MODEL_NAME;
-  if (isCompanyModel(modelId)) return companyModelName(modelId);
+  if (isCompanyModel(modelId)) return COMPANY_AI_NAME;
   return appConfig.ai.modelDisplayNames[modelId] || apiModelDisplayName(modelId) || modelId;
 }
 
