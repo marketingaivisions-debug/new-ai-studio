@@ -177,7 +177,7 @@ export default function ProjectsGallery({
                 setTab(t.id);
               }}
               aria-pressed={tab === t.id}
-              className={`h-32 px-12 rounded-8 text-[13px] whitespace-nowrap transition-colors shrink-0 ${
+              className={`h-32 px-12 rounded-[var(--lm-r-btn)] text-[13px] whitespace-nowrap transition-colors shrink-0 ${
                 tab === t.id ? 'bg-[var(--lm-tab-on)] text-[var(--lm-ink)] font-medium' : 'text-[var(--lm-ink-2)] hover:text-[var(--lm-ink)]'
               }`}
             >

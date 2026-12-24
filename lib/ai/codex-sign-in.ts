@@ -13,6 +13,7 @@
  *
  * One sign-in per person at a time, kept in this server's memory only (one server instance).
  */
+import { brand } from '@/config/brand';
 import type { ChildProcess } from 'child_process';
 import { createHash, randomUUID } from 'crypto';
 import { existsSync, promises as fs } from 'fs';
@@ -180,7 +181,7 @@ function launch(flow: Flow) {
   child.stdout?.on('data', receive);
   child.stderr?.on('data', receive);
   child.once('error', (error: NodeJS.ErrnoException) => {
-    finish(flow, 'failed', error.code === 'ENOENT' ? CODEX_NOT_ON_SERVER : 'Codex could not start on the AI Studio server.');
+    finish(flow, 'failed', error.code === 'ENOENT' ? CODEX_NOT_ON_SERVER : `Codex could not start on the ${brand.shortName} server.`);
   });
   child.once('close', () => {
     flow.child = null;

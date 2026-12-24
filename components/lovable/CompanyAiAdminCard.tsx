@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { Fragment, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Calculator, Check, Download, Loader2, RefreshCw, Trash2, UserPlus } from 'lucide-react';
@@ -102,7 +103,7 @@ async function call(method: 'GET' | 'POST' | 'DELETE', body?: Record<string, unk
     const status = data && Array.isArray(data.tiers) ? (data as Status) : null;
     return { status, data, error: res.ok && data?.success ? null : String(data?.error || 'Something went wrong. Try again.') };
   } catch {
-    return { status: null, data: null, error: "Couldn't reach AI Studio. Check your connection and try again." };
+    return { status: null, data: null, error: `Couldn't reach ${brand.shortName}. Check your connection and try again.` };
   }
 }
 
@@ -586,7 +587,7 @@ export default function CompanyAiAdminCard() {
       <header>
         <h2 className="text-[22px] font-semibold text-[var(--lm-ink)]">{COMPANY_AI_NAME}</h2>
         <p className="mt-8 text-[13px] leading-[20px] text-[var(--lm-ink-2)] max-w-[680px]">
-          Your company&apos;s AI, for everyone in AI Studio. New people start with it, and it needs no account or key. Each
+          Your company&apos;s AI, for everyone in {brand.shortName}. New people start with it, and it needs no account or key. Each
           person has a limit for any 8 hours and one for each month, and you can also limit everyone together and stop
           spending at a set amount each month. With plans on, customers follow their plan&apos;s limits instead (Plans &amp;
           payments); the limits here are for everyone else. People who reach a limit can go on only on pay-per-use, if you allow it.
@@ -797,7 +798,7 @@ export default function CompanyAiAdminCard() {
         <p className={note}>
           Lets the people you add below keep building after they reach a limit. Their extra tokens are billed at this
           price and added to what they owe. With a credit limit they stop when they owe that much, until you record their
-          payment. Taking the money is done outside AI Studio.
+          payment. Taking the money is done outside {brand.shortName}.
         </p>
         <div className="grid gap-12 md:grid-cols-2">
           {tiers.map((t) => {
@@ -858,7 +859,7 @@ export default function CompanyAiAdminCard() {
 
         <div className="space-y-8 pt-14 border-t border-[var(--lm-line)]">
           <div className="text-[13px] font-medium text-[var(--lm-ink)]">Add a person</div>
-          <div className={note}>Anyone with an AI Studio account, by their email. They show up under People, where you can change or remove this.</div>
+          <div className={note}>Anyone with an {brand.shortName} account, by their email. They show up under People, where you can change or remove this.</div>
           <div className="flex flex-wrap gap-8 items-center">
             <input
               type="email"
@@ -957,7 +958,7 @@ export default function CompanyAiAdminCard() {
         {byTier.unknown && (
           <p className={note}>
             {formatTokens(n(byTier.unknown.input) + n(byTier.unknown.output))} tokens ({money(byTier.unknown.cost)}) this month were recorded before
-            AI Studio kept track of which model answered; they count in the total only.
+            {' '}{brand.shortName} kept track of which model answered; they count in the total only.
           </p>
         )}
         {tiers.some((t) => t.backup) && (

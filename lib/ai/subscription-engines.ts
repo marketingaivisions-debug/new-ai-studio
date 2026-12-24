@@ -16,6 +16,7 @@
  * folder on this server (plan-homes.ts), which Anthropic permits for a person signing in
  * to the unmodified program with their own subscription. Codex works the same way: each person connects their own ChatGPT account (codex-sign-in.ts).
  */
+import { brand } from '@/config/brand';
 import { imageFileExtension, type PromptImage } from './prompt-images';
 import { spawn } from 'child_process';
 import { existsSync, promises as fs, readdirSync, readFileSync } from 'fs';
@@ -74,14 +75,14 @@ export function subscriptionsAllowed(
   }
   // Google Antigravity connects only on the AI Studio server, in each person's own folder
   if (engine === 'antigravity' && !plansOnServer()) {
-    return { ok: false, reason: 'Google Antigravity connects only on the AI Studio server.' };
+    return { ok: false, reason: `Google Antigravity connects only on the ${brand.shortName} server.` };
   }
   if (plansOnServer()) {
     // Each person connects their own plan (Claude) or ChatGPT account (Codex) in their own folder
     return { ok: true };
   }
   if (process.env.VERCEL) {
-    return { ok: false, reason: 'Your own AI plan and Codex only work when AI Studio runs on your own computer.' };
+    return { ok: false, reason: `Your own AI plan and Codex only work when ${brand.shortName} runs on your own computer.` };
   }
   const host = (request.headers.get('host') || '').toLowerCase();
   const hostname = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0];
@@ -91,7 +92,7 @@ export function subscriptionsAllowed(
     return {
       ok: false,
       reason:
-        'Your own AI plan and Codex only work on the computer running AI Studio (open it at http://localhost). They are turned off for other devices so nobody else can use your plan.',
+        `Your own AI plan and Codex only work on the computer running ${brand.shortName} (open it at http://localhost). They are turned off for other devices so nobody else can use your plan.`,
     };
   }
   return { ok: true };
@@ -394,14 +395,14 @@ const NOT_INSTALLED: Record<SubscriptionEngine, string> = {
   'claude-code':
     'The program for your AI plan is not installed on this computer. Install it (Windows PowerShell: irm https://claude.ai/install.ps1 | iex), run "claude auth login", then try again.',
   codex: 'Codex is not installed on this computer. Install it with "npm install -g @openai/codex", run "codex login", then try again.',
-  antigravity: 'Google Antigravity connects only on the AI Studio server.',
+  antigravity: `Google Antigravity connects only on the ${brand.shortName} server.`,
 };
 
 /** AI plans on this server: the program comes with AI Studio, so only an admin can fix a missing one. */
-export const CODEX_NOT_ON_SERVER = 'Codex is not installed on the AI Studio server yet, so ChatGPT accounts can’t connect. Ask your admin.';
+export const CODEX_NOT_ON_SERVER = `Codex is not installed on the ${brand.shortName} server yet, so ChatGPT accounts can’t connect. Ask your admin.`;
 
 export const NOT_INSTALLED_ON_SERVER =
-  'The program for AI plans is not installed on the AI Studio server yet, so AI plans can’t connect. Ask your admin.';
+  `The program for AI plans is not installed on the ${brand.shortName} server yet, so AI plans can’t connect. Ask your admin.`;
 
 const CONNECT_AGAIN = 'Open More, then AI, and connect your AI plan again';
 const CONNECT_CODEX_AGAIN = 'Open More, then AI, and connect your ChatGPT account (Codex) again';

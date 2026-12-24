@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Roboto_Mono } from "next/font/google";
+import { Inter, Montserrat, Roboto_Mono } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
 import { Toaster } from "sonner";
@@ -8,7 +8,7 @@ import ConnectAiGate from "@/components/lovable/ConnectAiGate";
 import SessionGuard from "@/components/auth/SessionGuard";
 import PlanPopup from "@/components/lovable/PlanPopup";
 import VisitBar from "@/components/lovable/VisitBar";
-import { brand } from "@/config/brand";
+import { brand, brandIcon, brandVars } from "@/config/brand";
 
 const inter = Inter({ 
   subsets: ["latin"],
@@ -32,9 +32,16 @@ const robotoMono = Roboto_Mono({
   variable: "--font-roboto-mono",
 });
 
+// Headings and the product name: the letters of the company's logo
+const brandFont = Montserrat({
+  subsets: ["latin"],
+  variable: "--font-brand",
+});
+
 export const metadata: Metadata = {
   title: `${brand.name} - ${brand.tagline}`,
   description: brand.description,
+  icons: { icon: brandIcon },
 };
 
 export default function RootLayout({
@@ -43,9 +50,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" style={brandVars as React.CSSProperties}>
       {/* lm-night: the home page's dark look on every page, menu and dialog (styles/lumen.css) */}
-      <body className={`${inter.variable} ${geistSans.variable} ${geistMono.variable} ${robotoMono.variable} font-sans lm-night`}>
+      <body className={`${inter.variable} ${brandFont.variable} ${geistSans.variable} ${geistMono.variable} ${robotoMono.variable} font-sans lm-night`}>
         <ApiKeyBridge />
         <SessionGuard />
         <VisitBar />

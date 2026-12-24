@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -174,7 +175,7 @@ export function MessageActions({
     const next = vote === v ? null : v;
     setVote(next);
     saveVote(id, next);
-    if (next) toast.success(next === 'up' ? 'Thanks! Glad that worked.' : 'Thanks for telling us. Tell AI Studio what to fix and it will try again.');
+    if (next) toast.success(next === 'up' ? 'Thanks! Glad that worked.' : `Thanks for telling us. Tell ${brand.shortName} what to fix and it will try again.`);
   };
 
   return (
@@ -292,7 +293,7 @@ export function QuestionCard({ question, answered, onAnswer }: { question: ChatQ
 export function ConnectCard({ connect, connected, onConnect }: { connect: ChatConnect; connected: boolean; onConnect: () => void }) {
   const cloud = connect.service === 'cloud' || connect.service === 'supabase';
   const def = cloud ? null : connectorById(connect.service);
-  const name = cloud ? 'AI Studio Cloud' : def?.name ?? connect.service;
+  const name = cloud ? `${brand.shortName} Cloud` : def?.name ?? connect.service;
   return (
     <div className="mt-10 lm-card !rounded-16 p-12 flex items-center gap-12">
       <span className="w-36 h-36 rounded-10 shrink-0 flex items-center justify-center bg-[var(--lm-chip)] text-[var(--lm-ink-2)]" aria-hidden>

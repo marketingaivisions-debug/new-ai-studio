@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -174,7 +175,7 @@ export function AddressField({
           <span className={red}>{refused}</span>
         ) : !value ? (
           optional ? (
-            'Leave it empty and AI Studio picks a name.'
+            `Leave it empty and ${brand.shortName} picks a name.`
           ) : (
             problem
           )
@@ -359,7 +360,7 @@ export function ConnectHostingForm({
             <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
             <span>
               {switching} {switching === 1 ? 'site is' : 'sites are'} already in the account connected now. {switching === 1 ? 'It stays' : 'They stay'} online there, but
-              AI Studio can no longer update {switching === 1 ? 'it' : 'them'} after you switch to this other account.
+              {' '}{brand.shortName} can no longer update {switching === 1 ? 'it' : 'them'} after you switch to this other account.
             </span>
           </div>
           <div className="mt-10 flex flex-wrap gap-8">
@@ -392,7 +393,7 @@ export function ConnectHostingForm({
         <a href="https://vercel.com/account/settings/tokens" target="_blank" rel="noreferrer" className="underline">
           Vercel, under Account Settings, Tokens
         </a>
-        . For its scope, choose the team that should hold the sites. If it has an end date, publishing stops on that day until you connect a new token. AI Studio
+        . For its scope, choose the team that should hold the sites. If it has an end date, publishing stops on that day until you connect a new token. {brand.shortName}{' '}
         checks the token with Vercel, keeps it encrypted, and never shows it again, not even to you.
       </p>
     </form>
@@ -433,8 +434,8 @@ export function HostingSettings({ site }: { site: Site | null }) {
     const ok = await confirmDialog({
       title: 'Disconnect your Vercel account?',
       message: cloud?.workspace
-        ? 'New sites go to the workspace’s hosting again. Sites that are in your Vercel account stay online, but you can’t update them from AI Studio until you connect the account again.'
-        : 'You won’t be able to publish until hosting is connected again. Sites that are in your Vercel account stay online, but you can’t update them from AI Studio until you connect the account again.',
+        ? `New sites go to the workspace’s hosting again. Sites that are in your Vercel account stay online, but you can’t update them from ${brand.shortName} until you connect the account again.`
+        : `You won’t be able to publish until hosting is connected again. Sites that are in your Vercel account stay online, but you can’t update them from ${brand.shortName} until you connect the account again.`,
       confirmLabel: 'Disconnect',
       danger: true,
     });

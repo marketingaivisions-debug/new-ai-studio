@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import ApiKeySettings from './ApiKeySettings';
@@ -72,7 +73,7 @@ export default function SettingsDialog({ open, onClose }: { open: boolean; onClo
             <ApiKeySettings compact />
             <p className="mt-20 pt-16 border-t border-[var(--lm-line)] text-[12px] text-[var(--lm-ink-3)]">
               {workspace
-                ? `No key of your own? AI Studio uses the workspace AI key your admin connected. ${workspaceUsageText(access)}`
+                ? `No key of your own? ${brand.shortName} uses the workspace AI key your admin connected. ${workspaceUsageText(access)}`
                 : "No key? The app uses the server's own ANTHROPIC_API_KEY if the owner set one."}
             </p>
           </>

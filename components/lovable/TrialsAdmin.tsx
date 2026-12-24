@@ -61,7 +61,7 @@ const STATUS_STYLE: Record<TrialStatus, string> = {
   active: "bg-[var(--lm-ok-bg)] text-[var(--lm-ok-ink)]",
   expired: "bg-[var(--lm-warn-bg)] text-[var(--lm-warn-ink)]",
   revoked: "bg-[var(--lm-danger-bg)] text-[var(--lm-danger-ink)]",
-  converted: "bg-[rgba(139,92,246,0.14)] text-[#a78bfa]",
+  converted: "bg-[var(--lm-brand-ring)] text-[var(--lm-brand)]",
 };
 
 /** The status, worked out again from the database's clock so it turns Expired on time */
@@ -246,7 +246,7 @@ export function TrialDurationDialog({
                     setChoice(p);
                   }}
                   className={`h-36 px-6 rounded-10 text-center cursor-pointer text-[13px] font-medium border-1 border-solid transition-colors ${
-                    on ? "border-[var(--lm-brand)] bg-[rgba(139,92,246,0.14)] text-[var(--lm-ink)]" : "border-[var(--lm-line-2)] text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)]"
+                    on ? "border-[var(--lm-brand)] bg-[var(--lm-brand-ring)] text-[var(--lm-ink)]" : "border-[var(--lm-line-2)] text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)]"
                   }`}
                 >
                   {trialLength(p.amount, p.unit)}
@@ -267,7 +267,7 @@ export function TrialDurationDialog({
                   setChoice(null);
                 }}
                 className={`h-34 px-6 rounded-10 text-center cursor-pointer text-[12px] font-medium border-1 border-solid transition-colors ${
-                  customUnit === u ? "border-[var(--lm-brand)] bg-[rgba(139,92,246,0.14)] text-[var(--lm-ink)]" : "border-[var(--lm-line-2)] text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)]"
+                  customUnit === u ? "border-[var(--lm-brand)] bg-[var(--lm-brand-ring)] text-[var(--lm-ink)]" : "border-[var(--lm-line-2)] text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)]"
                 }`}
               >
                 Custom {UNIT_TITLE[u]}

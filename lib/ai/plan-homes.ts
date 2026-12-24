@@ -12,6 +12,7 @@
  * person signs in with their own account and their usage is billed to them; one plan is never used
  * for someone else. The server owner must also accept Anthropic's Commercial Terms.
  */
+import { brand } from '@/config/brand';
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import os from 'os';
@@ -53,7 +54,7 @@ export const isUserId = (value: unknown): value is string => typeof value === 's
 
 /** One folder per AI Studio account. The name is a hash, so a folder listing shows no ids or emails. */
 export function planHomeFor(userId: string): string {
-  if (!isUserId(userId)) throw new Error('Unknown AI Studio account.');
+  if (!isUserId(userId)) throw new Error(`Unknown ${brand.shortName} account.`);
   const key = createHash('sha256').update(`ai-studio-plan:${userId.toLowerCase()}`).digest('hex').slice(0, 32);
   return path.join(planDataRoot(), PLANS, key);
 }

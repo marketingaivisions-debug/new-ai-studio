@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import type { NextRequest } from 'next/server';
 import { ensurePlanHome, planHomeFor, plansOnServer } from '@/lib/ai/plan-homes';
 import { engineStatus, subscriptionsAllowed, type EngineStatus } from '@/lib/ai/subscription-engines';
@@ -35,9 +36,9 @@ export type PlanHome = { ok: true; home: string | null } | { ok: false; error: s
 export async function planHomeForRequest(request: NextRequest): Promise<PlanHome> {
   if (!plansOnServer()) return { ok: true, home: null };
   const sb = aiAuthForRequest(request);
-  if (!sb) return { ok: false, error: 'AI plans connect on the server only when AI Studio sign-in is turned on.' };
+  if (!sb) return { ok: false, error: `AI plans connect on the server only when ${brand.shortName} sign-in is turned on.` };
   const { data, error } = await sb.auth.getUser();
-  if (error || !data.user) return { ok: false, error: 'Sign in to AI Studio to use your AI plan.' };
+  if (error || !data.user) return { ok: false, error: `Sign in to ${brand.shortName} to use your AI plan.` };
   const home = planHomeFor(data.user.id);
   await ensurePlanHome(home);
   return { ok: true, home };
@@ -114,8 +115,8 @@ export async function checkAiAccount(request: NextRequest): Promise<{ ok: true }
         ok: false,
         reason: 'ai_account_taken',
         error: home
-          ? `Your connected AI plan (${v.email}) is already connected to another AI Studio account, and each AI account can belong to one person. Open More, then AI, and connect your own account. If it is yours, disconnect it on the other AI Studio account first.`
-          : `The AI account signed in on this computer (${v.email}) is already connected to another AI Studio account, and each AI account can belong to one person. Open More, then AI, and sign in with your own account.`,
+          ? `Your connected AI plan (${v.email}) is already connected to another ${brand.shortName} account, and each AI account can belong to one person. Open More, then AI, and connect your own account. If it is yours, disconnect it on the other ${brand.shortName} account first.`
+          : `The AI account signed in on this computer (${v.email}) is already connected to another ${brand.shortName} account, and each AI account can belong to one person. Open More, then AI, and sign in with your own account.`,
       };
     }
     return { ok: true };

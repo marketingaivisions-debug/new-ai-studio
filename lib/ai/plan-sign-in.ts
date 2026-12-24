@@ -9,6 +9,7 @@
  *
  * One sign-in per person at a time, kept in this server's memory only (one server instance).
  */
+import { brand } from '@/config/brand';
 import type { ChildProcess } from 'child_process';
 import { randomUUID } from 'crypto';
 import { existsSync } from 'fs';
@@ -220,7 +221,7 @@ function launch(flow: Flow) {
   child.stderr?.on('data', receive);
   child.stdin?.on('error', () => {});
   child.once('error', (error: NodeJS.ErrnoException) => {
-    finish(flow, 'failed', error.code === 'ENOENT' ? NOT_INSTALLED_ON_SERVER : 'The AI program could not start on the AI Studio server.');
+    finish(flow, 'failed', error.code === 'ENOENT' ? NOT_INSTALLED_ON_SERVER : `The AI program could not start on the ${brand.shortName} server.`);
   });
   child.once('close', (code) => {
     flow.child = null;

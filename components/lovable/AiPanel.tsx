@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { Bot, Cpu, PauseCircle, Sparkles } from 'lucide-react';
 import { modelDisplayName } from '@/config/app.config';
 import { parseApiModelId } from '@/lib/ai/api-providers';
@@ -109,8 +110,8 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             <h2 className="text-[26px] font-semibold tracking-tight mt-4">Your AI</h2>
             <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">
               {workspace
-                ? 'Use AI Studio\'s AI, the workspace AI key your admin gave you, or your own AI plan.'
-                : 'Use AI Studio\'s AI, or connect your own and choose the model you want.'}
+                ? `Use ${brand.shortName}'s AI, the workspace AI key your admin gave you, or your own AI plan.`
+                : `Use ${brand.shortName}'s AI, or connect your own and choose the model you want.`}
             </p>
           </div>
           {pausedCard}
@@ -194,7 +195,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
                       : model === FREE_MODEL_ID
                         ? 'Free models on your workspace, rotated automatically'
                         : isCompanyModel(model)
-                        ? 'AI Studio\'s own AI, nothing to set up'
+                        ? `${brand.shortName}'s own AI, nothing to set up`
                         : model.startsWith('codex/')
                         ? 'Uses your own ChatGPT plan through Codex'
                         : apiProvider?.kind === 'local'

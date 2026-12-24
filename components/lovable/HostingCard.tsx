@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, Check, Globe, Loader2, RefreshCw, Server, Trash2 } from 'lucide-react';
@@ -64,7 +65,7 @@ export default function HostingCard() {
       title: 'Disconnect the workspace’s hosting?',
       message:
         (n
-          ? `${n} ${n === 1 ? 'site is' : 'sites are'} hosted there. ${n === 1 ? 'It stays' : 'They stay'} online, but nobody can update, rename or delete ${n === 1 ? 'it' : 'them'} from AI Studio until hosting is connected again. `
+          ? `${n} ${n === 1 ? 'site is' : 'sites are'} hosted there. ${n === 1 ? 'It stays' : 'They stay'} online, but nobody can update, rename or delete ${n === 1 ? 'it' : 'them'} from ${brand.shortName} until hosting is connected again. `
           : '') + 'After this, people can only publish to their own Vercel account. To stop the token working everywhere, also delete it in Vercel.',
       confirmLabel: 'Disconnect',
       danger: true,
@@ -194,7 +195,7 @@ export default function HostingCard() {
           )}
           {status.fromSecrets && (
             <p className="mt-8 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-              This token was set outside AI Studio (VERCEL_TOKEN in the function’s secrets). Connect one here to manage it from this page.
+              This token was set outside {brand.shortName} (VERCEL_TOKEN in the function’s secrets). Connect one here to manage it from this page.
             </p>
           )}
           {!replacing && (

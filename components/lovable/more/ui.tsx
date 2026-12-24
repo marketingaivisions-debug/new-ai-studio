@@ -169,7 +169,7 @@ export function Switch({ on, onChange, label, disabled }: { on: boolean; onChang
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className={`relative w-36 h-20 rounded-full shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${on ? 'bg-[#7c5cff]' : 'bg-[var(--lm-line-2)]'}`}
+      className={`relative w-36 h-20 rounded-full shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${on ? 'bg-[var(--brand-main)]' : 'bg-[var(--lm-line-2)]'}`}
     >
       <span className={`absolute top-2 left-2 w-16 h-16 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-16' : ''}`} />
     </button>
@@ -489,7 +489,7 @@ export function ColumnChooser({ columns }: { columns: ReturnType<typeof useColum
       {() =>
         all.map((c) => (
           <label key={c.id} className={`lm-menu-item ${c.always ? 'opacity-60' : 'cursor-pointer'}`}>
-            <input type="checkbox" className="accent-[#7c5cff]" checked={shown.has(c.id)} disabled={c.always} onChange={() => toggle(c.id)} />
+            <input type="checkbox" className="accent-[var(--brand-main)]" checked={shown.has(c.id)} disabled={c.always} onChange={() => toggle(c.id)} />
             <span className="truncate">{c.label}</span>
           </label>
         ))

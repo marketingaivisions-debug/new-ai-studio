@@ -513,7 +513,7 @@ function Keys({ why, data, onClose, onChanged, onUse, onAdded }: { why: 'manage'
     >
       <div className="grid sm:grid-cols-2 gap-8" role="radiogroup" aria-label="Payment method">
         {(Object.keys(PROVIDERS) as PayProvider[]).map((id) => (
-          <label key={id} className={`rounded-12 border p-12 cursor-pointer ${provider === id ? 'border-[#8b5cf6]' : 'border-[var(--lm-line)] hover:border-[var(--lm-line-2)]'}`}>
+          <label key={id} className={`rounded-12 border p-12 cursor-pointer ${provider === id ? 'border-[var(--brand-main)]' : 'border-[var(--lm-line)] hover:border-[var(--lm-line-2)]'}`}>
             <input
               type="radio"
               name="provider"

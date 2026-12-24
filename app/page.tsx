@@ -47,7 +47,7 @@ const STYLES = [
 const IDEAS = ["something amazing", "a landing page", "a sales funnel", "a booking site", "an online store", "a SaaS dashboard", "a restaurant site"] as const;
 
 const START_OPTIONS: { id: Mode; label: string; hint: string; icon: LucideIcon }[] = [
-  { id: "build", label: "Build from a prompt", hint: "Describe it and AI Studio builds it", icon: Wand2 },
+  { id: "build", label: "Build from a prompt", hint: `Describe it and ${brand.shortName} builds it`, icon: Wand2 },
   { id: "clone", label: "Clone a website", hint: "Start from a site that already exists", icon: Copy },
 ];
 
@@ -221,7 +221,7 @@ export default function HomePage() {
       const data = await res.json();
       if (data?.cloud?.webScraping === false) {
         toast.error("Cloning a website needs a Firecrawl key", {
-          description: "Add FIRECRAWL_API_KEY=... to .env.local (free key at firecrawl.dev) and restart AI Studio. Building from a prompt works without it.",
+          description: `Add FIRECRAWL_API_KEY=... to .env.local (free key at firecrawl.dev) and restart ${brand.shortName}. Building from a prompt works without it.`,
         });
         return false;
       }
@@ -348,7 +348,7 @@ export default function HomePage() {
                     className="lm-input mt-12"
                     value={instructions}
                     onChange={(e) => setInstructions(e.target.value)}
-                    placeholder={brandOnly ? "What should AI Studio build with this brand? (required)" : "Extra instructions (optional)"}
+                    placeholder={brandOnly ? `What should ${brand.shortName} build with this brand? (required)` : "Extra instructions (optional)"}
                   />
                 </div>
               )}

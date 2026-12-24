@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { createHash } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { authForRequest } from '@/lib/auth/server';
@@ -9,7 +10,7 @@ export const LOCAL_OWNER = 'local';
 
 export type SandboxOwner = { ok: true; owner: string } | { ok: false; status: number; error: string };
 
-const SIGNED_OUT: SandboxOwner = { ok: false, status: 401, error: 'Sign in to AI Studio to continue.' };
+const SIGNED_OUT: SandboxOwner = { ok: false, status: 401, error: `Sign in to ${brand.shortName} to continue.` };
 
 // Asking the sign-in service who is calling takes a round trip, so requests from the same browser
 // session reuse the answer briefly. The key is a hash of that session's own sign-in cookies, so one

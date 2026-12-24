@@ -8,11 +8,13 @@
  * Safe in the browser: no secrets here.
  */
 
+import { brand } from '@/config/brand';
+
 /** The model id people pick */
 export const COMPANY_MODEL_ID = 'company/core';
 /** What everyone sees, in the menu, the chat and the limits */
-export const COMPANY_AI_NAME = 'AI STUDIO CORE';
-export const COMPANY_AI_BY = 'by Marketing AI OS';
+export const COMPANY_AI_NAME = brand.aiName;
+export const COMPANY_AI_BY = `by ${brand.company}`;
 /** What it does, wherever it is introduced (the first screen, the AI page). Only things it really does. */
 export const COMPANY_AI_CAN = [
   'Builds websites, funnels and web apps from your own words',

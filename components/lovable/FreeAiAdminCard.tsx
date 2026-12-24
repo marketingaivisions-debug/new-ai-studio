@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, Check, Gift, Loader2, Trash2 } from 'lucide-react';
@@ -34,7 +35,7 @@ async function call(method: 'GET' | 'POST' | 'DELETE', body?: Record<string, unk
     const status = data && typeof data.connected === 'boolean' ? (data as FreeAiAdminStatus) : null;
     return { status, error: res.ok && data?.success ? null : String(data?.error || 'Something went wrong. Try again.') };
   } catch {
-    return { status: null, error: "Couldn't reach AI Studio. Check your connection and try again." };
+    return { status: null, error: `Couldn't reach ${brand.shortName}. Check your connection and try again.` };
   }
 }
 
@@ -115,7 +116,7 @@ export default function FreeAiAdminCard() {
             Free AI
           </h2>
           <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
-            Give everyone free builds with OpenRouter&apos;s free AI models, on your company&apos;s OpenRouter key. AI Studio picks the free
+            Give everyone free builds with OpenRouter&apos;s free AI models, on your company&apos;s OpenRouter key. {brand.shortName} picks the free
             models that write code best and rotates between them, so if one is busy the next one answers. Each person gets a daily
             limit; Super Admins have none.
           </p>
@@ -241,7 +242,7 @@ export default function FreeAiAdminCard() {
               <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer" className="underline">
                 openrouter.ai
               </a>
-              . AI Studio checks it with OpenRouter, encrypts it, and never shows it again. Free models cost nothing; OpenRouter limits how many
+              . {brand.shortName} checks it with OpenRouter, encrypts it, and never shows it again. Free models cost nothing; OpenRouter limits how many
               free requests the key gets per day (50 without credits, 1,000 after buying $10 of credits once).
             </p>
           </form>

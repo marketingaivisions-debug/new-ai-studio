@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import { workTime, type WorkLog, type WorkStep } from '@/lib/ai/work-log';
@@ -78,7 +79,7 @@ function Row({ step, edit }: { step: WorkStep; edit: boolean }) {
 }
 
 const Steps = ({ log }: { log: WorkLog }) => (
-  <ol className="flex flex-col gap-6" aria-label="What AI Studio did">
+  <ol className="flex flex-col gap-6" aria-label={`What ${brand.shortName} did`}>
     {log.steps.map((s) => (
       <Row key={s.key} step={s} edit={log.edit} />
     ))}

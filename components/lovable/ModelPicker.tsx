@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Sparkles } from 'lucide-react';
 import { appConfig, DEFAULT_STUDIO_MODEL, modelDisplayName, OTHER_MODELS, STUDIO_MODELS, studioModel } from '@/config/app.config';
@@ -99,14 +100,14 @@ export default function ModelPicker({
       ? companyOpen
         ? {
             ...t,
-            label: planName ? 'AI Studio' : t.label,
+            label: planName ? brand.shortName : t.label,
             note: companyUsageText(company),
           }
         : { ...t, note: freeUsageText(free) }
       : t.key === 'anthropic' && workspace
       ? {
           ...t,
-          label: team ? 'Workspace key' : 'AI Studio',
+          label: team ? 'Workspace key' : brand.shortName,
           note:
             workspaceBuildsLeft(access) === 0
               ? team

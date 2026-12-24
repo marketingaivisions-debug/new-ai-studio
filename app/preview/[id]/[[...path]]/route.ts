@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { NextRequest } from 'next/server';
 import { isPreviewId, loadPreview } from '@/lib/preview/store';
 import { buildPreview } from '@/lib/preview/build';
@@ -35,7 +36,7 @@ const page = (html: string, status = 200) => new Response(html, { status, header
 
 const ENDED = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><title>Preview</title>
 <style>body{margin:0;display:grid;place-items:center;min-height:100vh;font:14px/1.5 system-ui,sans-serif;color:#55555c;background:#fafafa}div{max-width:420px;text-align:center;padding:24px}b{color:#1f1f23}</style></head>
-<body><div><b>This preview isn’t open right now.</b><br />Open the project again in AI Studio and its preview comes back with your latest changes.</div>
+<body><div><b>This preview isn’t open right now.</b><br />Open the project again in ${brand.shortName} and its preview comes back with your latest changes.</div>
 <script>try{parent!==window&&parent.postMessage({source:'ai-studio',type:'preview-ended'},'*')}catch(e){}</script></body></html>`;
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string; path?: string[] }> }) {

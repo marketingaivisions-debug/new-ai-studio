@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ChevronRight, Headset, Mail, MessageCircle, Plus, Trash2 } from 'lucide-react';
@@ -220,8 +221,8 @@ function AddDialog({ taken, onClose, onAdded }: { taken: string[]; onClose: () =
           {(['live', 'message'] as const).map((k) => {
             const K = KINDS[k];
             return (
-              <label key={k} className={`flex items-start gap-12 rounded-12 border px-14 py-12 cursor-pointer ${kind === k ? 'border-[#8b5cf6]' : 'border-[var(--lm-line)] hover:border-[var(--lm-line-2)]'}`}>
-                <input type="radio" name="kind" className="mt-3 accent-[#7c5cff]" checked={kind === k} onChange={() => setKind(k)} />
+              <label key={k} className={`flex items-start gap-12 rounded-12 border px-14 py-12 cursor-pointer ${kind === k ? 'border-[var(--brand-main)]' : 'border-[var(--lm-line)] hover:border-[var(--lm-line-2)]'}`}>
+                <input type="radio" name="kind" className="mt-3 accent-[var(--brand-main)]" checked={kind === k} onChange={() => setKind(k)} />
                 <span className="flex-1 min-w-0">
                   <span className="text-[14px] font-medium">{K.label}</span>
                   <span className="block mt-2 text-[12px] leading-[18px] text-[var(--lm-ink-2)]">{K.text}</span>
@@ -329,11 +330,11 @@ function WidgetSettings({ widget, onTurn, onDelete, onSaved }: { widget: ChatWid
                       aria-label={`Colour ${c}`}
                       aria-pressed={s.color === c}
                       onClick={() => set('color', c)}
-                      className={`w-28 h-28 rounded-full border border-[var(--lm-line-2)] ${s.color === c ? 'outline outline-2 outline-offset-2 outline-[#8b5cf6]' : ''}`}
+                      className={`w-28 h-28 rounded-full border border-[var(--lm-line-2)] ${s.color === c ? 'outline outline-2 outline-offset-2 outline-[var(--brand-main)]' : ''}`}
                       style={{ background: c }}
                     />
                   ))}
-                  <label className="relative inline-flex items-center gap-8 h-28 pl-4 pr-10 rounded-full border border-[var(--lm-line-2)] text-[12px] text-[var(--lm-ink-2)] cursor-pointer hover:text-[var(--lm-ink)] focus-within:outline focus-within:outline-2 focus-within:outline-[#8b5cf6]">
+                  <label className="relative inline-flex items-center gap-8 h-28 pl-4 pr-10 rounded-full border border-[var(--lm-line-2)] text-[12px] text-[var(--lm-ink-2)] cursor-pointer hover:text-[var(--lm-ink)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--brand-main)]">
                     <span className="w-20 h-20 rounded-full border border-[var(--lm-line-2)]" style={{ background: s.color }} aria-hidden /> Own colour
                     <input type="color" aria-label="Own colour" className="absolute inset-0 opacity-0 cursor-pointer" value={s.color} onChange={(e) => set('color', e.target.value)} />
                   </label>
@@ -372,7 +373,7 @@ function WidgetSettings({ widget, onTurn, onDelete, onSaved }: { widget: ChatWid
             </Field>
           </Card>
 
-          <Card title="In AI Studio">
+          <Card title={`In ${brand.shortName}`}>
             <div className="mt-12 flex flex-col gap-6">
               <Field label="Name" hint="Only you see it.">
                 <input className="lm-input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />

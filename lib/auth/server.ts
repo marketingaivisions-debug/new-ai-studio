@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { createServerClient } from '@supabase/ssr';
 import type { NextRequest } from 'next/server';
 import { modelAccessKey, modelAccessName, normalizeModel } from '@/config/app.config';
@@ -86,7 +87,7 @@ const usesOwnKey = (request: Request, model: string) => {
 };
 
 export const CLAUDE_CODE_REQUIRED =
-  'AI Studio builds with your own AI plan. Open More, then AI, connect your AI plan, then try again.';
+  `${brand.shortName} builds with your own AI plan. Open More, then AI, connect your AI plan, then try again.`;
 
 /**
  * Whether this person may run AI with `model`. Enforced on the server for every AI request:
@@ -114,7 +115,7 @@ export async function checkAiAccess(
   const sb = aiAuthForRequest(request);
   if (!sb) return { ok: true, access: null };
   const { data, error } = await sb.rpc('my_ai_access');
-  if (error || !data) return { ok: false, status: 401, error: 'Sign in to AI Studio to continue.', reason: 'signed_out' };
+  if (error || !data) return { ok: false, status: 401, error: `Sign in to ${brand.shortName} to continue.`, reason: 'signed_out' };
   const access = data as AiAccess;
   if (access.status !== 'approved') return { ok: false, status: 403, error: 'Your account is not approved yet.', reason: access.status };
   // A customer whose free trial ended or was revoked can't run AI until an admin gives more time or marks
@@ -125,7 +126,7 @@ export async function checkAiAccess(
       ok: false,
       status: 403,
       error: access.trial.status === 'revoked'
-        ? 'Your free trial was ended by an administrator. Upgrade your account or contact our team to keep building with AI Studio.'
+        ? `Your free trial was ended by an administrator. Upgrade your account or contact our team to keep building with ${brand.shortName}.`
         : TRIAL_ENDED_MESSAGE,
       reason: 'trial_ended',
     };

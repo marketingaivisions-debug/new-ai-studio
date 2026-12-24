@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { SandboxProvider, SandboxInfo, CommandResult } from '../types';
 import { withStudioBridge } from '@/lib/sandbox/studio-bridge';
 import { STARTER_APP } from '@/lib/sandbox/starter-app';
@@ -212,7 +213,7 @@ export class StudioProvider extends SandboxProvider {
       }
     }
     if (cmd === 'pwd') return ok('/home/user/app');
-    return { stdout: '', stderr: `The preview does not run "${cmd}". Packages and files are handled by AI Studio.`, exitCode: 1, success: false };
+    return { stdout: '', stderr: `The preview does not run "${cmd}". Packages and files are handled by ${brand.shortName}.`, exitCode: 1, success: false };
   }
 
   getSandboxUrl(): string | null {

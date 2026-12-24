@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { NextRequest, NextResponse } from 'next/server';
 import { plansOnServer } from '@/lib/ai/plan-homes';
 import { claimAntigravityAccount, moveAntigravityAccount } from '@/lib/ai/antigravity-account';
@@ -37,11 +38,11 @@ const fail = (status: number, error: string) => NextResponse.json({ success: fal
 type SupabaseClient = NonNullable<ReturnType<typeof aiAuthForRequest>>;
 
 async function own(request: NextRequest) {
-  if (!plansOnServer()) return { error: fail(404, 'Google Antigravity connects only on the AI Studio server.') };
+  if (!plansOnServer()) return { error: fail(404, `Google Antigravity connects only on the ${brand.shortName} server.`) };
   const sb = aiAuthForRequest(request);
-  if (!sb) return { error: fail(400, 'Antigravity connects on the server only when AI Studio sign-in is turned on.') };
+  if (!sb) return { error: fail(400, `Antigravity connects on the server only when ${brand.shortName} sign-in is turned on.`) };
   const plan = await planHomeForRequest(request).catch(() => null);
-  if (!plan || !plan.ok || !plan.home) return { error: fail(401, plan && !plan.ok ? plan.error : 'Sign in to AI Studio to continue.') };
+  if (!plan || !plan.ok || !plan.home) return { error: fail(401, plan && !plan.ok ? plan.error : `Sign in to ${brand.shortName} to continue.`) };
   return { sb, home: plan.home };
 }
 
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
 
   if (action === 'start' || action === 'switch') {
     const { data, error } = await sb.rpc('my_ai_access');
-    if (error || !data) return fail(401, 'Sign in to AI Studio to continue.');
+    if (error || !data) return fail(401, `Sign in to ${brand.shortName} to continue.`);
     if ((data as AiAccess).status !== 'approved') return fail(403, 'Your account is not approved yet.');
   }
 
@@ -109,11 +110,11 @@ export async function POST(request: NextRequest) {
     const moved = await moveAntigravityAccount(sb, home);
     const after = await state(sb, home);
     if ('keptOld' in after) {
-      return fail(409, `${after.newTaken ? 'That Google account is already connected to another AI Studio account.' : 'That Google account did not connect.'} Your earlier one is still connected.`);
+      return fail(409, `${after.newTaken ? `That Google account is already connected to another ${brand.shortName} account.` : 'That Google account did not connect.'} Your earlier one is still connected.`);
     }
     if (after.taken) {
       await signOutAntigravity(home);
-      return fail(409, 'This Google account is already connected to another AI Studio account. Each Google account can belong to one person. Sign in with your own.');
+      return fail(409, `This Google account is already connected to another ${brand.shortName} account. Each Google account can belong to one person. Sign in with your own.`);
     }
     return NextResponse.json({ success: true, ...flow, ...after, moved });
   } catch (e) {

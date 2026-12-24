@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import type { NextRequest } from 'next/server';
 import { planHomeForRequest } from '@/lib/auth/ai-account';
 import { aiAuthForRequest } from '@/lib/auth/server';
@@ -20,12 +21,12 @@ export async function checkCodexAccount(request: NextRequest): Promise<{ ok: tru
   if (!plansOnServer()) return { ok: true };
   const sb = aiAuthForRequest(request);
   const plan = await planHomeForRequest(request).catch(() => null);
-  if (!sb || !plan?.ok || !plan.home) return { ok: false, error: 'Sign in to AI Studio to use Codex.', reason: 'signed_out' };
+  if (!sb || !plan?.ok || !plan.home) return { ok: false, error: `Sign in to ${brand.shortName} to use Codex.`, reason: 'signed_out' };
   const verdict = await claimCodexAccount(sb, plan.home);
   if (verdict === 'taken') {
     return {
       ok: false,
-      error: 'The ChatGPT account connected to Codex belongs to another AI Studio account. Open More, then AI, disconnect Codex and connect your own.',
+      error: `The ChatGPT account connected to Codex belongs to another ${brand.shortName} account. Open More, then AI, disconnect Codex and connect your own.`,
       reason: 'ai_account_taken',
     };
   }

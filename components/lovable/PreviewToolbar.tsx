@@ -483,7 +483,7 @@ function EditPanel({
   return (
     <div className="absolute right-12 top-12 z-30 w-[290px] max-w-[calc(100%-24px)] max-h-[calc(100%-96px)] overflow-y-auto lm-ptb-menu !p-12 flex flex-col gap-10" role="dialog" aria-label={single ? `Edit ${el.name}` : `Edit ${els.length} parts`}>
       <div className="flex items-center gap-8">
-        <span className="px-6 h-20 rounded-6 bg-[#7c5cff] text-white text-[11px] font-semibold leading-[20px] shrink-0">{single ? el.name : `${els.length} parts`}</span>
+        <span className="px-6 h-20 rounded-6 bg-[var(--brand-main)] text-white text-[11px] font-semibold leading-[20px] shrink-0">{single ? el.name : `${els.length} parts`}</span>
         <span className="flex-1 min-w-0 truncate text-[12px] text-[var(--lm-ink-3)]">{single ? el.text || el.src || `<${el.tag}>` : 'Changes apply to all of them'}</span>
         <button className="lm-ptb-btn !w-26 !h-26" onClick={onClose} aria-label="Close">
           <X className="w-14 h-14" />

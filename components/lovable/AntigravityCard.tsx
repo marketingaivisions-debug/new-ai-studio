@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, ExternalLink, Loader2, LogOut, Orbit, RefreshCw } from 'lucide-react';
@@ -23,7 +24,7 @@ async function agyCall(method: 'GET' | 'POST', body?: Record<string, unknown>) {
     const data = await res.json().catch(() => null);
     return { ok: res.ok && !!data?.success, status: res.status, data, error: String(data?.error || 'Something went wrong. Try again.') };
   } catch {
-    return { ok: false, status: 0, data: null, error: "Couldn't reach AI Studio. Check your connection and try again." };
+    return { ok: false, status: 0, data: null, error: `Couldn't reach ${brand.shortName}. Check your connection and try again.` };
   }
 }
 
@@ -96,7 +97,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
       if (now.phase === 'connected') {
         toast.success(
           (now as Flow & { moved?: boolean }).moved
-            ? 'Your Google account is connected here. It was disconnected from the other AI Studio account that had it.'
+            ? `Your Google account is connected here. It was disconnected from the other ${brand.shortName} account that had it.`
             : 'Your Google account is connected to Antigravity.',
         );
       } else {
@@ -175,7 +176,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
             <div className="text-[15px] font-semibold">Google Antigravity: your Google account</div>
             <div className="text-[13px] text-[var(--lm-ink-2)] mt-2">
               Build with your own Google account: free, or more with Google AI Pro or Ultra. It can be any
-              Gmail or business Google account of yours, not only the email you log in to AI Studio with. Only your builds use it.
+              Gmail or business Google account of yours, not only the email you log in to {brand.shortName} with. Only your builds use it.
             </div>
           </div>
         </div>
@@ -201,7 +202,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
       {state?.taken && (
         <p role="alert" className="mt-12 flex gap-6 text-[13px] leading-[19px] text-[var(--lm-warn-ink)]">
           <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
-          <span>This Google account is now connected to another AI Studio account. To use it here again, disconnect it below, then connect it again.</span>
+          <span>This Google account is now connected to another {brand.shortName} account. To use it here again, disconnect it below, then connect it again.</span>
         </p>
       )}
 
@@ -296,8 +297,8 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
         <p className="mt-10 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
           Google decides which accounts include Antigravity: Gmail and most business (Google Workspace) accounts do; school, nonprofit and
           reseller-billed ones don&apos;t yet. Your sign-in stays inside
-          Google&apos;s official Antigravity program, in a private folder on the AI Studio server that only your builds use. Each Google account
-          works in one AI Studio account at a time: connecting it here moves it here. Usage counts toward your Google plan&apos;s limits. Antigravity can&apos;t look at pictures.
+          Google&apos;s official Antigravity program, in a private folder on the {brand.shortName} server that only your builds use. Each Google account
+          works in one {brand.shortName} account at a time: connecting it here moves it here. Usage counts toward your Google plan&apos;s limits. Antigravity can&apos;t look at pictures.
         </p>
       )}
     </div>

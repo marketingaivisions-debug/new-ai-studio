@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -133,7 +134,7 @@ function SiteCard({
     try {
       const r = await cloudCall<{ left?: boolean }>('delete_site', { siteId: site.id });
       if (r.left) {
-        toast.success(`${site.name} removed from AI Studio`, {
+        toast.success(`${site.name} removed from ${brand.shortName}`, {
           description: 'It is still in your Vercel account, which isn’t connected here any more. Delete the project there too to take it offline.',
           duration: 12000,
         });

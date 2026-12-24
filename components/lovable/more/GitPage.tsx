@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, ChevronRight, Download, ExternalLink, GitBranch, Github, RefreshCw } from 'lucide-react';
@@ -113,7 +114,7 @@ export default function GitPage() {
   return (
     <Page title="Git" sub="Connect your project to a Git provider to keep your code backed up and in sync.">
       <p className="text-[13px] leading-[20px] text-[var(--lm-ink-2)]">
-        Sync works both ways. Each change AI Studio makes is sent to your repository, and commits made on GitHub come in here when you press Sync now. So you can also work in your own editor, or together with your team.
+        Sync works both ways. Each change {brand.shortName} makes is sent to your repository, and commits made on GitHub come in here when you press Sync now. So you can also work in your own editor, or together with your team.
       </p>
 
       {ready === false ? (
@@ -294,7 +295,7 @@ function Linked({
       ) : null}
 
       <div className="mt-14 border-t border-[var(--lm-line)]">
-        <SwitchRow title="Send changes by itself" hint="After each change AI Studio makes to your app. With this off, changes wait for Sync now." on={link.autoSync} onChange={onAuto} />
+        <SwitchRow title="Send changes by itself" hint={`After each change ${brand.shortName} makes to your app. With this off, changes wait for Sync now.`} on={link.autoSync} onChange={onAuto} />
       </div>
       <div className="pt-12 border-t border-[var(--lm-line)] flex flex-wrap items-center justify-between gap-10">
         <span className="text-[12px] text-[var(--lm-ink-3)]">{status.account ? `Signed in to GitHub as ${status.account}` : ''}</span>
@@ -340,7 +341,7 @@ function CreateDialog({ account, name: suggested, save, onClose, onDone }: { acc
   };
 
   return (
-    <Modal open onClose={() => !busy && onClose()} title="Create a repository" sub="AI Studio makes it in your GitHub account and sends this project’s code to it.">
+    <Modal open onClose={() => !busy && onClose()} title="Create a repository" sub={`${brand.shortName} makes it in your GitHub account and sends this project’s code to it.`}>
       <form onSubmit={create} className="flex flex-col gap-16">
         <Field label="Repository name" error={error} hint={`github.com/${account ?? 'you'}/${clean || '…'}`}>
           <input className="lm-input" autoFocus maxLength={100} value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} autoCapitalize="off" />

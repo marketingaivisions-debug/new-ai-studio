@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useState } from 'react';
 import { getStoredAnthropicKey, getStoredProviderKeys } from '@/lib/ai/client-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
@@ -294,7 +295,7 @@ export function freeUsageText(f: FreeAiStatus | null): string {
 }
 
 export const pausedMessage = (a: AiAccessInfo) =>
-  `An administrator has paused AI for your account, so AI Studio can't build right now.${a.ai_paused_reason ? ` Reason: ${a.ai_paused_reason}` : ''}`;
+  `An administrator has paused AI for your account, so ${brand.shortName} can't build right now.${a.ai_paused_reason ? ` Reason: ${a.ai_paused_reason}` : ''}`;
 
 /**
  * The subscription model to use instead of `current` when it can't run (no key):

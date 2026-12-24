@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Check, X } from 'lucide-react';
@@ -28,7 +29,7 @@ export default function IntegrationCallback() {
               <Check className="w-20 h-20" />
             </div>
             <div className="text-[17px] font-semibold mt-12">Connected</div>
-            <p className="text-[13px] text-[var(--lm-ink-2)] mt-4">You can close this window and go back to AI Studio.</p>
+            <p className="text-[13px] text-[var(--lm-ink-2)] mt-4">You can close this window and go back to {brand.shortName}.</p>
           </>
         ) : (
           <>
@@ -40,7 +41,7 @@ export default function IntegrationCallback() {
           </>
         )}
         <Link href="/" className="lm-btn lm-btn-outline mt-16 inline-flex">
-          Back to AI Studio
+          Back to {brand.shortName}
         </Link>
       </div>
     </main>

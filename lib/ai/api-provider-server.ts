@@ -9,6 +9,7 @@
  *   request is sent once more without a limit.
  * - Keys are never returned, logged or put in an error message.
  */
+import { brand } from '@/config/brand';
 import { createHash } from 'node:crypto';
 import { createOpenAI, type OpenAIProvider } from '@ai-sdk/openai';
 import { APICallError, RetryError } from 'ai';
@@ -211,7 +212,7 @@ export function apiChatModel(id: string, env: ServerEnv = process.env): ApiChatM
           reason: 'provider_not_set_up',
           error: `${known.provider.label} isn't set up on this server. Choose another model from the model menu.`,
         }
-      : { ok: false, status: 400, reason: 'unknown_model', error: "AI Studio can't use this model. Choose one from the model menu, then try again." };
+      : { ok: false, status: 400, reason: 'unknown_model', error: `${brand.shortName} can't use this model. Choose one from the model menu, then try again.` };
   }
   const { settings, ...plainRef } = ref;
   const client = chatClient(ref.provider, settings);
@@ -289,7 +290,7 @@ async function openRouterRefusesKey(settings: ApiProviderSettings): Promise<bool
 
 async function fetchModelList(provider: ApiProvider, settings: ApiProviderSettings): Promise<ProviderModelList> {
   const label = settings.label;
-  const unreadable = { models: [], error: `${label} sent a model list AI Studio can't read.` };
+  const unreadable = { models: [], error: `${label} sent a model list ${brand.shortName} can't read.` };
   const keyRefusal = provider.id === 'openrouter' && settings.apiKey ? openRouterRefusesKey(settings) : Promise.resolve(false);
   let res: Response;
   try {
@@ -341,7 +342,7 @@ export function providerModels(provider: ApiProvider, settings: ApiProviderSetti
   const entry = {
     at: Date.now(),
     failed: false,
-    list: fetchModelList(provider, settings).catch((): ProviderModelList => ({ models: [], error: `${settings.label} sent a model list AI Studio can't read.` })),
+    list: fetchModelList(provider, settings).catch((): ProviderModelList => ({ models: [], error: `${settings.label} sent a model list ${brand.shortName} can't read.` })),
   };
   void entry.list.then((result) => {
     entry.failed = !!result.error;

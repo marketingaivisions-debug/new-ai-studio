@@ -9,6 +9,7 @@
  *
  * The same keys are checked again in the lumen-cloud Edge Function (supabase/functions/lumen-cloud).
  */
+import { brand } from '@/config/brand';
 export type ConnectorFieldKind = 'public' | 'config' | 'secret';
 
 export interface ConnectorField {
@@ -127,10 +128,10 @@ export const CONNECTORS: ConnectorDef[] = [
     id: 'google_analytics',
     name: 'Google Analytics',
     category: 'Analytics',
-    description: 'Track visits on the published site. AI Studio adds the tag for you when you publish.',
+    description: `Track visits on the published site. ${brand.shortName} adds the tag for you when you publish.`,
     docsUrl: 'https://analytics.google.com/',
     fields: [{ key: 'VITE_GA_MEASUREMENT_ID', label: 'Measurement ID', kind: 'public', required: true, placeholder: 'G-XXXXXXXXXX' }],
-    guide: 'AI Studio injects the Google Analytics tag at publish time. If the app needs custom events, call window.gtag?.("event", name, params).',
+    guide: `${brand.shortName} injects the Google Analytics tag at publish time. If the app needs custom events, call window.gtag?.("event", name, params).`,
   },
   {
     id: 'google_maps',
@@ -338,7 +339,7 @@ The browser calls them with fetch("/api/<name>"). Read secrets only with process
 The live preview runs only the Vite app, so api/ functions start working after the app is published; show a friendly message if a call to /api fails in the preview.
 Browser-safe values start with VITE_ and are read with import.meta.env.VITE_… in src/.
 Services and secrets the owner saved for this app:
-${lines.length ? lines.join('\n') : '- None yet. If the request needs one, write the code with a fitting name and tell the user to add it in AI Studio under More, Cloud, Secrets (or connect the service under More, Connectors).'}
+${lines.length ? lines.join('\n') : `- None yet. If the request needs one, write the code with a fitting name and tell the user to add it in ${brand.shortName} under More, Cloud, Secrets (or connect the service under More, Connectors).`}
 Do not invent other keys or put real secret values in code.
 `;
 }

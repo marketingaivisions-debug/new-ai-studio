@@ -520,7 +520,7 @@ function TableView({ name }: { name: string }) {
               <thead>
                 <tr>
                   <th scope="col" className={`${TH} w-38`}>
-                    <input type="checkbox" className="accent-[#7c5cff]" aria-label="Select all on this page" checked={every} onChange={() => setPicked(every ? new Set() : new Set(items.map((r) => r.id)))} />
+                    <input type="checkbox" className="accent-[var(--brand-main)]" aria-label="Select all on this page" checked={every} onChange={() => setPicked(every ? new Set() : new Set(items.map((r) => r.id)))} />
                   </th>
                   {shown.map((c) => {
                     const on = sort.by === c.id;
@@ -545,7 +545,7 @@ function TableView({ name }: { name: string }) {
                     <td className={TD} onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
-                        className="accent-[#7c5cff]"
+                        className="accent-[var(--brand-main)]"
                         aria-label={`Select the row of ${dateTime(r.created_at)}`}
                         checked={picked.has(r.id)}
                         onChange={() =>

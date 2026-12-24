@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, BookOpen, Check, ChevronRight, CloudOff, Eye, Globe, Loader2, MoreVertical, Pencil, Plus, Rocket, Search, Settings2, ShieldAlert, ShieldCheck } from 'lucide-react';
@@ -424,7 +425,7 @@ export default function PublishPopover({
                         {address ? (
                           <AddressText address={address} href={online ? `https://${address}` : undefined} />
                         ) : (
-                          <span className="text-[var(--lm-ink-3)]">AI Studio picks a name when you publish</span>
+                          <span className="text-[var(--lm-ink-3)]">{brand.shortName} picks a name when you publish</span>
                         )}
                       </span>
                       <span className="flex shrink-0">

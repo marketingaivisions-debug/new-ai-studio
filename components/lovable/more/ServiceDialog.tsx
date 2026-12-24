@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { AlertCircle, BarChart3, Bot, CheckCircle2, CreditCard, Database, ExternalLink, Info, KeyRound, Mail, MapPin, MessageSquare, PlugZap, Sparkles, Trash2, Workflow } from 'lucide-react';
@@ -26,7 +27,7 @@ export const CATEGORY_ICON: Record<string, React.ComponentType<{ className?: str
 const KIND: Record<ConnectorField['kind'], [string, string]> = {
   public: ['Public', 'Used in the browser. Safe to show.'],
   config: ['Server', 'Used by server functions. Not secret.'],
-  secret: ['Secret', 'Stored encrypted with your site. AI Studio keeps only the last 4 characters.'],
+  secret: ['Secret', `Stored encrypted with your site. ${brand.shortName} keeps only the last 4 characters.`],
 };
 
 const askFor = (def: ConnectorDef) => `Use ${def.name} in my app: ${def.description.replace(/\.$/, '').toLowerCase()}.`;

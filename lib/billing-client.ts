@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useState } from 'react';
 import { authClient } from '@/lib/auth/browser';
 import { authEnabled } from '@/lib/auth/config';
@@ -171,7 +172,7 @@ export async function pay(what: Buy, onOpen?: () => void): Promise<'paid' | 'wai
   const done = await new Promise<Paid | null>((resolve) => {
     const window_ = new (window as any).Razorpay({
       key: c.key,
-      name: 'AI Studio',
+      name: brand.shortName,
       description: c.description,
       ...(c.order_id ? { order_id: c.order_id, amount: c.amount, currency: 'INR' } : { subscription_id: c.subscription_id }),
       prefill: { email: c.email, name: c.name },

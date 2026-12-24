@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, Copy, ExternalLink, Loader2, LogOut, Terminal } from 'lucide-react';
@@ -23,7 +24,7 @@ async function codexCall(method: 'GET' | 'POST', body?: Record<string, unknown>)
     const data = await res.json().catch(() => null);
     return { ok: res.ok && !!data?.success, status: res.status, data, error: String(data?.error || 'Something went wrong. Try again.') };
   } catch {
-    return { ok: false, status: 0, data: null, error: "Couldn't reach AI Studio. Check your connection and try again." };
+    return { ok: false, status: 0, data: null, error: `Couldn't reach ${brand.shortName}. Check your connection and try again.` };
   }
 }
 
@@ -165,7 +166,7 @@ export default function CodexCard({ model, onModelChange }: { model: string; onM
       {state?.taken && (
         <p role="alert" className="mt-12 flex gap-6 text-[13px] leading-[19px] text-[var(--lm-warn-ink)]">
           <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
-          <span>This ChatGPT account is already connected to another AI Studio account. Disconnect it, then connect your own.</span>
+          <span>This ChatGPT account is already connected to another {brand.shortName} account. Disconnect it, then connect your own.</span>
         </p>
       )}
 
@@ -233,7 +234,7 @@ export default function CodexCard({ model, onModelChange }: { model: string; onM
       {state?.installed && !connected && !flow && (
         <p className="mt-10 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
           First turn on device code sign-in in ChatGPT (Settings, then Security). Your sign-in stays inside the official Codex program, in a
-          private folder on the AI Studio server that only your builds use. Each ChatGPT account can be connected to one AI Studio account.
+          private folder on the {brand.shortName} server that only your builds use. Each ChatGPT account can be connected to one {brand.shortName} account.
           Usage counts toward your ChatGPT plan&apos;s limits.
         </p>
       )}

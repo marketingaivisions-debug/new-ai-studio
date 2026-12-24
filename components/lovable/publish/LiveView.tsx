@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { ArrowLeft, ArrowUpRight, ChevronDown, Globe, Link2, Mail, MessageCircle, MoreHorizontal, Share2, TrendingUp, X } from 'lucide-react';
 import { hostOf } from '@/lib/cloud/sites-client';
 import { LogoMark } from '../Logo';
@@ -115,7 +116,7 @@ export default function LiveView({
 
       <section className="-mx-18 -mb-18 rounded-b-20 bg-[var(--lm-chip)] border-t border-[var(--lm-line)] p-18">
         <h3 className="text-[14px] font-semibold">Get more visitors</h3>
-        <p className="mt-2 text-[13px] leading-[19px] text-[var(--lm-ink-2)]">AI Studio can help people find your website.</p>
+        <p className="mt-2 text-[13px] leading-[19px] text-[var(--lm-ink-2)]">{brand.shortName} can help people find your website.</p>
         <div className="mt-12 rounded-14 border border-[var(--lm-line)] bg-[var(--lm-raised)] p-12">
           <div className="flex items-start gap-10">
             <AppIcon icon={icon} base={iconBase} name={title} />

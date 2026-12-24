@@ -3,6 +3,7 @@
  * and the instructions that tell the AI how to use it.
  */
 
+import { brand } from '@/config/brand';
 export const LUMEN_SDK_PATH = 'src/lib/lumen.js';
 export const APP_KEY = /^lk_[A-Za-z0-9]{32}$/;
 
@@ -45,7 +46,7 @@ export function cleanFeatures(raw: any): AppFeatures {
 export function lumenSdkSource(url: string, key: string) {
   if (!APP_KEY.test(key)) throw new Error('Invalid app key');
   return `// Studio Cloud: this app's backend (database, sign-in, files, payments, connected apps).
-// Written by AI Studio. Do not edit; import from it instead.
+// Written by ${brand.shortName}. Do not edit; import from it instead.
 const API = ${JSON.stringify(url)};
 const KEY = ${JSON.stringify(key)};
 const TOKEN = 'lumen.session.' + KEY.slice(3, 11);
@@ -152,7 +153,7 @@ export const payments = {
    * The visitor comes back to returnTo, a page of this app (this page when left out).
    */
   async checkout(productId, { quantity = 1, email, returnTo } = {}) {
-    // A payment page doesn't open inside another page, such as the preview in AI Studio: there it gets its own tab
+    // A payment page doesn't open inside another page, such as the preview in ${brand.shortName}: there it gets its own tab
     const inside = window.self !== window.top;
     const tab = inside ? window.open('', '_blank') : null;
     try {
@@ -185,7 +186,7 @@ export const payments = {
   },
 };
 
-/** Runs an action on an app the owner connected (allowed in AI Studio: More, Connectors). Returns { successful, data, error }. */
+/** Runs an action on an app the owner connected (allowed in ${brand.shortName}: More, Connectors). Returns { successful, data, error }. */
 export const integrations = {
   run: (tool, args = {}) => call('integrations.run', { tool, args }),
 };
@@ -245,7 +246,7 @@ export function lumenCloudSystemPrompt(actions: AllowedAction[], features: AppFe
 STUDIO CLOUD (this app's backend; use it whenever the app needs to save data, sign people in, store files or take payments)
 The file ${LUMEN_SDK_PATH} already exists. NEVER create, rewrite or edit it. Import from it:
   import { db, auth, files, payments, integrations } from './lib/lumen'   (adjust the relative path; from src/components use '../lib/lumen')
-"More" below is the area of AI Studio where the app's owner manages these things.
+"More" below is the area of ${brand.shortName} where the app's owner manages these things.
 
 Database (JSON records in named collections; no SQL, no migrations, no setup):
   const tasks = db.collection('tasks');
@@ -277,7 +278,7 @@ Payments (the visitor pays on Stripe's or Razorpay's own page; the owner manages
   const order = await payments.result();   // on the page people come back to: { status: 'paid' | 'pending' | 'failed' | 'expired' | 'cancelled', product, quantity, amount, currency }, or null on a normal visit. Say thank you only for 'paid'.
   Products and prices always come from payments.products(); never write them into the code, ask for card details or build another checkout.
 ${features.payments ? '' : '  Payments are NOT set up yet, so products() answers an empty list: build the page with a friendly empty state and tell the user to add their key and products under More, Payments.\n'}
-Visits, form messages and a support chat come with AI Studio (More: Analytics and Chat Widgets). If the user asks for visitor statistics or a chat between visitors and the owner, point them there instead of building it.
+Visits, form messages and a support chat come with ${brand.shortName} (More: Analytics and Chat Widgets). If the user asks for visitor statistics or a chat between visitors and the owner, point them there instead of building it.
 
 Every call throws an Error with a friendly message (err.message) and err.code (e.g. 'sign_in_required'). Show err.message to the person; show loading states; never assume data exists.
 Do NOT use Supabase, Firebase, localStorage-as-database or a custom server for these needs, and do not invent other methods.

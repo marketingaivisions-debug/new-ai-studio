@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react';
 import { API_PROVIDERS, isHiddenProvider } from '@/lib/ai/api-providers';
@@ -27,7 +28,7 @@ async function call(url: string, body: Record<string, unknown>) {
     const data = await res.json().catch(() => null);
     return { ok: res.ok && !!data && data.success !== false, data, error: String(data?.error || 'Something went wrong. Try again.') };
   } catch {
-    return { ok: false, data: null, error: "Couldn't reach AI Studio. Check your connection and try again." };
+    return { ok: false, data: null, error: `Couldn't reach ${brand.shortName}. Check your connection and try again.` };
   }
 }
 
@@ -397,7 +398,7 @@ export function KeyWay({ access, onConnected }: WayProps) {
       setStoredProviderKey(provider, k);
       onConnected(model);
     } catch {
-      setError("Couldn't reach AI Studio. Check your connection and try again.");
+      setError(`Couldn't reach ${brand.shortName}. Check your connection and try again.`);
     } finally {
       setBusy(false);
     }

@@ -190,7 +190,7 @@ export default function ChatLeadsPage() {
                   <thead>
                     <tr>
                       <th scope="col" className={`${TH} !px-4 w-30`}>
-                        <input type="checkbox" className="accent-[#7c5cff]" aria-label="Select all on this page" checked={all} onChange={() => setPicked(all ? new Set() : new Set(items.map((i) => i.id)))} />
+                        <input type="checkbox" className="accent-[var(--brand-main)]" aria-label="Select all on this page" checked={all} onChange={() => setPicked(all ? new Set() : new Set(items.map((i) => i.id)))} />
                       </th>
                       {COLUMNS.filter((c) => has(c.id)).map((c) => (
                         <th key={c.id} scope="col" className={`${TH} !px-8`}>
@@ -205,7 +205,7 @@ export default function ChatLeadsPage() {
                         <td className={`${CELL} !px-4`} onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
-                            className="accent-[#7c5cff]"
+                            className="accent-[var(--brand-main)]"
                             aria-label={`Select the chat of ${dateTime(i.created_at)}`}
                             checked={picked.has(i.id)}
                             onChange={() =>

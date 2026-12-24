@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Box, Database, Download, ExternalLink, Globe, Plus, RefreshCw, Server, Zap } from 'lucide-react';
@@ -38,7 +39,7 @@ function Size({ title, used, most, text }: { title: string; used: number; most: 
         <span className="text-[12px] text-[var(--lm-ink-2)] tabular-nums">{text}</span>
       </div>
       <div className="mt-8 h-4 rounded-full bg-[var(--lm-chip)] overflow-hidden" role="meter" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)}>
-        <div className={`h-full rounded-full ${part > 0.9 ? 'bg-[var(--lm-danger)]' : part > 0.75 ? 'bg-[var(--lm-warn)]' : 'bg-[#8b5cf6]'}`} style={{ width: `${part > 0 ? Math.max(1, part * 100) : 0}%` }} />
+        <div className={`h-full rounded-full ${part > 0.9 ? 'bg-[var(--lm-danger)]' : part > 0.75 ? 'bg-[var(--lm-warn)]' : 'bg-[var(--brand-main)]'}`} style={{ width: `${part > 0 ? Math.max(1, part * 100) : 0}%` }} />
       </div>
     </div>
   );
@@ -180,7 +181,7 @@ function Preview() {
   const { sandbox, download } = useMore();
   const { config } = useAiConfig();
   const kind = config?.cloud.sandboxProvider;
-  const provider = kind === 'studio' ? 'Built into AI Studio' : kind === 'local' ? 'This computer' : kind ? 'Vercel Sandbox' : '';
+  const provider = kind === 'studio' ? `Built into ${brand.shortName}` : kind === 'local' ? 'This computer' : kind ? 'Vercel Sandbox' : '';
   return (
     <Card
       title="Preview server"
@@ -225,9 +226,9 @@ function Services() {
   const on = !!config?.cloud.sandboxConfigured;
   const scraping = !!config?.cloud.webScraping;
   return (
-    <Card title="Services" sub="What this AI Studio can use.">
+    <Card title="Services" sub={`What this ${brand.shortName} can use.`}>
       <div className="mt-6 -mb-8 divide-y divide-[var(--lm-line)]">
-        <Row icon={<Server className="w-15 h-15" />} title="Preview servers" sub={kind === 'local' ? 'Run on this computer, no account needed' : kind === 'studio' ? 'Built into AI Studio, nothing to set up' : 'Vercel Sandbox'} right={<Pill tone={on ? 'ok' : 'off'}>{on ? 'Ready' : 'Not set up'}</Pill>} />
+        <Row icon={<Server className="w-15 h-15" />} title="Preview servers" sub={kind === 'local' ? 'Run on this computer, no account needed' : kind === 'studio' ? `Built into ${brand.shortName}, nothing to set up` : 'Vercel Sandbox'} right={<Pill tone={on ? 'ok' : 'off'}>{on ? 'Ready' : 'Not set up'}</Pill>} />
         <Row icon={<Globe className="w-15 h-15" />} title="Copying a website’s design" sub="Firecrawl" right={<Pill tone={scraping ? 'ok' : 'off'}>{scraping ? 'Ready' : 'Not set up'}</Pill>} />
         <Row icon={<Database className="w-15 h-15" />} title="Database, sign-in and files" sub={ownSupabase ? 'Your own Supabase project' : 'Studio Cloud'} right={<Pill tone={ownSupabase || backendId ? 'ok' : 'off'}>{ownSupabase || backendId ? 'On' : 'Off'}</Pill>} />
       </div>

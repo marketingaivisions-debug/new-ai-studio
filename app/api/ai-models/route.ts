@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { NextResponse, type NextRequest } from 'next/server';
 import { apiEnvForRequest, configuredApiProviders, providerModels } from '@/lib/ai/api-provider-server';
 import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
   const sb = aiAuthForRequest(request);
   if (sb) {
     const { data, error } = await sb.rpc('my_ai_access');
-    if (error || !data) return answer({ providers: [], error: 'Sign in to AI Studio to continue.', reason: 'signed_out' }, 401);
+    if (error || !data) return answer({ providers: [], error: `Sign in to ${brand.shortName} to continue.`, reason: 'signed_out' }, 401);
     const access = data as AiAccess;
     // As checkAiAccess in lib/auth/server.ts: the workspace AI key never covers these models
     // Their own keys are their own accounts: those providers stay theirs to use under the own-plan rule

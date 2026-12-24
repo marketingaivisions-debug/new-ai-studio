@@ -14,6 +14,7 @@
  *   AI Studio never switches or rotates accounts by itself.
  * - Pictures aren't supported: the program's headless mode accepts text only.
  */
+import { brand } from '@/config/brand';
 import { spawn, type ChildProcess } from 'child_process';
 import { createHash, createHmac, randomUUID } from 'crypto';
 import { existsSync, mkdirSync, promises as fs } from 'fs';
@@ -29,7 +30,7 @@ export class AntigravityError extends Error {}
 
 export const ANTIGRAVITY_MODEL = 'antigravity/default';
 export const ANTIGRAVITY_NOT_ON_SERVER =
-  'Google Antigravity is not installed on the AI Studio server yet, so Google accounts can’t connect. Ask your admin.';
+  `Google Antigravity is not installed on the ${brand.shortName} server yet, so Google accounts can’t connect. Ask your admin.`;
 const CONNECT_AGAIN = 'Open More, then AI, and connect your Google account (Antigravity) again, then try again.';
 
 const isWin = process.platform === 'win32';
@@ -242,7 +243,7 @@ export async function* streamWithAntigravity(opts: {
   home: string | null;
   timeoutMs?: number;
 }): AsyncGenerator<string> {
-  if (!opts.home || !isPlanHome(opts.home)) throw new AntigravityError(`Sign in to AI Studio first. ${CONNECT_AGAIN}`);
+  if (!opts.home || !isPlanHome(opts.home)) throw new AntigravityError(`Sign in to ${brand.shortName} first. ${CONNECT_AGAIN}`);
   if (!findAgy()) throw new AntigravityError(ANTIGRAVITY_NOT_ON_SERVER);
   const root = await ensureRoot(opts.home);
   // An empty folder, so the program has no project files to read or change; tools it would need are refused in
@@ -495,7 +496,7 @@ function launch(f: Flow, root: string) {
   child.stdout?.on('data', receive);
   child.stderr?.on('data', receive);
   child.stdin?.on('error', () => {});
-  child.once('error', (e: NodeJS.ErrnoException) => end(f, 'failed', e.code === 'ENOENT' ? ANTIGRAVITY_NOT_ON_SERVER : 'Antigravity could not start on the AI Studio server.'));
+  child.once('error', (e: NodeJS.ErrnoException) => end(f, 'failed', e.code === 'ENOENT' ? ANTIGRAVITY_NOT_ON_SERVER : `Antigravity could not start on the ${brand.shortName} server.`));
   child.once('close', () => {
     f.child = null;
     void settle(f);

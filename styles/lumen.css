@@ -1,5 +1,5 @@
-/* AI Studio UI layer. Calm neutrals plus one brand colour, the logo's blue-to-violet.
-   Violet is the accent: the main action (as the full gradient), links, keyboard focus and text selection. */
+/* The app's UI layer: calm black, and one signature, the neon line of the company's logo.
+   Names and colours come from config/brand.ts (the --brand-* variables on <html>). Write no brand colour here. */
 :root {
   --lm-bg: #fbfbf7;
   --lm-surface: #ffffff;
@@ -10,14 +10,13 @@
   --lm-line-2: #deded5;
   --lm-chip: #f2f2ec;
   /* Brand, from the logo tile. White text passes WCAG AA on every part of the gradient,
-     and violet text passes on white (6.3:1). */
-  --lm-brand-blue: #4262f4;
-  --lm-brand: #5b3fec;
-  --lm-brand-purple: #8b36e6;
-  --lm-brand-2: #4a2fd1;
-  --lm-brand-select: #dcd5ff;
-  --lm-brand-ring: rgba(91, 63, 236, 0.18);
-  --lm-brand-gradient: linear-gradient(131deg, var(--lm-brand-blue) 0%, var(--lm-brand) 55%, var(--lm-brand-purple) 100%);
+     and the brand colour must pass on white too. */
+  --lm-edge: linear-gradient(100deg, var(--brand-edge-1), var(--brand-edge-2) 50%, var(--brand-edge-3));
+  --lm-brand: var(--brand-main);
+  --lm-brand-2: color-mix(in srgb, var(--brand-main) 85%, #000);
+  --lm-brand-select: color-mix(in srgb, var(--brand-main) 25%, #fff);
+  --lm-brand-ring: color-mix(in srgb, var(--brand-main) 18%, transparent);
+  --lm-r-btn: var(--brand-btn-r);
   --lm-accent: var(--lm-brand);
   --lm-accent-2: var(--lm-brand);
   --lm-ok: #18804a;
@@ -45,9 +44,9 @@
   --lm-danger-bg: #fdecea;
   --lm-danger-line: #f0b8ab;
   /* One radius scale and one shadow, used everywhere */
-  --lm-r-sm: 8px;
-  --lm-r-md: 12px;
-  --lm-r-lg: 16px;
+  --lm-r-sm: 10px;
+  --lm-r-md: 16px;
+  --lm-r-lg: 22px;
   --lm-shadow: 0 1px 2px rgba(16, 16, 16, 0.05);
   --lm-shadow-pop: 0 12px 32px rgba(16, 16, 16, 0.12), 0 2px 6px rgba(16, 16, 16, 0.06);
 }
@@ -60,11 +59,16 @@
   background: var(--lm-brand-select);
   color: var(--lm-ink);
 }
-/* Keyboard focus: a violet ring with a soft halo. The ring has 3:1 or more against white and black. */
+/* Keyboard focus: a ring in the brand colour with a soft halo. The ring has 3:1 or more against white and black. */
 .lm-app :focus-visible {
   outline: 2px solid var(--lm-brand);
   outline-offset: 2px;
   box-shadow: 0 0 0 4px var(--lm-brand-ring);
+}
+
+/* Headings use the letters of the logo */
+.lm-app :is(h1, h2) {
+  font-family: var(--font-brand), sans-serif;
 }
 
 /* Read by screen readers, not shown on screen */
@@ -122,7 +126,7 @@
 .lm-btn-send {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: var(--lm-r-btn);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -169,8 +173,8 @@
   justify-content: center;
   gap: 6px;
   height: 32px;
-  padding: 0 12px;
-  border-radius: var(--lm-r-sm);
+  padding: 0 14px;
+  border-radius: var(--lm-r-btn);
   font-size: 13px;
   font-weight: 500;
   transition: background 0.15s, color 0.15s, opacity 0.15s;
@@ -212,15 +216,15 @@
 }
 /* The main action on a screen (Publish): the logo's gradient with white text */
 .lm-btn-accent {
-  background: var(--lm-brand-gradient);
-  color: #fff;
+  background: var(--brand-main);
+  color: var(--brand-on-main);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(40, 24, 120, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(0, 0, 0, 0.3);
   transition: filter 0.15s, box-shadow 0.15s, opacity 0.15s;
 }
 .lm-btn-accent:hover:not(:disabled) {
   filter: brightness(0.93);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px -6px rgba(91, 63, 236, 0.7);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 .lm-btn-accent:active:not(:disabled) {
   filter: brightness(0.86);
@@ -229,7 +233,7 @@
 .lm-seg {
   display: inline-flex;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: var(--lm-r-btn);
   background: var(--lm-chip);
   box-shadow: inset 0 0 0 1px var(--lm-line);
   gap: 2px;
@@ -240,7 +244,7 @@
   gap: 6px;
   height: 28px;
   padding: 0 12px;
-  border-radius: 7px;
+  border-radius: var(--lm-r-btn);
   font-size: 13px;
   font-weight: 500;
   color: var(--lm-ink-2);
@@ -421,17 +425,12 @@
 .lm-fade-in { animation: lm-fade 0.25s ease both; }
 .lm-pop-in { animation: lm-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
-/* Logo: the "AI Studio" wordmark, and the north-star mark on a blue-to-violet tile.
-   The tile is drawn here rather than in SVG so the mark needs no SVG ids (many copies per page). */
+/* Logo: the product name, and the mark, a white star inside the neon line (components/lovable/Logo.tsx) */
 .lm-mark {
   display: inline-block;
   flex: none;
-  border-radius: 25%;
-  background:
-    radial-gradient(31.25% 31.25% at 50% 50%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0)),
-    radial-gradient(81.25% 81.25% at 25% 6.25%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0)),
-    var(--lm-brand-gradient);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 1px 2px rgba(40, 24, 120, 0.22);
+  border-radius: 31%;
+  background: var(--lm-edge);
 }
 .lm-mark > svg { display: block; }
 .lm-logo {
@@ -464,13 +463,14 @@
 }
 /* The small "OS" pill hangs below the logo's long one, so the picture sits lower to line the long pill up with "from" */
 .lm-lockup-company { width: 136px; height: auto; transform: translateY(3px); }
-/* Blue-to-violet name; on hover a soft light sweeps across it once */
+/* The name in the colours of the neon line, lighter so it reads on black; on hover a soft light sweeps across it once */
 .lm-wordmark-name {
-  font-weight: 650;
+  font-family: var(--font-brand), sans-serif;
+  font-weight: 600;
   color: transparent;
   background-image:
     linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, 0.75) 50%, transparent 62%),
-    linear-gradient(90deg, #2f5bea 0%, #5b4bf5 52%, #8a3ffc 100%);
+    linear-gradient(90deg, var(--brand-edge-1), var(--brand-edge-2) 50%, var(--brand-edge-3));
   background-size: 260% 100%, 100% 100%;
   background-position: 130% 0, 0 0;
   background-repeat: no-repeat;
@@ -494,8 +494,8 @@
    variables, so cards, buttons, menus and inputs follow; the rules after it cover the few places that
    name a colour. */
 .lm-night {
-  --lm-bg: #07080c;
-  --lm-surface: #13151b;
+  --lm-bg: var(--brand-bg);
+  --lm-surface: #0e1117;
   --lm-ink: #f5f6f8;
   --lm-ink-2: #b4b8c3;
   --lm-ink-3: #8b909d;
@@ -505,16 +505,16 @@
   --lm-on-ink: #0b0b0b;
   --lm-tab-on: rgba(255, 255, 255, 0.13);
   /* Violet light enough to read on black (7:1). Buttons keep the logo's gradient. */
-  --lm-brand: #a797ff;
-  --lm-brand-select: rgba(140, 120, 255, 0.45);
-  --lm-brand-ring: rgba(140, 120, 255, 0.3);
+  --lm-brand: var(--brand-soft);
+  --lm-brand-select: color-mix(in srgb, var(--brand-main) 50%, transparent);
+  --lm-brand-ring: color-mix(in srgb, var(--brand-soft) 28%, transparent);
   --lm-accent: var(--lm-brand);
   --lm-accent-2: var(--lm-brand);
   --lm-ok: #4ade80;
   --lm-warn: #fbbf24;
   --lm-danger-ink: #ff9d87;
-  --lm-raised: #1a1d25;
-  --lm-glass: rgba(12, 13, 18, 0.78);
+  --lm-raised: #161a22;
+  --lm-glass: color-mix(in srgb, var(--brand-bg) 80%, transparent);
   --lm-glass-soft: rgba(255, 255, 255, 0.025);
   --lm-scrim: rgba(2, 3, 6, 0.66);
   --lm-veil: rgba(7, 8, 12, 0.9);
@@ -533,13 +533,13 @@
 /* The window's own scrollbar, and the space past the ends of the page */
 html:has(.lm-night) {
   color-scheme: dark;
-  background-color: #07080c;
+  background-color: var(--brand-bg);
 }
 /* Also paints the window where :has() is missing, and gives text outside the app's pages (such as the
    built-in "page not found") a readable colour */
 body.lm-night,
 html:has(.lm-night) body {
-  background-color: #07080c;
+  background-color: var(--brand-bg);
   color: #f5f6f8;
 }
 
@@ -588,7 +588,7 @@ html:has(.lm-night) body {
 .lm-night .lm-wordmark-name {
   background-image:
     linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, 0.8) 50%, transparent 62%),
-    linear-gradient(90deg, #7ea6ff 0%, #a08fff 52%, #c990ff 100%);
+    linear-gradient(90deg, color-mix(in srgb, var(--brand-edge-1) 75%, #fff), color-mix(in srgb, var(--brand-edge-2) 60%, #fff) 50%, color-mix(in srgb, var(--brand-edge-3) 70%, #fff));
 }
 /* A picture-less project: a dim tile with the project's first letter */
 .lm-thumb-empty {
@@ -596,8 +596,8 @@ html:has(.lm-night) body {
 }
 .lm-night .lm-thumb-empty {
   background:
-    radial-gradient(70% 90% at 18% 0%, rgba(99, 102, 241, 0.32), transparent 70%),
-    radial-gradient(60% 80% at 100% 100%, rgba(45, 212, 191, 0.18), transparent 70%),
+    radial-gradient(70% 90% at 18% 0%, color-mix(in srgb, var(--brand-edge-2) 30%, transparent), transparent 70%),
+    radial-gradient(60% 80% at 100% 100%, color-mix(in srgb, var(--brand-edge-3) 14%, transparent), transparent 70%),
     #171a21;
 }
 
@@ -611,26 +611,26 @@ html:has(.lm-night) body {
   backdrop-filter: blur(18px);
 }
 .lm-night .lm-composer:focus-within {
-  border-color: rgba(167, 151, 255, 0.8);
+  border-color: var(--brand-soft);
   box-shadow: 0 0 0 4px var(--lm-brand-ring), 0 28px 70px -28px rgba(0, 0, 0, 0.85);
 }
 .lm-night .lm-btn-send {
   width: 38px;
   height: 38px;
   border-radius: 999px;
-  background: var(--lm-brand-gradient);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px -8px rgba(110, 80, 255, 0.9);
+  background: var(--brand-main);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 0 transparent;
   transition: filter 0.15s, opacity 0.15s;
 }
 .lm-night .lm-btn-send:hover:not(:disabled) {
-  background: var(--lm-brand-gradient);
+  background: var(--brand-main);
   filter: brightness(1.14);
 }
 .lm-night .lm-btn-send:disabled {
   opacity: 0.5;
 }
 
-/* Home hero: a slow aurora over a faint dot grid, fading into the page */
+/* Behind the page tops: the light of the neon line, cyan on the left and magenta on the right, fading into black */
 .lm-sky {
   position: absolute;
   top: 0;
@@ -640,8 +640,6 @@ html:has(.lm-night) body {
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
-  background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.075) 1px, transparent 0);
-  background-size: 24px 24px;
   -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 42%, transparent 100%);
   mask-image: linear-gradient(180deg, #000 0%, #000 42%, transparent 100%);
 }
@@ -650,10 +648,9 @@ html:has(.lm-night) body {
   position: absolute;
   inset: -22% -12% 8% -12%;
   background:
-    radial-gradient(36% 44% at 18% 24%, rgba(16, 185, 129, 0.42), transparent 72%),
-    radial-gradient(44% 50% at 48% 16%, rgba(34, 211, 238, 0.34), transparent 72%),
-    radial-gradient(42% 54% at 78% 18%, rgba(99, 102, 241, 0.46), transparent 72%),
-    radial-gradient(30% 42% at 95% 46%, rgba(168, 85, 247, 0.3), transparent 72%);
+    radial-gradient(34% 46% at 14% 20%, color-mix(in srgb, var(--brand-edge-1) 22%, transparent), transparent 72%),
+    radial-gradient(44% 40% at 50% 4%, color-mix(in srgb, var(--brand-edge-2) 30%, transparent), transparent 72%),
+    radial-gradient(34% 46% at 88% 22%, color-mix(in srgb, var(--brand-edge-3) 18%, transparent), transparent 72%);
   filter: blur(46px) saturate(1.15);
   animation: lm-sky-drift 24s ease-in-out infinite alternate;
   will-change: transform;
@@ -730,8 +727,8 @@ html:has(.lm-night) body {
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  background: var(--lm-brand-gradient);
-  color: #fff;
+  background: var(--brand-main);
+  color: var(--brand-on-main);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -759,7 +756,7 @@ html:has(.lm-night) body {
   padding-bottom: 0.14em;
   margin-bottom: -0.14em;
   color: transparent;
-  background-image: linear-gradient(90deg, #5eead4 0%, #7dd3fc 38%, #a5b4fc 68%, #d8b4fe 100%);
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--brand-edge-1) 75%, #fff), color-mix(in srgb, var(--brand-edge-2) 60%, #fff) 50%, color-mix(in srgb, var(--brand-edge-3) 70%, #fff));
   -webkit-background-clip: text;
   background-clip: text;
 }
@@ -770,7 +767,7 @@ html:has(.lm-night) body {
   margin-left: 0.07em;
   vertical-align: -0.07em;
   border-radius: 2px;
-  background: #ece9ff;
+  background: var(--brand-soft);
   animation: lm-caret 1.1s steps(1, end) infinite;
 }
 @keyframes lm-caret {
@@ -788,7 +785,7 @@ html:has(.lm-night) body {
   border-radius: 28px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   background: rgba(15, 17, 22, 0.9);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 -24px 70px -36px rgba(99, 102, 241, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 0 transparent;
 }
 
 /* Template cards: a small drawn preview, then the name */
@@ -888,11 +885,11 @@ html:has(.lm-night) body {
 /* ---------- Vibe-style layout: left menu, colourful hero, builder header ---------- */
 .lm-side {
   flex-direction: column;
-  background: #101114;
+  background: var(--lm-surface);
   border-right: 1px solid rgba(255, 255, 255, 0.07);
 }
 .lm-side-bar {
-  background: rgba(16, 17, 20, 0.92);
+  background: var(--lm-glass);
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -912,7 +909,7 @@ html:has(.lm-night) body {
   gap: 10px;
   height: 32px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--lm-r-btn);
   font-size: 13px;
   color: var(--lm-ink-2);
   text-align: left;
@@ -923,8 +920,8 @@ html:has(.lm-night) body {
   color: var(--lm-ink);
 }
 .lm-side-link[data-active] {
-  background: rgba(139, 92, 246, 0.16);
-  color: #c4b5fd;
+  background: color-mix(in srgb, var(--brand-main) 22%, transparent);
+  color: var(--brand-soft);
   font-weight: 500;
 }
 .lm-side-account {
@@ -943,7 +940,7 @@ html:has(.lm-night) body {
   background: rgba(255, 255, 255, 0.07);
 }
 
-/* Home hero: a bright, soft colour field (yellow, green, teal, pink) fading to dark at the edges */
+/* Home: black, with the neon light spilling from both ends of the prompt box */
 /* Menus in the prompt box open past the hero, so the hero itself does not clip: the colour layer clips itself */
 .lm-vibe-hero {
   position: relative;
@@ -956,44 +953,46 @@ html:has(.lm-night) body {
   z-index: -2;
   clip-path: inset(0);
   background:
-    radial-gradient(60% 55% at 12% 30%, rgba(190, 200, 40, 0.95), transparent 72%),
-    radial-gradient(55% 50% at 45% 38%, rgba(150, 210, 60, 0.9), transparent 72%),
-    radial-gradient(50% 55% at 80% 40%, rgba(232, 140, 175, 0.85), transparent 72%),
-    radial-gradient(60% 50% at 30% 85%, rgba(30, 165, 190, 0.95), transparent 72%),
-    radial-gradient(55% 50% at 85% 88%, rgba(110, 170, 255, 0.85), transparent 72%),
-    linear-gradient(180deg, #4b5a12 0%, #2f8a6a 55%, #1f6f8f 100%);
-  filter: blur(36px) saturate(1.15);
+  radial-gradient(30% 34% at 22% 64%, color-mix(in srgb, var(--brand-edge-1) 34%, transparent), transparent 74%),
+  radial-gradient(36% 30% at 50% 74%, color-mix(in srgb, var(--brand-edge-2) 44%, transparent), transparent 74%),
+  radial-gradient(30% 34% at 78% 64%, color-mix(in srgb, var(--brand-edge-3) 30%, transparent), transparent 74%),
+  var(--brand-bg);
+  filter: blur(30px);
 }
 .lm-vibe-hero::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(180deg, rgba(10, 11, 13, 0.82) 0%, rgba(10, 11, 13, 0.18) 24%, rgba(10, 11, 13, 0) 55%, rgba(10, 11, 13, 0.55) 92%, #07080c 100%);
+  background: linear-gradient(180deg, transparent 70%, var(--brand-bg) 100%);
 }
 .lm-vibe-title {
-  font-size: clamp(28px, 4.6vw, 44px);
+  font-family: var(--font-brand), sans-serif;
+  font-size: clamp(28px, 4.8vw, 48px);
   line-height: 1.15;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  font-weight: 500;
+  letter-spacing: -0.03em;
   color: #fff;
-  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.25);
   min-height: 2.3em;
 }
 @media (min-width: 640px) {
   .lm-vibe-title { white-space: nowrap; min-height: 1.15em; }
 }
 .lm-vibe-panel {
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: #16171a;
+  border-radius: 24px;
+  border: 1px solid var(--lm-line);
+  background: var(--lm-surface);
 }
-.lm-vibe-hero .lm-composer {
-  background: rgba(22, 23, 26, 0.94);
-  border-radius: 16px;
+/* The signature: the prompt box is the capsule of the logo */
+.lm-night .lm-vibe-hero .lm-composer,
+.lm-night .lm-vibe-hero .lm-composer:focus-within {
+  border: 2px solid transparent;
+  border-radius: 30px;
+  background: linear-gradient(#0b0e14, #0b0e14) padding-box, var(--lm-edge) border-box;
+  box-shadow: none;
 }
 
-/* Builder header: Preview / Code / More with a violet outline on the one that is open */
+/* Builder header: Preview / Code / More with a brand outline on the one that is open */
 .lm-seg.lm-seg-vibe {
   background: transparent;
   border: 0;
@@ -1002,12 +1001,12 @@ html:has(.lm-night) body {
 }
 .lm-seg.lm-seg-vibe button {
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 9px;
+  border-radius: var(--lm-r-btn);
 }
 .lm-night .lm-seg.lm-seg-vibe button[data-active="true"] {
-  background: rgba(139, 92, 246, 0.12);
-  border-color: rgba(167, 139, 250, 0.75);
-  color: #c4b5fd;
+  background: color-mix(in srgb, var(--brand-main) 16%, transparent);
+  border-color: color-mix(in srgb, var(--brand-soft) 75%, transparent);
+  color: var(--brand-soft);
 }
 
 /* ---- Preview edit toolbar (components/lovable/PreviewToolbar.tsx) ---- */
@@ -1035,7 +1034,7 @@ html:has(.lm-night) body {
 }
 .lm-ptb-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: #fff; }
 .lm-ptb-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.lm-ptb-btn[data-active="true"] { background: #3b6cf6; color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15) inset; }
+.lm-ptb-btn[data-active="true"] { background: var(--brand-main); color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15) inset; }
 .lm-ptb-round[data-active="true"], .lm-ptb-round { background: rgba(255, 255, 255, 0.06); }
 .lm-ptb-round[data-active="true"] { background: rgba(255, 255, 255, 0.14); }
 .lm-ptb-menu {
@@ -1071,7 +1070,7 @@ html:has(.lm-night) body {
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #d4d4d8;
 }
-.lm-ptb-chip[data-active="true"] { background: #3b6cf6; border-color: #3b6cf6; color: #fff; }
+.lm-ptb-chip[data-active="true"] { background: var(--brand-main); border-color: var(--brand-main); color: #fff; }
 .lm-ptb-color { width: 34px; height: 24px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 6px; background: none; cursor: pointer; }
 .lm-switch {
   appearance: none;
@@ -1096,9 +1095,9 @@ html:has(.lm-night) body {
   background: #f4f4f5;
   transition: transform 0.15s;
 }
-.lm-switch:checked { background: #3b6cf6; }
+.lm-switch:checked { background: var(--brand-main); }
 .lm-switch:checked::after { transform: translateX(18px); }
-.lm-switch:focus-visible { outline: 2px solid #3b6cf6; outline-offset: 2px; }
+.lm-switch:focus-visible { outline: 2px solid var(--brand-main); outline-offset: 2px; }
 
 /* Free trial card on the home page (components/lovable/TrialCard.tsx) */
 .lm-trial {
@@ -1118,7 +1117,7 @@ html:has(.lm-night) body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(139, 92, 246, 0.16);
+  background: color-mix(in srgb, var(--brand-main) 22%, transparent);
   color: var(--lm-brand);
 }
 .lm-trial-cell {
@@ -1161,7 +1160,7 @@ html:has(.lm-night) body {
 }
 .lm-app select option:checked,
 .lm-night select option:checked {
-  background-color: var(--lm-brand-select, rgba(140, 120, 255, 0.45));
+  background-color: var(--lm-brand-select, transparent);
   color: var(--lm-ink);
 }
 .lm-app select option:disabled,
@@ -1227,7 +1226,7 @@ html:has(.lm-night) body {
   height: 32px;
   min-width: 32px;
   padding: 0 8px;
-  border-radius: 10px;
+  border-radius: var(--lm-r-btn);
   color: var(--lm-ink-2);
   font-size: 13px;
   cursor: pointer;
@@ -1243,9 +1242,9 @@ html:has(.lm-night) body {
 }
 .lm-composer-tool[aria-pressed='true'],
 .lm-composer-tool[aria-pressed='true']:hover:not(:disabled) {
-  background: #6d4aff;
-  border-color: #6d4aff;
-  color: #fff;
+  background: var(--brand-main);
+  border-color: var(--brand-main);
+  color: var(--brand-on-main);
 }
 .lm-composer-tool.lm-outlined {
   border: 1px solid var(--lm-line);
@@ -1270,16 +1269,16 @@ html:has(.lm-night) body {
   border-radius: 7px;
   font-size: 12px;
   color: #e4e4e7;
-  background: rgba(124, 92, 255, 0.14);
-  border: 1px solid rgba(124, 92, 255, 0.35);
+  background: color-mix(in srgb, var(--brand-main) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand-main) 45%, transparent);
 }
 .lm-ptb-pick-n {
   min-width: 16px;
   height: 16px;
   padding: 0 3px;
   border-radius: 8px;
-  background: #7c5cff;
-  color: #fff;
+  background: var(--brand-main);
+  color: var(--brand-on-main);
   font-size: 10px;
   font-weight: 700;
   line-height: 16px;

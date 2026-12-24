@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { NextRequest, NextResponse } from 'next/server';
 import { authForRequest } from '@/lib/auth/server';
 import {
@@ -40,7 +41,7 @@ type SupabaseClient = NonNullable<ReturnType<typeof authForRequest>>;
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ success: false, error, ...extra }, { status });
 
-const UNREADABLE = `This server can't read the saved key: it was saved by a server with a different ${ENCRYPTION_ENV}. Use the same value everywhere AI Studio runs, or connect the key again here.`;
+const UNREADABLE = `This server can't read the saved key: it was saved by a server with a different ${ENCRYPTION_ENV}. Use the same value everywhere ${brand.shortName} runs, or connect the key again here.`;
 
 /** Why this server can't encrypt or read the key yet, or null when it can. */
 function encryptionProblem(): string | null {

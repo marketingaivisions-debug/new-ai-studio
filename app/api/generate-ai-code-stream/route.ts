@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { NextRequest, NextResponse } from 'next/server';
 import { createGroq } from '@ai-sdk/groq';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -359,7 +360,7 @@ export async function POST(request: NextRequest) {
           }
           if (!Object.keys(files).length) files = context?.currentFiles ?? {};
           if (!Object.keys(files).length) {
-            throw new Error("AI Studio couldn't read your project's code, so nothing was changed. Reload the page to open the project again, then send your message once more.");
+            throw new Error(`${brand.shortName} couldn't read your project's code, so nothing was changed. Reload the page to open the project again, then send your message once more.`);
           }
           current = editContext(files, prompt);
           await sendProgress({ type: 'status', message: 'Reading your app...', step: 'read', count: current.full.length + current.listed.length });
@@ -438,7 +439,7 @@ export async function POST(request: NextRequest) {
         }
         
         // Build system prompt with conversation awareness
-        let systemPrompt = `${hideNames ? 'You are AI Studio. If asked which AI model or company you are, say you are AI Studio and do not name any model or company.\n\n' : ''}You are an expert React developer with perfect memory of the conversation. You maintain context across messages and remember scraped websites, generated components, and applied code. Generate clean, modern React code for Vite applications.
+        let systemPrompt = `${hideNames ? `You are ${brand.shortName}. If asked which AI model or company you are, say you are ${brand.shortName} and do not name any model or company.\n\n` : ''}You are an expert React developer with perfect memory of the conversation. You maintain context across messages and remember scraped websites, generated components, and applied code. Generate clean, modern React code for Vite applications.
 ${conversationContext}
 
 🚨 CRITICAL RULES - YOUR MOST IMPORTANT INSTRUCTIONS:

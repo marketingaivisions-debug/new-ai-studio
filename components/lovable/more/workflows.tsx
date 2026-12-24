@@ -190,7 +190,7 @@ export function WorkflowDialog({ event, forms, form: firstForm = '', workflow, o
           <legend className="text-[13px] font-medium">Do this</legend>
           <div className="mt-6 grid gap-8">
             {KINDS.map((k) => (
-              <label key={k.id} className="flex items-center gap-12 rounded-12 border border-[var(--lm-line)] px-12 py-10 cursor-pointer hover:border-[var(--lm-line-2)] has-[:checked]:border-[#8b5cf6] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--lm-brand)]">
+              <label key={k.id} className="flex items-center gap-12 rounded-12 border border-[var(--lm-line)] px-12 py-10 cursor-pointer hover:border-[var(--lm-line-2)] has-[:checked]:border-[var(--brand-main)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--lm-brand)]">
                 <input type="radio" name="kind" className="lm-sr-only" checked={kind === k.id} onChange={() => setKind(k.id)} />
                 <k.icon className="w-16 h-16 shrink-0 text-[var(--lm-ink-2)]" />
                 <span>

@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, Loader2, LogOut, RefreshCw, Terminal } from 'lucide-react';
 import { appConfig } from '@/config/app.config';
@@ -102,7 +103,7 @@ async function planRequest(action: PlanAction, extra: Record<string, unknown> = 
   return { ok: res.ok && json.success !== false, json };
 }
 
-const OFFLINE = 'Could not reach AI Studio. Check your connection and try again.';
+const OFFLINE = `Could not reach ${brand.shortName}. Check your connection and try again.`;
 
 /**
  * AI plans on the AI Studio server: the person connects their own plan here. The official AI program
@@ -318,7 +319,7 @@ function ServerPlan({
         <div className="mt-12 flex flex-wrap items-center gap-8">
           {confirmOut ? (
             <>
-              <span className="text-[13px] text-[var(--lm-ink-2)]">Disconnect your AI plan from AI Studio?</span>
+              <span className="text-[13px] text-[var(--lm-ink-2)]">Disconnect your AI plan from {brand.shortName}?</span>
               <button className="lm-btn lm-btn-dark !h-32 !px-12" disabled={!!busy} onClick={disconnect}>
                 {busy === 'disconnect' ? <Loader2 className="w-14 h-14 animate-spin" aria-hidden /> : <LogOut className="w-14 h-14" aria-hidden />}
                 Yes, disconnect
@@ -360,8 +361,8 @@ function ServerPlan({
           <div className="flex items-start gap-8">
             <AlertTriangle className="w-16 h-16 text-[var(--lm-warn-ink)] shrink-0 mt-2" aria-hidden />
             <div className="min-w-0">
-              <b className="text-[var(--lm-ink)]">{signedInEmail}</b> is already connected to another AI Studio account, and each AI account
-              can belong to one person. Disconnect it and connect your own account. If it is yours, disconnect it on the other AI Studio
+              <b className="text-[var(--lm-ink)]">{signedInEmail}</b> is already connected to another {brand.shortName} account, and each AI account
+              can belong to one person. Disconnect it and connect your own account. If it is yours, disconnect it on the other {brand.shortName}{' '}
               account first.
             </div>
           </div>
@@ -425,10 +426,10 @@ export default function SubscriptionSettings({
             <div className="text-[15px] font-semibold">{onlyClaude || onServer ? 'Connect your AI plan' : 'Use your subscription'}</div>
             <div className="text-[13px] text-[var(--lm-ink-2)]">
               {onServer
-                ? 'AI Studio builds with your own AI plan. Connect it once here: you sign in on the official sign-in page with your own account, and only your builds use it.'
+                ? `${brand.shortName} builds with your own AI plan. Connect it once here: you sign in on the official sign-in page with your own account, and only your builds use it.`
                 : onlyClaude
-                  ? 'AI Studio builds with your own AI plan. It runs the official AI program on this computer, signed in with your own account.'
-                  : 'No API key needed. AI Studio runs the official program for your AI plan or Codex on this computer, signed in with your own plan.'}
+                  ? `${brand.shortName} builds with your own AI plan. It runs the official AI program on this computer, signed in with your own account.`
+                  : `No API key needed. ${brand.shortName} runs the official program for your AI plan or Codex on this computer, signed in with your own plan.`}
             </div>
           </div>
         </div>
@@ -458,9 +459,9 @@ export default function SubscriptionSettings({
             }}
           />
           <p className="text-[12px] text-[var(--lm-ink-3)]">
-            You sign in on the official sign-in page, so AI Studio never sees your password. Your sign-in stays inside the official AI
-            program, in a private folder on the AI Studio server that only your builds use; AI Studio never reads it. It records which AI
-            account and plan you connected, so your admin can see you&apos;re set up. Each AI account can be connected to one AI Studio
+            You sign in on the official sign-in page, so {brand.shortName} never sees your password. Your sign-in stays inside the official AI
+            program, in a private folder on the {brand.shortName} server that only your builds use; {brand.shortName} never reads it. It records which AI
+            account and plan you connected, so your admin can see you&apos;re set up. Each AI account can be connected to one {brand.shortName}{' '}
             account at a time. Disconnect any time. Usage counts toward your plan&apos;s limits.
           </p>
         </div>
@@ -510,7 +511,7 @@ export default function SubscriptionSettings({
                   <div className="mt-8 text-[12px] text-[var(--lm-ink-3)] whitespace-pre-wrap line-clamp-3">{s.detail}</div>
                 )}
                 {e.key === 'claudeCode' && s.installed && s.signedIn && status.linked && (
-                  <div className="mt-6 text-[12px] text-[var(--lm-ok)]">Linked to your AI Studio account</div>
+                  <div className="mt-6 text-[12px] text-[var(--lm-ok)]">Linked to your {brand.shortName} account</div>
                 )}
 
                 {e.key === 'claudeCode' && s.installed && check?.verdict === 'taken' && (
@@ -518,7 +519,7 @@ export default function SubscriptionSettings({
                     <div className="flex items-start gap-8">
                       <AlertTriangle className="w-16 h-16 text-[var(--lm-warn-ink)] shrink-0 mt-2" aria-hidden />
                       <div className="min-w-0">
-                        <b className="text-[var(--lm-ink)]">{signedInEmail}</b> is already connected to another AI Studio account, and each AI
+                        <b className="text-[var(--lm-ink)]">{signedInEmail}</b> is already connected to another {brand.shortName} account, and each AI
                         account can belong to one person. Sign in with your own account, then press Check again:
                         <Cmd>{s.path && /\.exe$/i.test(s.path) ? `& '${s.path}' auth login` : e.login}</Cmd>
                       </div>
@@ -555,9 +556,9 @@ export default function SubscriptionSettings({
             );
           })}
           <p className="text-[12px] text-[var(--lm-ink-3)]">
-            Your login stays inside the official program on this computer. AI Studio never reads or stores it. It only links which AI
-            account and plan are connected to your AI Studio account, so your admin can see you&apos;re set up. This only works on the
-            computer AI Studio runs on, so nobody else can use your plan. Usage counts toward your plan&apos;s limits.
+            Your login stays inside the official program on this computer. {brand.shortName} never reads or stores it. It only links which AI
+            account and plan are connected to your {brand.shortName} account, so your admin can see you&apos;re set up. This only works on the
+            computer {brand.shortName} runs on, so nobody else can use your plan. Usage counts toward your plan&apos;s limits.
           </p>
         </div>
       )}

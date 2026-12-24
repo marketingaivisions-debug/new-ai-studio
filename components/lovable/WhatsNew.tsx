@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 
@@ -33,10 +34,10 @@ export const UPDATES: ProductUpdate[] = [
   },
   {
     date: 'Dec 17, 2026',
-    title: 'Show AI Studio a picture',
+    title: `Show ${brand.shortName} a picture`,
     pill: 'attach pictures to your prompt',
     ownAi: true,
-    intro: 'Attach a screenshot, a sketch or a design you like, and AI Studio builds from it.',
+    intro: `Attach a screenshot, a sketch or a design you like, and ${brand.shortName} builds from it.`,
     points: [
       { title: 'Up to 4 pictures', text: 'Use the picture button next to the model menu, paste a picture, or drop it on the message box. On the home page and in the chat.' },
       { title: 'Works with your own AI', text: 'Your AI plan, Codex and your own API keys can all look at pictures. Free AI cannot.' },

@@ -8,7 +8,7 @@ const SECTIONS: { id: string; heading: string; body: string[] }[] = [
     id: 'publish',
     heading: 'Put your app online',
     body: [
-      'Open your project and press Publish at the top right. AI Studio suggests an address made from your project’s name. Press the pencil to choose another one, then press Publish.',
+      `Open your project and press Publish at the top right. ${brand.shortName} suggests an address made from your project’s name. Press the pencil to choose another one, then press Publish.`,
       'It usually takes about a minute. When it is done you see your website’s address, which you can open, copy or share.',
     ],
   },
@@ -16,7 +16,7 @@ const SECTIONS: { id: string; heading: string; body: string[] }[] = [
     id: 'changes',
     heading: 'Publish changes',
     body: [
-      'Visitors don’t see the changes you make in AI Studio until you publish them. Open Publish: it says whether your website is up to date or has changes that aren’t published yet. Press Publish changes to put them online.',
+      `Visitors don’t see the changes you make in ${brand.shortName} until you publish them. Open Publish: it says whether your website is up to date or has changes that aren’t published yet. Press Publish changes to put them online.`,
       'If a publish fails, visitors keep seeing the version before it. Press “See what went wrong” to read why.',
     ],
   },
@@ -32,7 +32,7 @@ const SECTIONS: { id: string; heading: string; body: string[] }[] = [
     heading: 'Use your own domain',
     body: [
       'You need to own the domain, for example yourbusiness.com. Publish your app first, then press Add domain and type it.',
-      'AI Studio shows the records to add at the company where you bought the domain. Add them there, then come back and check the domain again. It can take from a few minutes up to 48 hours until it works.',
+      `${brand.shortName} shows the records to add at the company where you bought the domain. Add them there, then come back and check the domain again. It can take from a few minutes up to 48 hours until it works.`,
     ],
   },
   {
@@ -47,7 +47,7 @@ const SECTIONS: { id: string; heading: string; body: string[] }[] = [
     id: 'security',
     heading: 'Security findings',
     body: [
-      'Each time you open Publish, AI Studio reads your app’s code and looks for common mistakes: secret keys or passwords in the code, personal details that everyone can read, and unsafe ways of showing text. Press “Ask AI to fix” to put the request in the chat, then send it.',
+      `Each time you open Publish, ${brand.shortName} reads your app’s code and looks for common mistakes: secret keys or passwords in the code, personal details that everyone can read, and unsafe ways of showing text. Press “Ask AI to fix” to put the request in the chat, then send it.`,
       'You can publish with open findings, but fix the red ones first. The check can’t find every problem.',
     ],
   },

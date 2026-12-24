@@ -94,7 +94,7 @@ export function SeoFields({ draft, own, name }: { draft: ReturnType<typeof useSe
           <input className="lm-input mt-6" value={seo.language ?? ''} onChange={(e) => set('language', e.target.value)} placeholder={own?.language || 'en'} maxLength={5} />
         </label>
         <label className="flex items-center gap-8 sm:mt-24 text-[13px]">
-          <input type="checkbox" className="accent-[#7c5cff]" checked={seo.noindex ?? !!own?.noindex} onChange={(e) => set('noindex', e.target.checked)} />
+          <input type="checkbox" className="accent-[var(--brand-main)]" checked={seo.noindex ?? !!own?.noindex} onChange={(e) => set('noindex', e.target.checked)} />
           Hide from search engines
         </label>
       </div>

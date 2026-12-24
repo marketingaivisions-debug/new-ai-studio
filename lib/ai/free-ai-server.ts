@@ -7,6 +7,7 @@
  * OpenRouter's own fallback routing ("models"): if one is busy or down, OpenRouter moves to the next. One key
  * only; nothing here spreads requests over several accounts to get past OpenRouter's limits.
  */
+import { brand } from '@/config/brand';
 import type { NextRequest } from 'next/server';
 import { aiAuthForRequest, type AiAccess } from '@/lib/auth/server';
 import { openRouterFallbackModel, type ApiChatModel } from './api-provider-server';
@@ -80,7 +81,7 @@ type UseResult = { ok: boolean; reason?: string; ciphertext?: string; used?: num
  */
 export async function freeChatModel(request: NextRequest, access: AiAccess | null, { count }: { count: boolean }): Promise<ApiChatModel> {
   const sb = access ? aiAuthForRequest(request) : null;
-  if (!sb) return { ok: false, status: 401, error: 'Sign in to AI Studio to use Free AI.', reason: 'signed_out' };
+  if (!sb) return { ok: false, status: 401, error: `Sign in to ${brand.shortName} to use Free AI.`, reason: 'signed_out' };
   const { data, error } = await sb.rpc('use_free_ai', { p_count: count });
   const result = (error ? null : data) as UseResult | null;
   if (!result) return { ok: false, status: 503, error: 'Could not check your free builds. Try again in a moment.', reason: 'free_ai_unknown' };

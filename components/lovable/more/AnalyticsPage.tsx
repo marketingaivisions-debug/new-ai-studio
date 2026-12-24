@@ -94,7 +94,7 @@ function Numbers({ data, busy, url }: { data: Analytics; busy: boolean; url: str
             aria-pressed={metric === t.id}
             title={t.hint}
             onClick={() => setMetric(t.id)}
-            className={`lm-card px-16 py-12 text-left transition-colors ${metric === t.id ? '!border-[#8b5cf6] shadow-[0_0_0_1px_#8b5cf6]' : 'hover:border-[var(--lm-line-2)]'}`}
+            className={`lm-card px-16 py-12 text-left transition-colors ${metric === t.id ? '!border-[var(--brand-main)] shadow-[0_0_0_1px_var(--brand-main)]' : 'hover:border-[var(--lm-line-2)]'}`}
           >
             <span className="block text-[13px] text-[var(--lm-ink-2)]">{t.label}</span>
             <span className="block mt-4 text-[24px] leading-[30px] font-semibold tracking-tight">{t.value}</span>

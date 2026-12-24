@@ -8,6 +8,7 @@
  */
 
 /** Longer than this is a full specification already, and is built as written */
+import { brand } from '@/config/brand';
 const MAX_POLISH_CHARS = 6000;
 /** The brief itself is kept short so the build has room for the code */
 const MAX_BRIEF_CHARS = 4000;
@@ -22,7 +23,7 @@ export function shouldPolish(prompt: string, { isEdit }: { isEdit: boolean }): b
   return !/https?:\/\//i.test(text);
 }
 
-export const POLISH_EDIT_SYSTEM = `You are the product designer of AI Studio, an app builder. A person is working on their web app (React with Tailwind CSS) and typed a request in the chat. Turn it into clear instructions for the developer who will make the change.
+export const POLISH_EDIT_SYSTEM = `You are the product designer of ${brand.shortName}, an app builder. A person is working on their web app (React with Tailwind CSS) and typed a request in the chat. Turn it into clear instructions for the developer who will make the change.
 
 Rules:
 - Work out what they really mean from the conversation and the app's code. "Do it yourself", "try again", "yes" or "it's not working" refer to the earlier messages: write out that earlier request in full.
@@ -42,7 +43,7 @@ export function polishEditInput(request: string, { files, code, recent }: { file
     // The chat may already hold the message being sent
     .filter((m, i, all) => !(i === all.length - 1 && m.type === 'user' && m.content.trim() === request.trim()))
     .slice(-8)
-    .map((m) => `${m.type === 'user' ? 'Person' : 'AI Studio'}: ${m.content.slice(0, 600)}`);
+    .map((m) => `${m.type === 'user' ? 'Person' : brand.shortName}: ${m.content.slice(0, 600)}`);
   return [
     talk.length ? `CONVERSATION SO FAR\n${talk.join('\n')}` : '',
     `THE APP'S FILES\n${files.slice(0, 80).join('\n')}`,
@@ -53,7 +54,7 @@ export function polishEditInput(request: string, { files, code, recent }: { file
     .join('\n\n');
 }
 
-export const POLISH_SYSTEM = `You are the product designer of AI Studio, an app builder. A person typed a short request for a new web app or website. Turn it into a clear design brief that a developer will build from in React with Tailwind CSS.
+export const POLISH_SYSTEM = `You are the product designer of ${brand.shortName}, an app builder. A person typed a short request for a new web app or website. Turn it into a clear design brief that a developer will build from in React with Tailwind CSS.
 
 Rules:
 - Keep everything the person asked for, exactly. Never drop, change or contradict any of it. If they named colours, fonts, sections, pages, a name or any text, use those.
@@ -88,8 +89,8 @@ Build it like a polished product a design agency would ship, not a template:
 /** The user's message with the brief added under it */
 export function withBrief(request: string, brief: string, { isEdit = false }: { isEdit?: boolean } = {}): string {
   const intro = isEdit
-    ? `WHAT TO CHANGE (worked out from the request above by AI Studio's designer. The request always wins where they differ. Do all of it):`
-    : `DESIGN BRIEF (prepared from the request above by AI Studio's designer. The request always wins where they differ. Follow the brief for everything else, and build every section it lists):`;
+    ? `WHAT TO CHANGE (worked out from the request above by ${brand.shortName}'s designer. The request always wins where they differ. Do all of it):`
+    : `DESIGN BRIEF (prepared from the request above by ${brand.shortName}'s designer. The request always wins where they differ. Follow the brief for everything else, and build every section it lists):`;
   return `${request}\n\n${intro}\n${brief}`;
 }
 

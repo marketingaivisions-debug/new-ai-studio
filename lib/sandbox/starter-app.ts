@@ -3,6 +3,7 @@
  * the starter app's own src/App.jsx (the AI replaces that file). Kept free of backslashes and triple quotes, because
  * the E2B provider writes it from inside a Python string.
  */
+import { brand } from '@/config/brand';
 export const STARTER_APP = `const C = { line: '#2e3348', soft: '#1c2033', mid: '#3b4160', text: '#8f96b3', blue: '#5b7cfa', violet: '#8b5cf6', white: '#eef0fa' }
 
 function Panel({ title, text, children }) {
@@ -48,7 +49,7 @@ function App() {
             <path d="M165 110v-8M161.500 105.500l3.500-3.500 3.500 3.500" stroke={C.white} strokeWidth="1.800" fill="none" strokeLinecap="round" strokeLinejoin="round" />
           </Panel>
           <Arrow />
-          <Panel title="AI Studio builds it" text="The design, the words and the pages.">
+          <Panel title="${brand.shortName} builds it" text="The design, the words and the pages.">
             <rect x="20" y="20" width="160" height="16" rx="5" fill={C.violet} />
             <rect x="20" y="44" width="92" height="46" rx="6" fill={C.mid} />
             <rect x="120" y="44" width="60" height="46" rx="6" fill={C.blue} />

@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ChevronRight, KeyRound, Mail, Plus, Settings2, Shield, ShieldOff, Sparkles, Trash2, Users as People, Wand2, X } from 'lucide-react';
@@ -250,7 +251,7 @@ function makePassword(length: number) {
 
 function PasswordField({ value, onChange, least, label }: { value: string; onChange: (v: string) => void; least: number; label: string }) {
   return (
-    <Field label={label} hint={`At least ${least} characters. AI Studio doesn’t send it: give it to them yourself.`}>
+    <Field label={label} hint={`At least ${least} characters. ${brand.shortName} doesn’t send it: give it to them yourself.`}>
       <span className="flex gap-8">
         <input className="lm-input font-mono" autoComplete="off" spellCheck={false} maxLength={200} value={value} onChange={(e) => onChange(e.target.value)} />
         <button type="button" className="lm-btn lm-btn-outline !h-38" onClick={() => onChange(makePassword(Math.max(14, least)))}>
@@ -507,7 +508,7 @@ function Redirects({ own, list, onSave }: { own: string[]; list: string[]; onSav
         <ul className="divide-y divide-[var(--lm-line)]">
           {own.map((u) => (
             <li key={u} className="flex items-center gap-8 px-12 py-8">
-              <span className="font-mono text-[12px] truncate">{`${u}/*`}</span> <Pill>AI Studio</Pill>
+              <span className="font-mono text-[12px] truncate">{`${u}/*`}</span> <Pill>{brand.shortName}</Pill>
             </li>
           ))}
           {list.map((u) => (

@@ -2,12 +2,13 @@
  * When the AI Studio server has no room left to start another program ("Resource temporarily unavailable", the
  * system's EAGAIN), a plain message for the person, and a count of what is running for the server's log.
  */
+import { brand } from '@/config/brand';
 import { readdirSync, readFileSync } from 'fs';
 
 const BUSY = /resource temporarily unavailable|os error 11\b|\bEAGAIN\b|failed to fork|cannot allocate memory|\bENOMEM\b/i;
 
 export const SERVER_BUSY_MESSAGE =
-  'The AI Studio server is too busy to start your AI right now. Wait a minute and send your message again. If it keeps happening, tell your admin.';
+  `The ${brand.shortName} server is too busy to start your AI right now. Wait a minute and send your message again. If it keeps happening, tell your admin.`;
 
 export const isServerBusy = (message: string) => BUSY.test(message);
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Download, FileSearch, Mail, Sparkles, Trash2, Workflow as WorkflowIcon } from 'lucide-react';
@@ -22,7 +23,7 @@ const COLUMNS = [
   { id: 'form', label: 'Form' },
   { id: 'source', label: 'Sent from', off: true },
 ];
-const SOURCE = { site: 'Published app', preview: 'Preview', studio: 'AI Studio' } as const;
+const SOURCE = { site: 'Published app', preview: 'Preview', studio: brand.shortName } as const;
 
 const text = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 const label = (key: string) => prettyName(key.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase());
@@ -188,7 +189,7 @@ export default function SubmissionsPage() {
                   <thead>
                     <tr>
                       <th scope="col" className={`${TH} !px-4 w-30`}>
-                        <input type="checkbox" className="accent-[#7c5cff]" aria-label="Select all on this page" checked={all} onChange={() => setPicked(all ? new Set() : new Set(items.map((i) => i.id)))} />
+                        <input type="checkbox" className="accent-[var(--brand-main)]" aria-label="Select all on this page" checked={all} onChange={() => setPicked(all ? new Set() : new Set(items.map((i) => i.id)))} />
                       </th>
                       <th scope="col" className={TH}>Submitted at</th>
                       {has('contact') && <th scope="col" className={TH}>Contact</th>}
@@ -204,7 +205,7 @@ export default function SubmissionsPage() {
                           <td className={`${TD} !px-4`} onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
-                              className="accent-[#7c5cff]"
+                              className="accent-[var(--brand-main)]"
                               aria-label={`Select the submission of ${dateTime(i.created_at)}`}
                               checked={picked.has(i.id)}
                               onChange={() =>

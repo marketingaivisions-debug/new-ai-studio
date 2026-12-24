@@ -10,6 +10,7 @@
  * company is worked out here from the price table (main) or OpenRouter's live price (backup). A build is refused once
  * the person's 8-hour or monthly tokens are used up (use_company_ai), unless pay-per-use applies to them.
  */
+import { brand } from '@/config/brand';
 import type { NextRequest } from 'next/server';
 import type { OpenAIProvider } from '@ai-sdk/openai';
 import type { LanguageModelV2, LanguageModelV2Middleware, LanguageModelV2Usage } from '@ai-sdk/provider';
@@ -183,7 +184,7 @@ export async function companyChatModel(
 ): Promise<ApiChatModel> {
   const name = COMPANY_AI_NAME;
   const sb = access ? aiAuthForRequest(request) : null;
-  if (!sb) return { ok: false, status: 401, error: `Sign in to AI Studio to use ${name}.`, reason: 'signed_out' };
+  if (!sb) return { ok: false, status: 401, error: `Sign in to ${brand.shortName} to use ${name}.`, reason: 'signed_out' };
   const { data, error } = await sb.rpc('use_company_ai', { p_count: count });
   const result = (error ? null : data) as UseResult | null;
   if (!result) return { ok: false, status: 503, error: `Could not check your ${name} tokens. Try again in a moment.`, reason: 'company_ai_unknown' };

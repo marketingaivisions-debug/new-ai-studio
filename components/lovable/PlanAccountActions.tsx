@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2, LogOut, RefreshCw } from 'lucide-react';
@@ -48,7 +49,7 @@ export default function PlanAccountActions({ kind, model, onModelChange }: { kin
       toast.success(`Signed out of ${p.name}. Connect any account again whenever you like.`);
       aiConnectionChanged();
     } catch {
-      toast.error("Couldn't reach AI Studio. Check your connection and try again.");
+      toast.error(`Couldn't reach ${brand.shortName}. Check your connection and try again.`);
     } finally {
       setBusy(false);
     }
@@ -57,7 +58,7 @@ export default function PlanAccountActions({ kind, model, onModelChange }: { kin
   if (confirm) {
     return (
       <div className="mt-14 flex flex-wrap items-center gap-8">
-        <span className="text-[13px] text-[var(--lm-ink-2)]">Sign out of {p.name} in AI Studio?</span>
+        <span className="text-[13px] text-[var(--lm-ink-2)]">Sign out of {p.name} in {brand.shortName}?</span>
         <button type="button" className="lm-btn lm-btn-dark !h-32 !px-12" disabled={busy} onClick={signOut}>
           {busy ? <Loader2 className="w-14 h-14 animate-spin" aria-hidden /> : <LogOut className="w-14 h-14" aria-hidden />} Yes, sign out
         </button>

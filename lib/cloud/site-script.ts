@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { APP_KEY } from './lumen-sdk';
@@ -56,7 +57,7 @@ export async function addSiteScript(provider: { readFile(path: string): Promise<
  * message comes from the site itself; visitors never see it.
  */
 export const VISIT_RELAY_PATH = 'api/studio/visit.mjs';
-export const visitRelay = (url: string, relayKey: string) => `// Written by AI Studio: passes a visit on, with the visitor's country and city as the host sees them.
+export const visitRelay = (url: string, relayKey: string) => `// Written by ${brand.shortName}: passes a visit on, with the visitor's country and city as the host sees them.
 const API = ${JSON.stringify(url)};
 const RELAY = ${JSON.stringify(relayKey)};
 

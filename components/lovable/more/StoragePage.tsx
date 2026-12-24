@@ -369,7 +369,7 @@ function BucketView({ name, state }: { name: string; state: State }) {
               <thead>
                 <tr>
                   <th scope="col" className={`${TH} w-38`}>
-                    <input type="checkbox" className="accent-[#7c5cff]" aria-label="Select all on this page" checked={every} onChange={() => setPicked(every ? new Set() : new Set(files.map((f) => f.path)))} />
+                    <input type="checkbox" className="accent-[var(--brand-main)]" aria-label="Select all on this page" checked={every} onChange={() => setPicked(every ? new Set() : new Set(files.map((f) => f.path)))} />
                   </th>
                   {['File', 'Size', 'Added', ''].map((h) => (
                     <th key={h} scope="col" className={TH}>
@@ -384,7 +384,7 @@ function BucketView({ name, state }: { name: string; state: State }) {
                     <td className={TD}>
                       <input
                         type="checkbox"
-                        className="accent-[#7c5cff]"
+                        className="accent-[var(--brand-main)]"
                         aria-label={`Select ${f.name}`}
                         checked={picked.has(f.path)}
                         onChange={() =>

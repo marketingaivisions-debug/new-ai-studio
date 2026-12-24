@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { NextRequest, NextResponse } from 'next/server';
 import { plansOnServer } from '@/lib/ai/plan-homes';
 import { claimCodexAccount } from '@/lib/ai/codex-account';
@@ -24,11 +25,11 @@ const fail = (status: number, error: string) => NextResponse.json({ success: fal
 type SupabaseClient = NonNullable<ReturnType<typeof aiAuthForRequest>>;
 
 async function own(request: NextRequest) {
-  if (!plansOnServer()) return { error: fail(404, 'On this AI Studio, Codex connects on the computer that runs it, not here.') };
+  if (!plansOnServer()) return { error: fail(404, `On this ${brand.shortName}, Codex connects on the computer that runs it, not here.`) };
   const sb = aiAuthForRequest(request);
-  if (!sb) return { error: fail(400, 'Codex connects on the server only when AI Studio sign-in is turned on.') };
+  if (!sb) return { error: fail(400, `Codex connects on the server only when ${brand.shortName} sign-in is turned on.`) };
   const plan = await planHomeForRequest(request).catch(() => null);
-  if (!plan || !plan.ok || !plan.home) return { error: fail(401, plan && !plan.ok ? plan.error : 'Sign in to AI Studio to continue.') };
+  if (!plan || !plan.ok || !plan.home) return { error: fail(401, plan && !plan.ok ? plan.error : `Sign in to ${brand.shortName} to continue.`) };
   return { sb, home: plan.home };
 }
 
@@ -54,7 +55,7 @@ export async function POST(request: NextRequest) {
 
   if (action === 'start') {
     const { data, error } = await sb.rpc('my_ai_access');
-    if (error || !data) return fail(401, 'Sign in to AI Studio to continue.');
+    if (error || !data) return fail(401, `Sign in to ${brand.shortName} to continue.`);
     if ((data as AiAccess).status !== 'approved') return fail(403, 'Your account is not approved yet.');
   }
 
@@ -77,7 +78,7 @@ export async function POST(request: NextRequest) {
     if (after.taken) {
       // Not theirs to use: sign it out again here so it can't build for them
       await signOutCodex(home);
-      return fail(409, 'This ChatGPT account is already connected to another AI Studio account. Each ChatGPT account can belong to one person. Sign in with your own.');
+      return fail(409, `This ChatGPT account is already connected to another ${brand.shortName} account. Each ChatGPT account can belong to one person. Sign in with your own.`);
     }
     return NextResponse.json({ success: true, ...flow, ...after });
   } catch (e) {

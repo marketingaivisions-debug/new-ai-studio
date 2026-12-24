@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
@@ -124,7 +125,7 @@ function chatFromSaved(saved: SavedChatMessage[]): ChatMessage[] {
 
 /** The first line of every new chat */
 const welcomeMessage = (): ChatMessage => ({
-  content: 'Describe what you want to build. AI Studio writes the code and shows a live preview on the right. Ask for changes any time.',
+  content: `Describe what you want to build. ${brand.shortName} writes the code and shows a live preview on the right. Ask for changes any time.`,
   type: 'system',
   timestamp: new Date(),
 });
@@ -435,7 +436,7 @@ function AISandboxPage() {
       const r = await ownerCall<GitSync>('git_sync', {
         projectId: id,
         auto: true,
-        message: `AI Studio: update ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`,
+        message: `${brand.shortName}: update ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`,
       });
       if (r.conflicts.length) throw new Error(`${r.conflicts.slice(0, 3).join(', ')}${r.conflicts.length > 3 ? '…' : ''}: changed here and on GitHub. Choose which version stays.`);
     } catch (e) {
@@ -594,9 +595,9 @@ function AISandboxPage() {
   const wasGenerating = useRef(false);
   useEffect(() => {
     const now = generationProgress.isGenerating;
-    if (now && !wasGenerating.current) announce(generationProgress.isEdit ? 'AI Studio is changing your app…' : 'AI Studio is writing your app…');
+    if (now && !wasGenerating.current) announce(generationProgress.isEdit ? `${brand.shortName} is changing your app…` : `${brand.shortName} is writing your app…`);
     if (!now && wasGenerating.current) {
-      announce('AI Studio finished writing. Applying the changes.');
+      announce(`${brand.shortName} finished writing. Applying the changes.`);
       // Applying the changes reloads the preview at the app's home page
       setPreviewPath('/');
       setPreviewPathDraft('/');
@@ -1380,7 +1381,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     if (!conn.accessToken) {
       const ref = projectRef(conn.url);
       addChatMessage(
-        `AI Studio wrote ${migrations.length} database change${migrations.length > 1 ? 's' : ''}. Add a Supabase access token under More, Cloud, Advanced settings to apply them automatically, or paste this into the SQL editor (https://supabase.com/dashboard/project/${ref}/sql/new):\n\n${migrations
+        `${brand.shortName} wrote ${migrations.length} database change${migrations.length > 1 ? 's' : ''}. Add a Supabase access token under More, Cloud, Advanced settings to apply them automatically, or paste this into the SQL editor (https://supabase.com/dashboard/project/${ref}/sql/new):\n\n${migrations
           .map((m) => `-- ${m.name}\n${m.sql}`)
           .join('\n\n')}`,
         'system'
@@ -2360,7 +2361,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                     {previewIssue.kind === 'missing' ? (previewIssue.parts || []).map((p) => p.split('/').pop()).join(', ') : previewIssue.detail.split('\n')[0]}
                   </div>
                 </div>
-                <button type="button" className="lm-btn lm-btn-accent !h-30 !px-10 shrink-0" onClick={askToFixPreview} title="AI Studio fixes it now">
+                <button type="button" className="lm-btn lm-btn-accent !h-30 !px-10 shrink-0" onClick={askToFixPreview} title={`${brand.shortName} fixes it now`}>
                   <Wrench className="w-13 h-13" /> Fix it
                 </button>
                 <button type="button" className="lm-ptb-btn !w-26 !h-26 shrink-0" onClick={() => setPreviewIssue(null)} aria-label="Hide this message">
@@ -2450,7 +2451,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                     ? 'Working out your change…'
                     : generationProgress.currentFile
                       ? `Changing the ${partName(generationProgress.currentFile.path)}…`
-                      : 'AI Studio is editing…'}
+                      : `${brand.shortName} is editing…`}
                 </span>
               </div>
             )}
@@ -2543,7 +2544,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       const shownName = (m: string) => appConfig.ai.modelDisplayNames[m] || m;
       addChatMessage(
         modelAllowed(latestAccess, aiModel)
-          ? `AI Studio builds with your own AI plan, so this uses ${shownName(allowedModel)}.`
+          ? `${brand.shortName} builds with your own AI plan, so this uses ${shownName(allowedModel)}.`
           : `Your admin has turned off ${modelAccessName(modelAccessKey(aiModel))} for your account, so this uses ${shownName(allowedModel)}.`,
         'system'
       );
@@ -2573,7 +2574,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       }
       waitingForKeyRef.current = true;
       addChatMessage(
-        'AI Studio needs a way to pay before it can build. Under More, in AI (now open), either connect your own AI plan, choose one of its models and send your message again, or paste your Anthropic API key and press Save — your message will then be sent automatically.',
+        `${brand.shortName} needs a way to pay before it can build. Under More, in AI (now open), either connect your own AI plan, choose one of its models and send your message again, or paste your Anthropic API key and press Save — your message will then be sent automatically.`,
         'system'
       );
       openMore('ai');
@@ -3679,7 +3680,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             const failure = await scrapeResponse.json().catch(() => null);
             const reason = String(failure?.error || '');
             throw new Error(/FIRECRAWL_API_KEY/.test(reason)
-              ? 'Cloning a website needs a Firecrawl key. Add FIRECRAWL_API_KEY=... to .env.local (free key at firecrawl.dev) and restart AI Studio. Building from a prompt works without it.'
+              ? `Cloning a website needs a Firecrawl key. Add FIRECRAWL_API_KEY=... to .env.local (free key at firecrawl.dev) and restart ${brand.shortName}. Building from a prompt works without it.`
               : reason || 'Failed to scrape website');
           }
 
@@ -4848,7 +4849,7 @@ Focus on the key sections and content, making it clean and modern.`;
           >
             <Box className="w-14 h-14" /> {workspaceView === 'more' && <span className="hidden lg:inline">More</span>}
             {unreadChats > 0 && (
-              <span className="min-w-16 h-16 px-4 rounded-full bg-[#7c5cff] text-white text-[10px] leading-[16px] font-semibold text-center" aria-hidden>
+              <span className="min-w-16 h-16 px-4 rounded-full bg-[var(--brand-main)] text-white text-[10px] leading-[16px] font-semibold text-center" aria-hidden>
                 {unreadChats > 99 ? '99+' : unreadChats}
               </span>
             )}
@@ -4883,7 +4884,7 @@ Focus on the key sections and content, making it clean and modern.`;
       <div className="flex-1 flex overflow-hidden">
         {/* Chat panel */}
         <aside
-          aria-label="Chat with AI Studio"
+          aria-label={`Chat with ${brand.shortName}`}
           className={`w-[300px] lg:w-[360px] xl:w-[420px] shrink-0 flex-col bg-[var(--lm-bg)] ${workspaceView === 'app' ? 'flex' : 'hidden lg:flex'} ${chatHidden ? 'md:!hidden' : ''} ${
             mobilePane === 'chat' ? 'md-max:w-full md-max:shrink' : 'md-max:!hidden'
           }`}
@@ -5276,7 +5277,7 @@ Focus on the key sections and content, making it clean and modern.`;
                 },
               }}
               busy={busyNow}
-              placeholder={conversationContext.appliedCode.length > 0 || projectId ? 'Ask AI Studio to change something…' : 'Describe the app you want…'}
+              placeholder={conversationContext.appliedCode.length > 0 || projectId ? `Ask ${brand.shortName} to change something…` : 'Describe the app you want…'}
               model={aiModel}
               onModelChange={changeModel}
               images={chatImages}
@@ -5312,7 +5313,7 @@ Focus on the key sections and content, making it clean and modern.`;
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center gap-8 bg-[var(--lm-bg)]">
                     <Code2 className="w-28 h-28 text-[var(--lm-ink-3)]" />
                     <div className="text-[15px] font-medium">No code yet</div>
-                    <div className="text-[13px] text-[var(--lm-ink-3)]">Files appear here as AI Studio writes them.</div>
+                    <div className="text-[13px] text-[var(--lm-ink-3)]">Files appear here as {brand.shortName} writes them.</div>
                   </div>
                 )
               )}

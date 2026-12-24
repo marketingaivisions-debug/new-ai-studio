@@ -333,7 +333,7 @@ async function workspaceKeyCall(
     const status = data && typeof data.connected === "boolean" ? (data as WorkspaceKeyStatus) : null;
     return { status, error: res.ok && data?.success ? null : String(data?.error || "Something went wrong. Try again.") };
   } catch {
-    return { status: null, error: "Couldn't reach AI Studio. Check your connection and try again." };
+    return { status: null, error: `Couldn't reach ${brand.shortName}. Check your connection and try again.` };
   }
 }
 
@@ -442,7 +442,7 @@ function AdminDashboard() {
                   key={n.id}
                   onClick={() => go(n.id)}
                   aria-current={tab === n.id ? "page" : undefined}
-                  className={`flex items-center gap-10 h-36 px-12 rounded-8 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                  className={`flex items-center gap-10 h-36 px-12 rounded-[var(--lm-r-btn)] text-[13px] font-medium whitespace-nowrap transition-colors ${
                     tab === n.id ? "bg-[var(--lm-tab-on)] text-[var(--lm-ink)] shadow-[inset_0_0_0_1px_var(--lm-line-2),0_1px_2px_rgba(16,16,16,0.05)]" : "text-[var(--lm-ink-2)] hover:bg-[var(--lm-chip)] hover:text-[var(--lm-ink)]"
                   }`}
                 >
@@ -1418,7 +1418,7 @@ function UserPanel({ user, me, myRole, can, onClose, onChanged }: { user: AdminU
       <ReasonDialog
         open={dialog === "pause"}
         title={`Pause AI for ${user.email}?`}
-        text="They can still sign in and see their projects, but AI Studio won't build or edit anything for them until you resume AI."
+        text={`They can still sign in and see their projects, but ${brand.shortName} won't build or edit anything for them until you resume AI.`}
         confirm="Pause AI"
         reasonLabel="Reason (shown to them when they try to build)"
         onClose={() => setDialog(null)}
@@ -1723,13 +1723,13 @@ function AiSetupTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => vo
           {plansOnServer ? (
             <>
               Each person connects their own AI plan under More, in AI: they sign in on the official sign-in page, and the sign-in stays in a
-              private folder on this server that only their builds use. AI Studio never sees their password and never reads the sign-in.
+              private folder on this server that only their builds use. {brand.shortName} never sees their password and never reads the sign-in.
               Each AI account belongs to the one person who connected it, so an account already connected to someone else is refused. To
               stop one person from building, open them in User management and choose Pause AI, or Sign out AI plan.
             </>
           ) : (
             <>
-              A customer&apos;s AI plan only works when they run AI Studio on their own computer. AI Studio records which AI account and plan
+              A customer&apos;s AI plan only works when they run {brand.shortName} on their own computer. {brand.shortName} records which AI account and plan
               they connected, and never stores their login. Each AI account belongs to the one person who connected it, so an account already
               connected to someone else is refused. To stop one person from building, open them in User management and choose Pause AI.
             </>
@@ -1898,7 +1898,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
               <AlertTriangle className="w-14 h-14 shrink-0 mt-2" aria-hidden />
               <span>
                 This server can&apos;t read the saved key: it was saved by a server with a different {status.encryptionEnv}. Use the same value
-                everywhere AI Studio runs, or replace the key here. Until then, builds with it are refused.
+                everywhere {brand.shortName} runs, or replace the key here. Until then, builds with it are refused.
               </span>
             </p>
           )}
@@ -1994,7 +1994,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
             <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" className="underline">
               console.anthropic.com
             </a>
-            . AI Studio checks it with Anthropic, encrypts it, and never shows it again, not even to you.
+            . {brand.shortName} checks it with Anthropic, encrypts it, and never shows it again, not even to you.
           </p>
         </form>
       )}
@@ -2077,8 +2077,8 @@ function EncryptionSetup({ envName, tooShort, connected }: { envName: string; to
       </div>
       <p className="mt-6 leading-[19px] text-[var(--lm-ink-2)]">
         {tooShort
-          ? `The ${envName} on this server has fewer than 32 characters, so AI Studio doesn't use it.`
-          : `AI Studio encrypts the key with a secret that only your server knows, called ${envName}. This server doesn't have it yet.`}
+          ? `The ${envName} on this server has fewer than 32 characters, so ${brand.shortName} doesn't use it.`
+          : `${brand.shortName} encrypts the key with a secret that only your server knows, called ${envName}. This server doesn't have it yet.`}
         {connected && " Until it does, nobody can build with the saved key."}
       </p>
       <ol className="mt-10 flex flex-col gap-8 list-decimal pl-20 leading-[19px] text-[var(--lm-ink-2)]">
@@ -2103,8 +2103,8 @@ function EncryptionSetup({ envName, tooShort, connected }: { envName: string; to
           and deploy the change.
         </li>
         <li>
-          If you also run AI Studio on your computer, add <code className={code}>{envName}=</code> followed by the same value to .env.local,
-          then restart AI Studio. Every copy of AI Studio that uses this workspace needs the same value.
+          If you also run {brand.shortName} on your computer, add <code className={code}>{envName}=</code> followed by the same value to .env.local,
+          then restart {brand.shortName}. Every copy of {brand.shortName} that uses this workspace needs the same value.
         </li>
         <li>Reload this page, then connect the key.</li>
       </ol>

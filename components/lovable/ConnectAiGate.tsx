@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Gift, KeyRound, Loader2, LogOut, MessageCircle, Orbit, Sparkles } from 'lucide-react';
@@ -128,7 +129,7 @@ export default function ConnectAiGate({ children }: { children: React.ReactNode 
               <div role="status" className="flex flex-col items-center gap-16 text-[14px] text-[var(--lm-ink-2)]">
                 <LogoMark size={44} />
                 <span className="flex items-center gap-8">
-                  <Loader2 className="w-14 h-14 animate-spin" aria-hidden /> Getting AI Studio ready…
+                  <Loader2 className="w-14 h-14 animate-spin" aria-hidden /> Getting {brand.shortName} ready…
                 </span>
               </div>
             )}
@@ -138,7 +139,7 @@ export default function ConnectAiGate({ children }: { children: React.ReactNode 
                   <Check className="w-28 h-28" aria-hidden />
                 </span>
                 <h1 className="mt-18 text-[24px] font-semibold tracking-tight">You&apos;re ready</h1>
-                <p className="mt-6 text-[15px] text-[var(--lm-ink-2)]">Opening AI Studio…</p>
+                <p className="mt-6 text-[15px] text-[var(--lm-ink-2)]">Opening {brand.shortName}…</p>
               </div>
             )}
             {stage === 'locked' && who && connection && (
@@ -205,7 +206,7 @@ function Chooser({
               {ready ? 'Choose the AI that builds for you' : 'Connect your AI to start'}
             </h1>
             <p className="mt-8 text-[15px] leading-[22px] text-[var(--lm-ink-2)]">
-              {ready ? 'You can change this at any time.' : 'AI Studio builds with your own AI account. Pick any one you have. You can add more later.'}
+              {ready ? 'You can change this at any time.' : `${brand.shortName} builds with your own AI account. Pick any one you have. You can add more later.`}
             </p>
           </div>
           {ready && (
@@ -287,7 +288,7 @@ function Chooser({
         </div>
       )}
       <div className="mt-28 flex flex-col items-center gap-6 text-center text-[13px] text-[var(--lm-ink-3)]">
-        {way !== 'key' && showOwn && <span>You sign in on the official page. AI Studio never sees your password.</span>}
+        {way !== 'key' && showOwn && <span>You sign in on the official page. {brand.shortName} never sees your password.</span>}
         <button type="button" className="lm-btn lm-btn-ghost" onClick={() => void signOut()}>
           <LogOut className="w-14 h-14" aria-hidden /> Log out
         </button>

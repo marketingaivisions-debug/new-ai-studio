@@ -260,8 +260,8 @@ export function AllowDialog({ toolkit, name, list, allowed, onClose }: { toolkit
             <legend className="text-[13px] font-medium">Who can run it</legend>
             <div className="mt-8 flex flex-col gap-6">
               {ACCESS.map((a) => (
-                <label key={a.value} className={`flex items-start gap-10 rounded-10 border px-12 py-8 cursor-pointer ${access === a.value ? 'border-[#8b5cf6]' : 'border-[var(--lm-line)]'}`}>
-                  <input type="radio" name="access" className="mt-3 accent-[#7c5cff]" checked={access === a.value} onChange={() => setAccess(a.value)} />
+                <label key={a.value} className={`flex items-start gap-10 rounded-10 border px-12 py-8 cursor-pointer ${access === a.value ? 'border-[var(--brand-main)]' : 'border-[var(--lm-line)]'}`}>
+                  <input type="radio" name="access" className="mt-3 accent-[var(--brand-main)]" checked={access === a.value} onChange={() => setAccess(a.value)} />
                   <span>
                     <span className="text-[13px] font-medium">{a.label}</span>
                     <span className="block text-[12px] text-[var(--lm-ink-3)]">{a.hint}</span>

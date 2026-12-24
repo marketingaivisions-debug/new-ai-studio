@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import path from 'path';
 import * as esbuild from 'esbuild';
 import { STUDIO_BRIDGE_SOURCE } from '@/lib/sandbox/studio-bridge';
@@ -183,7 +184,7 @@ const failScript = `window.__aiStudioFailed = function () {
   var names = Object.keys(map).filter(function (k) { return k.slice(-1) !== '/'; });
   Promise.all(names.map(function (k) { return fetch(map[k], { method: 'HEAD' }).then(function (r) { return r.ok ? null : k; }, function () { return k; }); })).then(function (bad) {
     bad = bad.filter(Boolean);
-    var msg = bad.length ? 'These packages could not be loaded: ' + bad.join(', ') + '. Check the package names, or ask AI Studio to use other ones.' : 'The app could not start. Check your internet connection and reload the preview.';
+    var msg = bad.length ? 'These packages could not be loaded: ' + bad.join(', ') + '. Check the package names, or ask ${brand.shortName} to use other ones.' : 'The app could not start. Check your internet connection and reload the preview.';
     if (window.__aiStudioTell) window.__aiStudioTell({ type: 'build-error', message: msg });
     var d = document.createElement('div'); d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;background:#1f1f23;color:#fff;font:13px/1.5 system-ui,sans-serif;padding:12px 14px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.25)'; d.textContent = msg; document.body.appendChild(d);
   });
@@ -193,7 +194,7 @@ function errorPage(id: string, title: string, detail: string) {
   const tell = JSON.stringify({ source: 'ai-studio', type: 'build-error', message: `${title}\n${detail}`.slice(0, 3000) });
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Preview</title>
 <style>body{margin:0;font:14px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif;background:#fafafa;color:#1f1f23}main{max-width:720px;margin:48px auto;padding:0 20px}h1{font-size:18px;margin:0 0 6px}p{margin:0 0 14px;color:#55555c}pre{white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #e4e4e7;border-radius:10px;padding:14px;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#b42318}</style></head>
-<body><main><h1>${escapeHtml(title)}</h1><p>Use <b>Fix it</b> above the preview to have AI Studio correct it, or describe the change in the chat.</p><pre>${escapeHtml(detail)}</pre></main>
+<body><main><h1>${escapeHtml(title)}</h1><p>Use <b>Fix it</b> above the preview to have ${brand.shortName} correct it, or describe the change in the chat.</p><pre>${escapeHtml(detail)}</pre></main>
 <script>${escapeScript(shimScript(id))}\ntry{parent!==window&&parent.postMessage(${escapeScript(tell)},'*')}catch(e){}</script></body></html>`;
 }
 
@@ -273,7 +274,7 @@ async function buildPage(id: string, files: Map<string, string>): Promise<Previe
         const file = path.posix.basename(args.path.split('::')[0]);
         return {
           contents: `const Missing = function () { return null; };
-try { console.warn(${JSON.stringify(`[AI Studio] ${file} is missing, so it shows nothing yet.`)}); } catch (e) {}
+try { console.warn(${JSON.stringify(`[${brand.shortName}] ${file} is missing, so it shows nothing yet.`)}); } catch (e) {}
 export default Missing;
 ${names.map((n) => `export const ${n} = Missing;`).join('\n')}`,
           loader: 'js',

@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useCallback, useEffect, useState } from 'react';
 import { confirmDialog } from '@/lib/ui/confirm';
 import {
@@ -137,7 +138,7 @@ function ConnectForm({ initial, onConnected, onCancel }: { initial?: SupabaseCon
           autoComplete="off"
         />
         <span className="text-[12px] text-[var(--lm-ink-3)]">
-          Lets AI Studio create tables for you and show your data and users. It stays in this browser and is never put into your app.{' '}
+          Lets {brand.shortName} create tables for you and show your data and users. It stays in this browser and is never put into your app.{' '}
           <a className="underline" href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noopener noreferrer">
             Create one
           </a>
@@ -266,7 +267,7 @@ export default function SupabaseCloud({ sandboxUrl }: { sandboxUrl?: string }) {
           <button
             className="lm-btn lm-btn-ghost"
             onClick={async () => {
-              if (await confirmDialog({ title: 'Disconnect Supabase from AI Studio?', message: 'Your Supabase project and its data are not changed.', confirmLabel: 'Disconnect' })) setSupabaseConnection(null);
+              if (await confirmDialog({ title: `Disconnect Supabase from ${brand.shortName}?`, message: 'Your Supabase project and its data are not changed.', confirmLabel: 'Disconnect' })) setSupabaseConnection(null);
             }}
           >
             <Unplug className="w-14 h-14" /> Disconnect
@@ -289,10 +290,10 @@ export default function SupabaseCloud({ sandboxUrl }: { sandboxUrl?: string }) {
 
         {!conn.accessToken ? (
           <p className="mt-14 text-[13px] text-[var(--lm-ink-2)]">
-            Your app can already read and write data. Add an access token to see tables here and let AI Studio create tables automatically.
+            Your app can already read and write data. Add an access token to see tables here and let {brand.shortName} create tables automatically.
           </p>
         ) : tables && tables.length === 0 ? (
-          <p className="mt-14 text-[13px] text-[var(--lm-ink-2)]">No tables yet. Ask AI Studio for something that saves data, like &quot;let users save notes&quot;.</p>
+          <p className="mt-14 text-[13px] text-[var(--lm-ink-2)]">No tables yet. Ask {brand.shortName} for something that saves data, like &quot;let users save notes&quot;.</p>
         ) : tables ? (
           <div className="mt-12 divide-y divide-[var(--lm-line)] border-y border-[var(--lm-line)]">
             {tables.map((t) => (

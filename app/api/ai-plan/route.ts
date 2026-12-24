@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { NextRequest, NextResponse } from 'next/server';
 import { planDataDirSet, planMode, plansOnServer } from '@/lib/ai/plan-homes';
 import { cancelPlanSignIn, finishPlanSignIn, PlanSignInError, signOutPlan, startPlanSignIn } from '@/lib/ai/plan-sign-in';
@@ -34,10 +35,10 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   if (!plansOnServer()) {
-    return fail(404, 'On this AI Studio, an AI plan connects on the computer that runs it, not here.');
+    return fail(404, `On this ${brand.shortName}, an AI plan connects on the computer that runs it, not here.`);
   }
   const sb = aiAuthForRequest(request);
-  if (!sb) return fail(400, 'AI plans connect on the server only when AI Studio sign-in is turned on.');
+  if (!sb) return fail(400, `AI plans connect on the server only when ${brand.shortName} sign-in is turned on.`);
 
   let body: { action?: unknown; flowId?: unknown; code?: unknown } = {};
   try {
@@ -49,14 +50,14 @@ export async function POST(request: NextRequest) {
   if (!['start', 'code', 'cancel', 'disconnect'].includes(action)) return fail(400, 'Unknown request.');
 
   const { data: accessData, error: accessError } = await sb.rpc('my_ai_access');
-  if (accessError || !accessData) return fail(401, 'Sign in to AI Studio to continue.');
+  if (accessError || !accessData) return fail(401, `Sign in to ${brand.shortName} to continue.`);
   const access = accessData as AiAccess;
   if (access.status !== 'approved' && action !== 'disconnect' && action !== 'cancel') {
     return fail(403, 'Your account is not approved yet.');
   }
 
   const plan = await planHomeForRequest(request).catch(() => null);
-  if (!plan || !plan.ok || !plan.home) return fail(401, plan && !plan.ok ? plan.error : 'Sign in to AI Studio to continue.');
+  if (!plan || !plan.ok || !plan.home) return fail(401, plan && !plan.ok ? plan.error : `Sign in to ${brand.shortName} to continue.`);
   const home = plan.home;
 
   try {
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
       await reportPlanConnection(request, SIGNED_OUT).catch(() => false);
       return fail(
         403,
-        `${email} is already connected to another AI Studio account, and each AI account can belong to one person. It was disconnected here. Connect your own account. If it is yours, disconnect it on the other AI Studio account first.`,
+        `${email} is already connected to another ${brand.shortName} account, and each AI account can belong to one person. It was disconnected here. Connect your own account. If it is yours, disconnect it on the other ${brand.shortName} account first.`,
         { reason: 'ai_account_taken' }
       );
     }
@@ -112,6 +113,6 @@ export async function POST(request: NextRequest) {
     if (error instanceof PlanSignInError) return fail(400, error.message, { open: error.open });
     // Never the request body: only what failed
     console.error('[ai-plan]', action, 'failed:', action === 'code' ? '(details hidden)' : (error as Error)?.message);
-    return fail(500, 'Could not reach the AI program on the AI Studio server. Try again in a moment.');
+    return fail(500, `Could not reach the AI program on the ${brand.shortName} server. Try again in a moment.`);
   }
 }

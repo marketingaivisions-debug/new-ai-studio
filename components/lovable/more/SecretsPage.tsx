@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Info, KeyRound, Pencil, Plug, Plus, Sparkles, Trash2 } from 'lucide-react';
@@ -53,7 +54,7 @@ export default function SecretsPage() {
       const name = d.name.trim();
       if (!KEY_NAME.test(name)) return setError(`“${name || 'A secret without a name'}” can’t be used. Names have capital letters, numbers and _, for example MY_API_KEY.`);
       if (RESERVED_KEYS.test(name)) return setError(`${name} starts with a word the hosting keeps for itself. Choose another name.`);
-      if (KNOWN.has(name)) return setError(`${name} belongs to a service in Connectors. Connect it there, so AI Studio also knows how to use it.`);
+      if (KNOWN.has(name)) return setError(`${name} belongs to a service in Connectors. Connect it there, so ${brand.shortName} also knows how to use it.`);
       if (!d.value.trim()) return setError(`Enter a value for ${name}.`);
       if (name in values) return setError(`${name} is here twice.`);
       values[name] = d.value;
@@ -222,7 +223,7 @@ export default function SecretsPage() {
             </Card>
           )}
           <Note icon={<Info className="w-13 h-13" />}>
-            Values are stored encrypted with your site and can’t be read back: AI Studio keeps only the last 4 characters. Changes reach your live site the next time you publish.{' '}
+            Values are stored encrypted with your site and can’t be read back: {brand.shortName} keeps only the last 4 characters. Changes reach your live site the next time you publish.{' '}
             <button type="button" className="underline underline-offset-2 hover:text-[var(--lm-ink)]" onClick={() => ask('Add a server function to my app that ')}>
               <Sparkles className="inline w-11 h-11 -mt-2" /> Ask AI to use one
             </button>

@@ -7,6 +7,7 @@
  * Management API for that same project (run SQL, list tables, count users).
  */
 
+import { brand } from '@/config/brand';
 export const SUPABASE_HEADERS = {
   url: 'x-supabase-url',
   anonKey: 'x-supabase-anon-key',
@@ -76,7 +77,7 @@ export class SupabaseError extends Error {
 
 /** Runs SQL on the project through the Management API (requires the personal access token). */
 export async function runSql<T = Record<string, unknown>>(ctx: SupabaseContext, query: string): Promise<T[]> {
-  if (!ctx.accessToken) throw new SupabaseError('Add a Supabase access token under More, Cloud, Advanced settings to run SQL from AI Studio', 400);
+  if (!ctx.accessToken) throw new SupabaseError(`Add a Supabase access token under More, Cloud, Advanced settings to run SQL from ${brand.shortName}`, 400);
   let res: Response;
   try {
     res = await fetch(`${MGMT_API}/projects/${ctx.ref}/database/query`, {
@@ -168,7 +169,7 @@ Database:
 - Current public schema:
 ${schema}
 - To create or change tables, output SQL inside a <migration name="short_snake_case_name"> ... </migration> block
-  (outside any <file> block). AI Studio runs it on the project. Write idempotent SQL: "create table if not exists",
+  (outside any <file> block). ${brand.shortName} runs it on the project. Write idempotent SQL: "create table if not exists",
   "add column if not exists", "drop policy if exists" before "create policy".
 - ALWAYS enable Row Level Security on every new table and add policies. For per-user data add
   "user_id uuid references auth.users(id) on delete cascade default auth.uid()" and policies using auth.uid() = user_id.

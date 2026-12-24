@@ -1,3 +1,4 @@
+import { brand } from '@/config/brand';
 import { NextRequest, NextResponse } from 'next/server';
 import { isUserId, planHomeFor, plansOnServer } from '@/lib/ai/plan-homes';
 import { signOutPlan } from '@/lib/ai/plan-sign-in';
@@ -21,7 +22,7 @@ const fail = (status: number, error: string) => NextResponse.json({ success: fal
 export async function POST(request: NextRequest) {
   if (!plansOnServer()) return fail(404, 'AI plans don’t connect on this server, so there is nothing to sign out here.');
   const sb = authForRequest(request);
-  if (!sb) return fail(400, 'AI Studio sign-in is turned off.');
+  if (!sb) return fail(400, `${brand.shortName} sign-in is turned off.`);
 
   let userId: unknown;
   try {

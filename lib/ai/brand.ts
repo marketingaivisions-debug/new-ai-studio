@@ -8,6 +8,7 @@
  */
 
 /** Model families, by the start of the studio model id after "claude-". */
+import { brand } from '@/config/brand';
 const FAMILIES: { prefix: string; name: string }[] = [
   { prefix: 'claude-fable', name: 'AI Studio Max' },
   { prefix: 'claude-opus', name: 'AI Studio Pro' },
@@ -21,7 +22,7 @@ const FAMILIES: { prefix: string; name: string }[] = [
  */
 export function brandedStudioName(studioId: string, latest = true): string {
   const family = FAMILIES.find((f) => studioId.startsWith(f.prefix));
-  const name = family?.name ?? 'AI Studio';
+  const name = family?.name ?? brand.shortName;
   return latest ? name : `${name} (earlier)`;
 }
 

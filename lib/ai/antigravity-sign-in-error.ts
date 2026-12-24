@@ -1,5 +1,6 @@
 /** Why Google's Antigravity program ended a sign-in without signing in, told apart so a person knows what to do next */
 
+import { brand } from '@/config/brand';
 export type SignInFailure = 'network' | 'storage' | 'verify' | 'refused' | 'admin' | 'plan' | 'code' | 'unknown';
 
 const RULES: Array<[SignInFailure, RegExp, string]> = [
@@ -7,7 +8,7 @@ const RULES: Array<[SignInFailure, RegExp, string]> = [
   [
     'network',
     /network is unreachable|no route to host|connection (refused|reset|timed out)|cannot assign requested address|\bdial tcp\b|i\/o timeout|tls handshake|no such host|context deadline exceeded/i,
-    'AI Studio’s server could not reach Google to finish the sign-in. Your account and code are fine. Try again, and tell your admin if it keeps happening.',
+    `${brand.shortName}’s server could not reach Google to finish the sign-in. Your account and code are fine. Try again, and tell your admin if it keeps happening.`,
   ],
   [
     'code',
@@ -17,7 +18,7 @@ const RULES: Array<[SignInFailure, RegExp, string]> = [
   [
     'storage',
     /keyring|secret service|org\.freedesktop\.secrets|failed to (save|store|persist)/i,
-    'Google accepted the sign-in, but AI Studio’s server could not save it. Tell your admin.',
+    `Google accepted the sign-in, but ${brand.shortName}’s server could not save it. Tell your admin.`,
   ],
   [
     'admin',

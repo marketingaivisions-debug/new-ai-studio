@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { createContext, useContext } from 'react';
 import { Database, Loader2 } from 'lucide-react';
 import type { MoreKey } from '@/lib/cloud/more-client';
@@ -71,7 +72,7 @@ export function TurnOnCloud({ what }: { what: string }) {
         {what}{' '}
         {ownSupabase
           ? 'Your app keeps saving its own data in your Supabase project; Studio Cloud is only used for this part.'
-          : 'There is nothing to set up. It also turns on by itself the first time you ask AI Studio to build.'}
+          : `There is nothing to set up. It also turns on by itself the first time you ask ${brand.shortName} to build.`}
       </p>
       <button type="button" className="lm-btn lm-btn-dark !h-36 !px-16 mt-16" onClick={enableBackend} disabled={backendBusy}>
         {backendBusy ? <Loader2 className="w-14 h-14 animate-spin" /> : <Database className="w-14 h-14" />} Turn on Studio Cloud

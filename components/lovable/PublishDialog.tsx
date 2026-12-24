@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -364,7 +365,7 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
                       <Server className="w-14 h-14" /> Open hosting settings
                     </button>
                   ) : (
-                    !run.code && <div className="text-[12px] text-[var(--lm-ink-3)] mt-6">Tip: if this is an error in your app, ask AI Studio in the chat to fix it, then publish again.</div>
+                    !run.code && <div className="text-[12px] text-[var(--lm-ink-3)] mt-6">Tip: if this is an error in your app, ask {brand.shortName} in the chat to fix it, then publish again.</div>
                   )}
                 </div>
               )}

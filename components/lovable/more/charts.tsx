@@ -13,7 +13,7 @@ import { Card, niceDay, TD, TH } from './ui';
 
 // Checked on the card colour for contrast and colour blindness. The order is fixed, and a colour
 // belongs to a thing (a page, a source): it keeps it when the dates change.
-export const COLORS = ['#8b5cf6', '#0ea5b7', '#d97706', '#db2777', '#4d7c0f', '#3b82f6'];
+export const COLORS = ['#3b82f6', '#0ea5b7', '#d97706', '#db2777', '#4d7c0f', '#8b5cf6'];
 export const OTHER = '#6b7080';
 
 /** Gives every name a colour it keeps while the page is open. "Other" is always grey. */

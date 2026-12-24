@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/config/brand';
 import { ClipboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { ArrowUp, ChevronRight, ImagePlus, Images, Link2, ListPlus, Loader2, MousePointerClick, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -16,7 +17,7 @@ export default function PromptComposer({
   value,
   onChange,
   onSubmit,
-  placeholder = 'Ask AI Studio to build…',
+  placeholder = `Ask ${brand.shortName} to build…`,
   disabled = false,
   busy = false,
   model,
@@ -431,7 +432,7 @@ export default function PromptComposer({
           onClick={go}
           disabled={!canSend && !canQueue}
           aria-label={canQueue ? 'Keep for later' : busy ? 'Working' : 'Send'}
-          title={canQueue ? 'Keep for later: you send it yourself when AI Studio is done' : busy ? 'AI Studio is working… type your next message and keep it for later' : 'Send'}
+          title={canQueue ? `Keep for later: you send it yourself when ${brand.shortName} is done` : busy ? `${brand.shortName} is working… type your next message and keep it for later` : 'Send'}
         >
           {canQueue ? <ListPlus className="w-16 h-16" strokeWidth={2.25} /> : busy ? <Square className="w-12 h-12 fill-current" /> : <ArrowUp className="w-16 h-16" strokeWidth={2.5} />}
         </button>
