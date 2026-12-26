@@ -15,7 +15,8 @@ import { previewPath, type PreviewRecord } from './store';
  */
 
 const CDN = (process.env.AI_STUDIO_PACKAGE_CDN || 'https://esm.sh').replace(/\/+$/, '');
-const TAILWIND = process.env.AI_STUDIO_TAILWIND_CDN || 'https://cdn.tailwindcss.com/3.4.17';
+/** Served by AI Studio itself: some internet providers can't find cdn.tailwindcss.com. Made by scripts/build-preview-styles.mjs */
+const TAILWIND = '/preview-tools/tailwind-3.4.17.js';
 const TAILWIND_PLUGINS = ['forms', 'typography', 'aspect-ratio', 'container-queries'];
 
 const CODE_EXTS = ['.jsx', '.tsx', '.js', '.ts', '.mjs', '.cjs', '.json', '.css'];
@@ -341,7 +342,6 @@ ${names.map((n) => `export const ${n} = Missing;`).join('\n')}`,
   }
 
   const tw = tailwindConfigScript(files);
-  const twUrl = `${TAILWIND}${tw.plugins.length ? `?plugins=${tw.plugins.join(',')}` : ''}`;
   // External stylesheet imports (web fonts) must come first, outside Tailwind's own processing
   const cssImports: string[] = [];
   css = css.replace(/@import\s+(?:url\()?\s*["']?(https?:\/\/[^"')\s]+)["']?\s*\)?[^;]*;/g, (_m, url) => {
@@ -355,7 +355,7 @@ ${names.map((n) => `export const ${n} = Missing;`).join('\n')}`,
     `<script>${escapeScript(shimScript(id, publicFiles))}</script>`,
     `<script type="importmap">${escapeScript(JSON.stringify({ imports }))}</script>`,
     `<script>${escapeScript(failScript)}</script>`,
-    `<script src="${escapeHtml(twUrl)}"></script>`,
+    `<script src="${TAILWIND}" data-plugins="${tw.plugins.join(',')}"></script>`,
     tw.script ? `<script>${escapeScript(tw.script)}\nif (window.__aiStudioTailwind && window.tailwind) { try { tailwind.config = window.__aiStudioTailwind; } catch (e) {} }</script>` : '',
     ...cssImports,
     `<style type="text/tailwindcss">${css.replace(/<\/style/gi, '<\\/style')}</style>`,

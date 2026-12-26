@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'crypto';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+import { freeDiskSpace } from '@/lib/server/disk-space';
 
 /**
  * The files of each live preview, kept by AI Studio itself (no outside preview service).
@@ -43,13 +44,55 @@ export function serverPreviewUrl(url: string) {
   return `http://127.0.0.1:${process.env.PORT || 3000}${url}`;
 }
 
-function dataDir() {
-  return path.join(process.env.AI_STUDIO_DATA_DIR || path.join(os.tmpdir(), 'ai-studio'), 'previews');
+const dataRoot = () => process.env.AI_STUDIO_DATA_DIR || path.join(os.tmpdir(), 'ai-studio');
+const dataDir = () => path.join(dataRoot(), 'previews');
+/** Used while the lasting disk is full: previews kept here work until the server restarts */
+const spareDir = () => path.join(os.tmpdir(), 'ai-studio-spare', 'previews');
+const nameOf = (id: string) => `${id}.json`;
+
+/** Writes a whole file or nothing, so a full disk never leaves half a preview behind */
+async function writeWhole(dir: string, name: string, text: string) {
+  await fs.mkdir(dir, { recursive: true });
+  const tmp = path.join(dir, `${name}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
+  try {
+    await fs.writeFile(tmp, text);
+    await fs.rename(tmp, path.join(dir, name));
+  } catch (e) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw e;
+  }
 }
-const fileOf = (id: string) => path.join(dataDir(), `${id}.json`);
+
+async function keep(name: string, text: string) {
+  try {
+    await writeWhole(dataDir(), name, text);
+    await fs.rm(path.join(spareDir(), name), { force: true }).catch(() => {});
+  } catch (e) {
+    console.warn('[preview] the lasting disk could not keep a preview, using the spare one:', (e as Error).message);
+    if ((e as NodeJS.ErrnoException).code === 'ENOSPC') cleanDisk(60_000);
+    await writeWhole(spareDir(), name, text);
+  }
+}
+
+/** The newest copy of a kept file, and where it is */
+async function readKept(name: string): Promise<{ file: string; text: string } | null> {
+  const copies = await Promise.all(
+    [dataDir(), spareDir()].map(async (dir) => {
+      const file = path.join(dir, name);
+      const at = await fs.stat(file).then((s) => s.mtimeMs, () => -1);
+      return { file, at };
+    }),
+  );
+  for (const { file, at } of copies.sort((a, b) => b.at - a.at)) {
+    if (at < 0) continue;
+    const text = await fs.readFile(file, 'utf8').catch(() => '');
+    if (text.trim()) return { file, text };
+  }
+  return null;
+}
 
 // On globalThis: every route bundle in this server process sees the same previews
-type Store = { records: Map<string, PreviewRecord>; timers: Map<string, ReturnType<typeof setTimeout>>; lastCleanup: number };
+type Store = { records: Map<string, PreviewRecord>; timers: Map<string, ReturnType<typeof setTimeout>>; lastCleanup: number; lastDiskClean?: number };
 const shared = globalThis as typeof globalThis & { __aiStudioPreviews?: Store };
 const store: Store = (shared.__aiStudioPreviews ??= { records: new Map(), timers: new Map(), lastCleanup: 0 });
 
@@ -87,12 +130,14 @@ function scheduleSave(rec: PreviewRecord) {
   store.timers.set(rec.id, timer);
 }
 
-async function saveNow(rec: PreviewRecord) {
-  await fs.mkdir(dataDir(), { recursive: true });
-  const target = fileOf(rec.id);
-  const tmp = `${target}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify({ version: rec.version, owner: rec.owner, files: Object.fromEntries(rec.files) }));
-  await fs.rename(tmp, target);
+const saveNow = (rec: PreviewRecord) => keep(nameOf(rec.id), JSON.stringify({ version: rec.version, owner: rec.owner, files: Object.fromEntries(rec.files) }));
+
+/** Clears leftovers from the lasting disk, at most once in `every` */
+function cleanDisk(every: number) {
+  const now = Date.now();
+  if (now - (store.lastDiskClean ?? 0) < every) return;
+  store.lastDiskClean = now;
+  void freeDiskSpace(dataRoot());
 }
 
 /** Forgets previews in memory that nobody used for a while, and old ones on disk */
@@ -104,14 +149,17 @@ function tidy() {
   if (now - store.lastCleanup < 3600_000) return;
   store.lastCleanup = now;
   void (async () => {
-    try {
-      for (const name of await fs.readdir(dataDir())) {
-        if (!/^pv[0-9a-f]{30}\.json$/.test(name)) continue;
-        const full = path.join(dataDir(), name);
-        const { mtimeMs } = await fs.stat(full);
-        if (now - mtimeMs > KEEP_ON_DISK_MS && !store.records.has(name.slice(0, -5))) await fs.rm(full, { force: true });
-      }
-    } catch {}
+    for (const dir of [dataDir(), spareDir()]) {
+      try {
+        for (const name of await fs.readdir(dir)) {
+          if (!/^pv[0-9a-f]{30}\.json$/.test(name)) continue;
+          const full = path.join(dir, name);
+          const { mtimeMs } = await fs.stat(full);
+          if (now - mtimeMs > KEEP_ON_DISK_MS && !store.records.has(name.slice(0, -5))) await fs.rm(full, { force: true });
+        }
+      } catch {}
+    }
+    cleanDisk(6 * 3600_000);
   })();
 }
 
@@ -133,7 +181,9 @@ export async function loadPreview(id: string): Promise<PreviewRecord | null> {
     return known;
   }
   try {
-    const raw = JSON.parse(await fs.readFile(fileOf(id), 'utf8')) as { version?: number; owner?: string | null; files?: Record<string, string> };
+    const kept = await readKept(nameOf(id));
+    if (!kept) return null;
+    const raw = JSON.parse(kept.text) as { version?: number; owner?: string | null; files?: Record<string, string> };
     const files = new Map<string, string>();
     for (const [k, v] of Object.entries(raw.files || {})) if (typeof v === 'string') files.set(k, v);
     const rec: PreviewRecord = { id, owner: raw.owner ?? null, files, version: (raw.version || 1) + 1, touched: Date.now() };
@@ -142,7 +192,7 @@ export async function loadPreview(id: string): Promise<PreviewRecord | null> {
     if (again) return again;
     store.records.set(id, rec);
     // Marks it as used, so the clean-up of old previews keeps it
-    void fs.utimes(fileOf(id), new Date(), new Date()).catch(() => {});
+    void fs.utimes(kept.file, new Date(), new Date()).catch(() => {});
     return rec;
   } catch {
     return null;
@@ -173,19 +223,19 @@ export function deletePreviewFile(rec: PreviewRecord, filePath: string) {
 }
 
 // Each person's latest preview, so it can be handed back to them after the server restarts
-const ownerFile = (owner: string) => path.join(dataDir(), `owner-${createHash('sha256').update(owner).digest('hex').slice(0, 32)}.txt`);
+const ownerFile = (owner: string) => `owner-${createHash('sha256').update(owner).digest('hex').slice(0, 32)}.txt`;
 
 export async function rememberOwnerPreview(owner: string, id: string) {
   try {
-    await fs.mkdir(dataDir(), { recursive: true });
-    await fs.writeFile(ownerFile(owner), id);
+    await keep(ownerFile(owner), id);
   } catch {}
 }
 
 /** This person's latest preview, if it is still on the server and is theirs */
 export async function ownerPreview(owner: string): Promise<PreviewRecord | null> {
   try {
-    const id = (await fs.readFile(ownerFile(owner), 'utf8')).trim();
+    const id = (await readKept(ownerFile(owner)))?.text.trim();
+    if (!id) return null;
     const rec = await loadPreview(id);
     return rec && rec.owner === owner ? rec : null;
   } catch {
