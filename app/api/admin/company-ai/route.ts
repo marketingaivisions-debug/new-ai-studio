@@ -16,7 +16,8 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Company AI, for Admin → AI setup (lib/ai/company-ai-server.ts). One model, AI STUDIO CORE.
- * GET: its status, the two models with their prices, and the people with usage or their own limits.
+ * GET: its status, the two models with their prices, and every approved account with its use, limits and
+ * whether it can use AI STUDIO CORE now.
  * GET ?person=<id>: that person's usage by hour (last 24 hours) and by day (last 31 days), and their payments.
  * POST { action: 'save_primary' | 'save_backup', key }: checks a key, encrypts it here and saves only the ciphertext.
  * POST { action: 'test', which }: checks a saved key again.
@@ -100,6 +101,7 @@ async function readStatus(sb: SupabaseClient) {
       primary_readable: deepseek_ciphertext && ready ? decryptKey(deepseek_ciphertext) !== null : null,
       backup_readable: backup_ciphertext && ready ? decryptKey(backup_ciphertext) !== null : null,
       people: Array.isArray(people.data) ? people.data : [],
+      people_error: people.error?.message ?? null,
       tiers: tierInfo(backupModels),
       peak_now: isPeakTime(),
     },

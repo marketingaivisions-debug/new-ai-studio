@@ -3,8 +3,9 @@
 import { brand } from '@/config/brand';
 import { Fragment, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Calculator, Check, Download, Loader2, RefreshCw, Trash2, UserPlus } from 'lucide-react';
+import { Calculator, Check, Download, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { COMPANY_AI_NAME, formatTokens } from '@/lib/ai/company-ai';
+import { downloadCsv as saveCsv } from '@/lib/cloud/more-client';
 
 type Prices = { input: number; output: number; cacheHit?: number };
 
@@ -25,6 +26,8 @@ type Person = {
   email: string;
   full_name: string | null;
   role: string;
+  /** Whether they can use it now, or what stops them; left out by a database without the newest migration */
+  access?: 'ok' | 'not_approved' | 'ai_paused' | 'plan_needed' | 'trial_ended';
   tokens_window: number;
   tokens_month: number;
   payg_tokens_month: number;
@@ -81,6 +84,8 @@ type Status = {
   encryptionEnv: string;
   peak_now?: boolean;
   people: Person[];
+  /** The list of people could not be read */
+  people_error?: string | null;
   tiers: Tier[];
 };
 
@@ -299,9 +304,14 @@ const card = 'rounded-[12px] border border-[var(--lm-line)] p-18 space-y-18';
 const h3 = 'text-[15px] font-semibold text-[var(--lm-ink)]';
 const note = 'text-[12px] leading-[18px] text-[var(--lm-ink-3)]';
 
-/** Rows of a CSV file; values with commas or quotes are quoted */
-const csv = (rows: (string | number)[][]) =>
-  rows.map((r) => r.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c))).join(',')).join('\n');
+/** What the People table says about each person */
+const ACCESS: Record<NonNullable<Person['access']>, string> = {
+  ok: 'Can use it',
+  not_approved: 'Account not approved',
+  ai_paused: 'AI is paused',
+  plan_needed: 'Needs a plan',
+  trial_ended: 'Free trial ended',
+};
 
 /**
  * Admin → AI setup: company AI. AI STUDIO CORE runs on the company's main key. A backup
@@ -313,6 +323,7 @@ export default function CompanyAiAdminCard() {
   const [status, setStatus] = useState<Status | null>(null);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
   const [primaryKey, setPrimaryKey] = useState('');
   const [backupKey, setBackupKey] = useState('');
@@ -323,9 +334,6 @@ export default function CompanyAiAdminCard() {
   const [teamMonthInput, setTeamMonthInput] = useState('');
   const [budgetInput, setBudgetInput] = useState('');
   const [paygInput, setPaygInput] = useState('');
-
-  const [addEmail, setAddEmail] = useState('');
-  const [addCap, setAddCap] = useState('');
 
   const [calcTokens, setCalcTokens] = useState('1M');
 
@@ -340,6 +348,7 @@ export default function CompanyAiAdminCard() {
 
   const apply = (s: Status) => {
     setStatus(s);
+    setUpdatedAt(new Date());
     setWindowInput(toInput(s.window_tokens));
     setMonthInput(toInput(s.monthly_tokens));
     setTeamWindowInput(toInput(s.team_window_tokens));
@@ -354,6 +363,19 @@ export default function CompanyAiAdminCard() {
       apply(r.status);
       setLoadError('');
     } else setLoadError(r.error || "Couldn't read company AI.");
+  };
+
+  /** New numbers from the server. What is typed in the boxes above and not saved yet stays. */
+  const refresh = async () => {
+    setBusy('refresh');
+    const r = await call('GET');
+    setBusy(null);
+    if (!r.status || r.error) return toast.error(r.error || "Couldn't read company AI.");
+    setStatus(r.status);
+    setDetail(null);
+    if (r.status.people_error) return toast.error(`Couldn't read the list of people: ${r.status.people_error}`);
+    setUpdatedAt(new Date());
+    toast.success('Up to date.');
   };
 
   useEffect(() => {
@@ -440,32 +462,6 @@ export default function CompanyAiAdminCard() {
       enabled === status?.payg_enabled ? 'Price saved.' : enabled ? 'Pay-per-use is on.' : 'Pay-per-use is off.');
   };
 
-  const addPayg = async () => {
-    const email = addEmail.trim();
-    if (!/^[^\s@]+@[^\s@]+$/.test(email)) return toast.error("Enter the person's email.");
-    const cap = dollarsIn(addCap);
-    if (cap !== null && !(cap >= 1)) return toast.error('The credit limit is a number of dollars, at least 1. Leave it empty for none.');
-    const ok = await run('add-payg', 'POST', { action: 'person_payg', email, allowed: true, capUsd: cap }, '', `${email} may now use pay-per-use.`);
-    if (ok) {
-      setAddEmail('');
-      setAddCap('');
-    }
-  };
-
-  const addOwnLimits = async () => {
-    const email = addEmail.trim();
-    if (!/^[^\s@]+@[^\s@]+$/.test(email)) return toast.error("Enter the person's email.");
-    const ok = await run('add-own', 'POST', {
-      action: 'person', email, custom: true,
-      windowTokens: status?.window_tokens ?? null, monthlyTokens: status?.monthly_tokens ?? null,
-    }, '', `${email} now has their own limits. Change them under Manage.`);
-    if (ok) {
-      setAddEmail('');
-      setAddCap('');
-      setEditing(null);
-    }
-  };
-
   const openPerson = (p: Person) => {
     if (editing === p.email) return setEditing(null);
     setEditing(p.email);
@@ -519,22 +515,35 @@ export default function CompanyAiAdminCard() {
 
   const downloadCsv = () => {
     if (!status) return;
-    const rows: (string | number)[][] = [[
-      'Email', 'Role', 'Tokens last 8 hours', 'Tokens this month (included)', 'Pay-per-use tokens this month',
+    const header = [
+      'Email', 'Name', 'Role', 'Access', 'Tokens last 8 hours', 'Tokens this month (included)', 'Pay-per-use tokens this month',
       'Billed this month ($)', 'Cost to company this month ($)', 'Owes ($)', 'Builds this month', '8-hour limit', 'Monthly limit',
       'Own limits', 'Pay-per-use allowed', 'Credit limit ($)', 'Last used',
-    ]];
-    for (const p of status.people) {
-      rows.push([
-        p.email, p.role, n(p.tokens_window), n(p.tokens_month), n(p.payg_tokens_month), n(p.payg_month).toFixed(2),
-        n(p.cost_month).toFixed(4), n(p.owed).toFixed(2), n(p.builds_month), p.window_tokens ?? 'none', p.monthly_tokens ?? 'none',
-        p.custom ? 'yes' : 'no', p.payg_allowed ? 'yes' : 'no', p.payg_cap_usd ?? 'none', p.last_used_at ?? '',
-      ]);
-    }
-    const url = URL.createObjectURL(new Blob([csv(rows)], { type: 'text/csv' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: `ai-studio-usage-${new Date().toISOString().slice(0, 7)}.csv` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    ];
+    const rows = status.people.map((p) => [
+      p.email, p.full_name ?? '', p.role, p.access ? ACCESS[p.access] : '', n(p.tokens_window), n(p.tokens_month), n(p.payg_tokens_month),
+      n(p.payg_month).toFixed(2), n(p.cost_month).toFixed(4), n(p.owed).toFixed(2), n(p.builds_month), p.window_tokens ?? 'none', p.monthly_tokens ?? 'none',
+      p.custom ? 'yes' : 'no', p.payg_allowed ? 'yes' : 'no', p.payg_cap_usd ?? 'none', p.last_used_at ?? '',
+    ]);
+    const name = `ai-studio-usage-${new Date().toISOString().slice(0, 10)}`;
+    saveCsv(name, header, rows);
+    // A page can't tell whether the browser kept the file (some block downloads without a word), so there is another way
+    toast.success(`${name}.csv should be in your Downloads folder.`, {
+      description: "Can't find it? Copy the list and paste it into Excel or Google Sheets.",
+      duration: 12_000,
+      action: {
+        label: 'Copy list',
+        onClick: () => {
+          // Tabs and new lines are what a spreadsheet splits a paste on; a leading ' keeps text from running as a formula
+          const cell = (v: unknown) => String(v).replace(/[\t\r\n]+/g, ' ').replace(/^(?=[=+\-@])/, "'");
+          const text = [header, ...rows].map((r) => r.map(cell).join('\t')).join('\n');
+          Promise.resolve(navigator.clipboard?.writeText(text) ?? Promise.reject()).then(
+            () => toast.success('List copied.'),
+            () => toast.error("Your browser didn't allow copying."),
+          );
+        },
+      },
+    });
   };
 
   if (!status) {
@@ -550,6 +559,10 @@ export default function CompanyAiAdminCard() {
   }
 
   const tiers = status.tiers.filter(Boolean);
+  const people = status.people;
+  const canUse = status.enabled ? people.filter((p) => !p.access || p.access === 'ok').length : 0;
+  /** Pay-per-use is hidden while it is off and nobody has it or owes anything: "Not allowed" there read as "can't use the AI" */
+  const showPayg = status.payg_enabled || people.some((p) => p.payg_allowed || n(p.owed) > 0);
   const anyKey = status.primary_connected || status.backup_connected;
   const keyUnreadable = (status.primary_connected && status.primary_readable === false) || (status.backup_connected && status.backup_readable === false);
 
@@ -587,7 +600,8 @@ export default function CompanyAiAdminCard() {
       <header>
         <h2 className="text-[22px] font-semibold text-[var(--lm-ink)]">{COMPANY_AI_NAME}</h2>
         <p className="mt-8 text-[13px] leading-[20px] text-[var(--lm-ink-2)] max-w-[680px]">
-          Your company&apos;s AI, for everyone in {brand.shortName}. New people start with it, and it needs no account or key. Each
+          Your company&apos;s AI, for everyone in {brand.shortName}. Everyone whose account is approved can use it right
+          away: nobody has to be added, and it needs no account or key of their own. Each
           person has a limit for any 8 hours and one for each month, and you can also limit everyone together and stop
           spending at a set amount each month. With plans on, customers follow their plan&apos;s limits instead (Plans &amp;
           payments); the limits here are for everyone else. People who reach a limit can go on only on pay-per-use, if you allow it.
@@ -796,7 +810,8 @@ export default function CompanyAiAdminCard() {
           <span className={`text-[12px] ${status.payg_enabled ? 'text-[var(--lm-ok-ink,#15803d)]' : 'text-[var(--lm-ink-3)]'}`}>{status.payg_enabled ? 'On' : 'Off'}</span>
         </div>
         <p className={note}>
-          Lets the people you add below keep building after they reach a limit. Their extra tokens are billed at this
+          Off means nobody pays and everyone stops at their limit. When it is on, a Pay-per-use column under People lets you
+          choose who may keep building after they reach a limit. Their extra tokens are billed at this
           price and added to what they owe. With a credit limit they stop when they owe that much, until you record their
           payment. Taking the money is done outside {brand.shortName}.
         </p>
@@ -855,31 +870,6 @@ export default function CompanyAiAdminCard() {
             </button>
           )}
           {!status.payg_enabled && !(paygPriceTyped > 0) && <span className={note}>Set a price above $0 to turn it on.</span>}
-        </div>
-
-        <div className="space-y-8 pt-14 border-t border-[var(--lm-line)]">
-          <div className="text-[13px] font-medium text-[var(--lm-ink)]">Add a person</div>
-          <div className={note}>Anyone with an {brand.shortName} account, by their email. They show up under People, where you can change or remove this.</div>
-          <div className="flex flex-wrap gap-8 items-center">
-            <input
-              type="email"
-              value={addEmail}
-              onChange={(e) => setAddEmail(e.target.value)}
-              placeholder="name@company.com"
-              aria-label="Email of the person to add"
-              className={`${field} min-w-[220px] flex-1`}
-            />
-            <span className="text-[13px] text-[var(--lm-ink-2)]">Credit limit $</span>
-            <input value={addCap} onChange={(e) => setAddCap(e.target.value)} inputMode="decimal" placeholder="None" aria-label="Credit limit in dollars" className={`${field} w-[100px]`} />
-            <button type="button" className={primaryButton} disabled={busy !== null} onClick={addPayg}>
-              <UserPlus className="inline w-14 h-14 mr-6" />
-              Allow pay-per-use
-            </button>
-            <button type="button" className={button} disabled={busy !== null} onClick={addOwnLimits}>
-              Give own limits
-            </button>
-          </div>
-          {!status.payg_enabled && <div className={note}>People you add can use pay-per-use once it is turned on above.</div>}
         </div>
 
         <div className="grid gap-8 sm:grid-cols-3 text-[12px] text-[var(--lm-ink-2)] pt-8">
@@ -1013,41 +1003,57 @@ export default function CompanyAiAdminCard() {
       {/* People */}
       <section className="rounded-[12px] border border-[var(--lm-line)] p-18">
         <div className="flex items-center justify-between mb-10 gap-8 flex-wrap">
-          <h3 className={h3}>People</h3>
-          <div className="flex gap-8">
-            <button type="button" className={button} onClick={downloadCsv} disabled={status.people.length === 0}>
+          <div>
+            <h3 className={h3}>People</h3>
+            <p className={`${note} mt-2`}>
+              {people.length} {people.length === 1 ? 'person' : 'people'}, {canUse} can use {COMPANY_AI_NAME} now. Approved accounts are here by themselves.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-8">
+            {updatedAt && <span className="text-[11px] text-[var(--lm-ink-3)]">Updated {updatedAt.toLocaleTimeString()}</span>}
+            <button type="button" className={button} onClick={downloadCsv} disabled={people.length === 0}>
               <Download className="inline w-12 h-12 mr-6" />
               Download CSV
             </button>
-            <button type="button" className={button} onClick={load} disabled={busy !== null}>
-              <RefreshCw className="inline w-12 h-12 mr-6" />
-              Refresh
+            <button type="button" className={button} onClick={refresh} disabled={busy !== null}>
+              <RefreshCw className={`inline w-12 h-12 mr-6 ${busy === 'refresh' ? 'animate-spin' : ''}`} />
+              {busy === 'refresh' ? 'Refreshing…' : 'Refresh'}
             </button>
           </div>
         </div>
-        {status.people.length === 0 ? (
-          <p className="text-[13px] text-[var(--lm-ink-3)]">Nobody has used company AI this month yet. Add someone under Pay-per-use to give them pay-per-use or their own limits.</p>
+        {people.length === 0 ? (
+          <p className="text-[13px] text-[var(--lm-ink-3)]">{status.people_error ? `Couldn’t read the list of people: ${status.people_error}` : 'No approved accounts yet.'}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-[13px] text-left">
               <thead className="text-[11px] uppercase tracking-[0.04em] text-[var(--lm-ink-3)]">
                 <tr>
                   <th className="py-8 pr-12 font-medium">Person</th>
+                  <th className="py-8 pr-12 font-medium">{COMPANY_AI_NAME}</th>
                   <th className="py-8 pr-12 font-medium">Last 8 hours</th>
                   <th className="py-8 pr-12 font-medium">This month</th>
                   <th className="py-8 pr-12 font-medium">Cost to you</th>
-                  <th className="py-8 pr-12 font-medium">Pay-per-use</th>
-                  <th className="py-8 pr-12 font-medium">Owes</th>
+                  {showPayg && <th className="py-8 pr-12 font-medium">Pay-per-use</th>}
+                  {showPayg && <th className="py-8 pr-12 font-medium">Owes</th>}
                   <th className="py-8 font-medium" />
                 </tr>
               </thead>
               <tbody>
-                {status.people.map((p) => (
+                {people.map((p) => (
                   <Fragment key={p.id}>
                     <tr className="border-t border-[var(--lm-line)]">
                       <td className="py-10 pr-12">
                         <div className="text-[var(--lm-ink)]">{p.email}</div>
-                        <div className="text-[11px] text-[var(--lm-ink-3)]">{p.role === 'super_admin' ? 'Super Admin, no limit' : p.custom ? 'Own limits' : 'Everyone’s limits'} · used {ago(p.last_used_at)}</div>
+                        <div className="text-[11px] text-[var(--lm-ink-3)]">{p.role === 'super_admin' ? 'Super Admin, no limit' : p.custom ? 'Own limits' : 'Everyone’s limits'} · {p.last_used_at ? `used ${ago(p.last_used_at)}` : 'not used yet'}</div>
+                      </td>
+                      <td className="py-10 pr-12">
+                        {!status.enabled ? (
+                          <span className="text-[var(--lm-ink-3)]">Off for everyone</span>
+                        ) : !p.access || p.access === 'ok' ? (
+                          <span className="inline-flex items-center gap-6 whitespace-nowrap text-[var(--lm-ok-ink,#15803d)]"><Check className="w-12 h-12" /> {ACCESS.ok}</span>
+                        ) : (
+                          <span className="whitespace-nowrap text-[var(--lm-warn-ink,#b45309)]">{ACCESS[p.access]}</span>
+                        )}
                       </td>
                       <td className="py-10 pr-12 min-w-[110px]">
                         {formatTokens(n(p.tokens_window))}
@@ -1061,7 +1067,7 @@ export default function CompanyAiAdminCard() {
                         {n(p.payg_tokens_month) > 0 && <div className="text-[11px] text-[var(--lm-ink-3)]">+{formatTokens(n(p.payg_tokens_month))} pay-per-use</div>}
                       </td>
                       <td className="py-10 pr-12">{money(p.cost_month)}</td>
-                      <td className="py-10 pr-12">
+                      {showPayg && <td className="py-10 pr-12">
                         <button type="button" className={button} onClick={() => togglePayg(p)} disabled={busy !== null} aria-pressed={p.payg_allowed}>
                           {p.payg_allowed ? (
                             <span className="inline-flex items-center gap-6"><Check className="w-12 h-12" /> Allowed</span>
@@ -1070,8 +1076,8 @@ export default function CompanyAiAdminCard() {
                           )}
                         </button>
                         {p.payg_allowed && p.payg_cap_usd != null && <div className="text-[11px] text-[var(--lm-ink-3)] mt-2">Credit limit {money(p.payg_cap_usd)}</div>}
-                      </td>
-                      <td className="py-10 pr-12">{money(p.owed)}</td>
+                      </td>}
+                      {showPayg && <td className="py-10 pr-12">{money(p.owed)}</td>}
                       <td className="py-10">
                         <button type="button" className={button} onClick={() => openPerson(p)}>
                           {editing === p.email ? 'Close' : 'Manage'}
@@ -1080,7 +1086,7 @@ export default function CompanyAiAdminCard() {
                     </tr>
                     {editing === p.email && (
                       <tr>
-                        <td colSpan={7} className="pb-18">
+                        <td colSpan={showPayg ? 8 : 6} className="pb-18">
                           <div className="rounded-[10px] bg-[var(--lm-chip)] p-16 space-y-16">
                             <label className="flex items-center gap-8 text-[13px] text-[var(--lm-ink)]">
                               <input type="checkbox" checked={editCustom} onChange={(e) => setEditCustom(e.target.checked)} />
@@ -1120,7 +1126,7 @@ export default function CompanyAiAdminCard() {
                               </button>
                             </div>
 
-                            {p.payg_allowed && (
+                            {showPayg && p.payg_allowed && (
                               <div className="space-y-8 pt-8 border-t border-[var(--lm-line)]">
                                 <div className="text-[13px] font-medium text-[var(--lm-ink)]">Credit limit</div>
                                 <div className="text-[12px] text-[var(--lm-ink-3)]">They stop when they owe this much, until you record a payment. Empty: no limit.</div>
@@ -1134,7 +1140,7 @@ export default function CompanyAiAdminCard() {
                               </div>
                             )}
 
-                            <div className="space-y-8 pt-8 border-t border-[var(--lm-line)]">
+                            {showPayg && <div className="space-y-8 pt-8 border-t border-[var(--lm-line)]">
                               <div className="text-[13px] font-medium text-[var(--lm-ink)]">Record a payment</div>
                               <div className="text-[12px] text-[var(--lm-ink-3)]">Owes {money(p.owed)} for pay-per-use. Enter what you received.</div>
                               <div className="flex flex-wrap gap-8">
@@ -1149,7 +1155,7 @@ export default function CompanyAiAdminCard() {
                                   </button>
                                 )}
                               </div>
-                            </div>
+                            </div>}
 
                             {detail?.id === p.id && (
                               <div className="space-y-12 pt-8 border-t border-[var(--lm-line)] text-[12px] text-[var(--lm-ink-2)]">
