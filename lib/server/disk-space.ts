@@ -2,8 +2,8 @@
  * Keeps the server's lasting disk (AI_STUDIO_DATA_DIR, a small Railway volume) from filling up. When it is full, previews
  * are lost at every restart and AI sign-ins can't be saved.
  *
- * Only leftovers are removed: half-written preview files, and old files in the folders where the AI programs keep caches
- * and logs. Sign-ins and settings are never touched. What takes the room is written to the server's log.
+ * Only leftovers are removed: half-written preview files, old files in the folders where the AI programs keep caches and
+ * logs, and Antigravity's copies of finished runs. Sign-ins and settings are never touched. What takes the room is written to the server's log.
  */
 import type { Dirent } from 'fs';
 import { promises as fs } from 'fs';
@@ -12,6 +12,14 @@ import path from 'path';
 const HOUR = 3600_000;
 /** Folders of an AI program that only hold things it can make again */
 const DISPOSABLE = new Set(['.cache', '.claude/debug', '.claude/shell-snapshots', '.codex/log', '.codex/logs', '.npm/_cacache', '.npm/_logs']);
+
+/** One folder per person in each of these */
+const PLAN_FOLDERS = ['ai-plans', 'codex-plans', 'antigravity-plans'];
+/**
+ * Antigravity keeps a copy of every run, whole prompt and answer included. AI Studio starts each run fresh and never opens
+ * an old one (streamWithAntigravity), and no run lasts an hour.
+ */
+const FINISHED_RUNS = ['.gemini/antigravity-cli/conversations', '.gemini/antigravity-cli/brain'];
 
 /** Sign-ins are tiny files: only big ones are worth removing, and never one whose name sounds like a sign-in */
 const MIN_BYTES = 100 * 1024;
@@ -31,6 +39,23 @@ async function removeOld(dir: string, age: number): Promise<number> {
       const s = await fs.lstat(full).catch(() => null);
       if (s && s.size >= MIN_BYTES && Date.now() - s.mtimeMs > age && (await fs.rm(full, { force: true }).then(() => true, () => false))) freed += s.size;
     }
+  }
+  return freed;
+}
+
+/** Empties a folder of everything nobody changed for `age` (a link itself goes, never its target) */
+async function empty(dir: string, age: number): Promise<number> {
+  let freed = 0;
+  for (const e of await entries(dir)) {
+    const full = path.join(dir, e.name);
+    const s = await fs.lstat(full).catch(() => null);
+    const old = !!s && Date.now() - s.mtimeMs > age;
+    if (e.isDirectory()) {
+      freed += await empty(full, age);
+      if (old) await fs.rmdir(full).catch(() => {}); // Only goes when nothing is left in it
+      continue;
+    }
+    if (s && old && (await fs.rm(full, { force: true }).then(() => true, () => false))) freed += s.size;
   }
   return freed;
 }
@@ -80,10 +105,13 @@ async function clean(root: string) {
     const s = await fs.lstat(full).catch(() => null);
     if (s && Date.now() - s.mtimeMs > 600_000 && (await fs.rm(full, { force: true }).then(() => true, () => false))) freed += s.size;
   }
-  const plans = path.join(root, 'ai-plans');
-  for (const e of await entries(plans)) {
-    if (!e.isDirectory() || !/^[0-9a-f]{32}$/.test(e.name)) continue;
-    for (const dir of await disposableIn(path.join(plans, e.name))) freed += await removeOld(dir, 24 * HOUR);
+  for (const kind of PLAN_FOLDERS) {
+    for (const e of await entries(path.join(root, kind))) {
+      if (!e.isDirectory() || !/^[0-9a-f]{32}(\.previous)?$/.test(e.name)) continue;
+      const home = path.join(root, kind, e.name);
+      for (const dir of await disposableIn(home)) freed += await removeOld(dir, 24 * HOUR);
+      if (kind === 'antigravity-plans') for (const dir of FINISHED_RUNS) freed += await empty(path.join(home, dir), HOUR);
+    }
   }
 
   const sizes: [string, number][] = [];

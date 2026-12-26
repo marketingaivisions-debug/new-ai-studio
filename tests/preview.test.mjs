@@ -78,8 +78,13 @@ try {
     fs.utimesSync(full, at, at);
     return p;
   };
-  const gone = [put('previews/pv1.json.7.tmp'), put(`${home}/.cache/a/big.bin`), put(`${home}/antigravity/.cache/big.bin`), put(`${home}/.claude/debug/log.txt`)];
+  const agy = 'antigravity-plans/' + 'b'.repeat(32);
+  const gone = [put(`${agy}/.gemini/antigravity-cli/conversations/1.db`), put(`${agy}/.gemini/antigravity-cli/brain/1/session-note.md`, { size: 10 }), put('previews/pv1.json.7.tmp'), put(`${home}/.cache/a/big.bin`), put(`${home}/antigravity/.cache/big.bin`), put(`${home}/.claude/debug/log.txt`)];
   const stay = [
+    put(`${agy}/.gemini/antigravity-cli/conversations/2.db`, { at: new Date() }),
+    put(`${agy}/.gemini/antigravity-cli/settings.json`),
+    put(`${agy}/.gemini/oauth_creds.json`),
+    put(`${agy}/.local/share/keyrings/login.keyring`),
     put('previews/pv1.json'),
     put('previews/pv2.json.7.tmp', { at: new Date() }),
     put(`${home}/.cache/new.bin`, { at: new Date() }),
