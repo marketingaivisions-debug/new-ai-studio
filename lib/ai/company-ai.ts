@@ -14,6 +14,13 @@ import { brand } from '@/config/brand';
 export const COMPANY_MODEL_ID = 'company/core';
 /** What everyone sees, in the menu, the chat and the limits */
 export const COMPANY_AI_NAME = brand.aiName;
+/**
+ * A second name for the same AI, offered to clients on the Pro plan only (my_ai_access tells "pro"). The server runs
+ * both the same way, with the same limits, so what people read must not promise a stronger AI.
+ */
+export const COMPANY_PRO_MODEL_ID = 'company/pro';
+export const COMPANY_AI_PRO_NAME = brand.aiProName;
+export const companyModelName = (id: string) => (id === COMPANY_PRO_MODEL_ID ? COMPANY_AI_PRO_NAME : COMPANY_AI_NAME);
 export const COMPANY_AI_BY = `by ${brand.company}`;
 /** What it does, wherever it is introduced (the first screen, the AI page). Only things it really does. */
 export const COMPANY_AI_CAN = [
@@ -22,7 +29,7 @@ export const COMPANY_AI_CAN = [
   'Finds and fixes errors in what it builds',
 ];
 
-/** Also the ids of models that are gone (AI STUDIO PRO was removed 2026-12-24): a saved choice of one builds with CORE */
+/** CORE, PRO, and the id of a model that is gone: a saved choice of it builds with CORE */
 export const isCompanyModel = (id: unknown): id is 'company/core' | 'company/pro' | 'company/deepseek' =>
   id === COMPANY_MODEL_ID || id === 'company/pro' || id === 'company/deepseek';
 

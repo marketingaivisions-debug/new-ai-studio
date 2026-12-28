@@ -8,7 +8,7 @@ import { OTHER_PROVIDERS_ON } from '@/lib/ai/provider-policy';
 import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import { isFreeModel, FREE_MODEL_ID, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
-import { isCompanyModel, COMPANY_AI_BY, COMPANY_AI_NAME, COMPANY_MODEL_ID } from '@/lib/ai/company-ai';
+import { isCompanyModel, COMPANY_AI_BY, COMPANY_AI_NAME, COMPANY_AI_PRO_NAME, COMPANY_MODEL_ID, COMPANY_PRO_MODEL_ID } from '@/lib/ai/company-ai';
 import { openPlanPopup } from '@/lib/billing-client';
 import { brandedStudioName } from '@/lib/ai/brand';
 import { buildsWithWorkspaceKey, claudeCodeOnly, companyUsageText, freeUsageText, ownAiOff, planAiOnly, planAllows, useCompanyAi, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
@@ -356,6 +356,7 @@ export default function ModelPicker({
             ) : activeTab === 'free' ? (
               <>
                 {companyOpen && row(COMPANY_MODEL_ID, COMPANY_AI_NAME, `${planName ? 'In your plan' : 'Free'}, ${COMPANY_AI_BY}`, true)}
+                {companyOpen && access?.pro && row(COMPANY_PRO_MODEL_ID, COMPANY_AI_PRO_NAME, 'Your Pro plan, same AI as CORE')}
                 {freeOnly && row(FREE_MODEL_ID, FREE_MODEL_NAME, 'A few free builds every day')}
               </>
             ) : activeTab === 'other' ? (

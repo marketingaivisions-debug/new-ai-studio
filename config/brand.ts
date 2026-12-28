@@ -12,6 +12,8 @@ export const brand = {
   company: 'Marketing AI OS',
   /** The company's own AI, which everyone can build with */
   aiName: 'AI STUDIO CORE',
+  /** The same AI, under the name clients on the Pro plan can pick */
+  aiProName: 'AI STUDIO PRO',
   /** The hosting and backend service that published apps run on */
   cloudName: 'Studio Cloud',
   tagline: 'Turn ideas into apps with AI',

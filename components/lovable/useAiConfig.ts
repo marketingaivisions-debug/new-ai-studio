@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getStoredAnthropicKey, getStoredProviderKeys } from '@/lib/ai/client-keys';
 import { parseApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel, type FreeAiStatus } from '@/lib/ai/free-ai';
-import { COMPANY_MODEL_ID, formatTokens, isCompanyModel, type CompanyAiStatus } from '@/lib/ai/company-ai';
+import { COMPANY_MODEL_ID, COMPANY_PRO_MODEL_ID, formatTokens, isCompanyModel, type CompanyAiStatus } from '@/lib/ai/company-ai';
 import { DEFAULT_STUDIO_MODEL, OTHER_MODELS, STUDIO_MODELS, modelAccessKey, normalizeModel, studioModel } from '@/config/app.config';
 import { planOver, type PlanInfo } from '@/lib/plans';
 import { authClient } from '@/lib/auth/browser';
@@ -65,6 +65,8 @@ export interface AiAccessInfo {
   trial?: { blocked?: boolean } | null;
   /** Their plan (lib/plans.ts); null while plans are off, and for admin roles */
   plan?: PlanInfo | null;
+  /** On the Pro plan, also while plans are off: the menu offers AI STUDIO PRO too */
+  pro?: boolean;
   /** Features an admin turned off for this account */
   off?: string[];
 }
@@ -192,6 +194,8 @@ const FALLBACK_ORDER = (() => {
  */
 export function fitModelToAccess(a: AiAccessInfo | null, model: string): string {
   if (!a) return model;
+  // AI STUDIO PRO is the Pro plan's name for the same AI
+  if (model === COMPANY_PRO_MODEL_ID && !a.pro) model = COMPANY_MODEL_ID;
   // A plan without "own AI": the AI it includes
   if (!planAllows(a, model)) return COMPANY_MODEL_ID;
   const ownPlanNeeded =

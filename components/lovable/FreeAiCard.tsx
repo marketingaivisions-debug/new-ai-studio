@@ -2,7 +2,7 @@
 
 import { Check, Gift } from 'lucide-react';
 import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
-import { COMPANY_AI_BY, COMPANY_AI_CAN, COMPANY_AI_NAME, COMPANY_MODEL_ID, isCompanyModel } from '@/lib/ai/company-ai';
+import { COMPANY_AI_BY, COMPANY_AI_CAN, COMPANY_MODEL_ID, COMPANY_PRO_MODEL_ID, companyModelName, isCompanyModel } from '@/lib/ai/company-ai';
 import { companyUsageText, freeUsageText, modelAllowed, useCompanyAi, useFreeAi, type AiAccessInfo } from './useAiConfig';
 
 /**
@@ -58,7 +58,7 @@ export function CoreAiCard({ access, model, onModelChange }: { access: AiAccessI
           <Gift className="w-18 h-18" aria-hidden />
         </div>
         <div className="min-w-0">
-          <div className="text-[15px] font-semibold">{COMPANY_AI_NAME}</div>
+          <div className="text-[15px] font-semibold">{companyModelName(access?.pro && model === COMPANY_PRO_MODEL_ID ? model : COMPANY_MODEL_ID)}</div>
           <div className="text-[13px] text-[var(--lm-ink-3)] mt-2">{COMPANY_AI_BY}</div>
           <ul className="mt-8 mb-8 flex flex-col gap-4 text-[13px] leading-[19px]">
             {COMPANY_AI_CAN.map((x) => (
