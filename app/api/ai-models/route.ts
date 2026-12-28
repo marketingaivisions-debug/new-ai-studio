@@ -41,13 +41,12 @@ export async function GET(request: NextRequest) {
     configuredApiProviders(env)
       .filter(({ provider }) => serverKeysToo || own.has(provider.id))
       .map(async ({ provider, settings }) => {
-      const list = await providerModels(provider, settings);
+      const list = await providerModels(provider, settings, own.has(provider.id));
       return {
         id: provider.id,
         label: settings.label,
         models: list.models.filter((m) => !blocked.includes(m.id)),
-        // Their own key, so it's theirs to check, not the server's
-        ...(list.error ? { error: own.has(provider.id) ? list.error.replace(/the server's API key \(\w+\)\./, 'your API key. Check it and try again.') : list.error } : {}),
+        ...(list.error ? { error: list.error } : {}),
       };
     })
   );

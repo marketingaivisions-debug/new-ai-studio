@@ -138,7 +138,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             </div>
           )}
           <ApiKeySettings />
-          <ProviderKeys serverReady={undefined} ownerRows={false} />
+          <ProviderKeys serverReady={undefined} ownerRows={false} onModelChange={onModelChange} />
         </div>
       </div>
     );
@@ -265,7 +265,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
         )}
 
         {/* OpenAI-compatible providers (lib/ai/api-providers.ts): each person may add their own key */}
-        <ProviderKeys serverReady={config?.ai.apiProviders} ownerRows={isStaff} />
+        <ProviderKeys serverReady={config?.ai.apiProviders} ownerRows={isStaff} onModelChange={onModelChange} />
       </div>
     </div>
   );

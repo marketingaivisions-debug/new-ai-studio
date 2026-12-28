@@ -1,10 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Plug } from 'lucide-react';
+import { ExternalLink, Loader2, Plug } from 'lucide-react';
 import { API_PROVIDERS, apiProviderSetupVar, isHiddenProvider, type ApiProvider } from '@/lib/ai/api-providers';
 import { maskKey, PROVIDER_KEY_SHAPE, setStoredProviderKey } from '@/lib/ai/client-keys';
+import { KEY_HELP, KEY_PAGES } from '@/lib/ai/connect-keys';
 import { useStoredProviderKeys } from './ApiKeySettings';
+import { checkProviderKey } from './ConnectWays';
 
 /**
  * More, AI: the OpenAI-compatible providers (lib/ai/api-providers.ts). Each person can add their own key for
@@ -15,7 +17,10 @@ import { useStoredProviderKeys } from './ApiKeySettings';
 export default function ProviderKeys({
   serverReady,
   ownerRows = true,
+  onModelChange,
 }: {
+  /** A key was added: build with one of its models from now on */
+  onModelChange?: (model: string) => void;
   serverReady: Record<string, boolean> | undefined;
   /** Show the programs only the app owner can set up (Ollama, LM Studio, their own AI server); admins only */
   ownerRows?: boolean;
@@ -37,7 +42,7 @@ export default function ProviderKeys({
       </div>
       <div className="divide-y divide-[var(--lm-line)]">
         {API_PROVIDERS.filter((p) => !isHiddenProvider(p) && (ownerRows || p.kind === 'cloud')).map((p) => (
-          <ProviderRow key={p.id} provider={p} ownKey={keys[p.id]} onServer={!!serverReady?.[p.id]} />
+          <ProviderRow key={p.id} provider={p} ownKey={keys[p.id]} onServer={!!serverReady?.[p.id]} onModelChange={onModelChange} />
         ))}
       </div>
     </div>
@@ -57,21 +62,27 @@ function Pill({ tone, children }: { tone: 'ok' | 'off'; children: React.ReactNod
   );
 }
 
-function ProviderRow({ provider, ownKey, onServer }: { provider: ApiProvider; ownKey?: string; onServer: boolean }) {
+function ProviderRow({ provider, ownKey, onServer, onModelChange }: { provider: ApiProvider; ownKey?: string; onServer: boolean; onModelChange?: (model: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const own = provider.kind === 'cloud';
 
-  const save = () => {
+  const save = async () => {
     const key = draft.trim();
     if (!PROVIDER_KEY_SHAPE.test(key)) {
       setError('That doesn’t look like an API key. Copy it again, without spaces.');
       return;
     }
-    setStoredProviderKey(provider.id, key);
-    setDraft('');
+    setBusy(true);
     setError('');
+    const checked = await checkProviderKey(provider.id, provider.label, key);
+    setBusy(false);
+    if ('error' in checked) return setError(checked.error);
+    setStoredProviderKey(provider.id, key);
+    onModelChange?.(checked.model);
+    setDraft('');
     setEditing(false);
   };
   const cancel = () => {
@@ -129,7 +140,7 @@ function ProviderRow({ provider, ownKey, onServer }: { provider: ApiProvider; ow
           className="mt-8 flex flex-wrap items-center gap-8"
           onSubmit={(e) => {
             e.preventDefault();
-            save();
+            if (!busy) void save();
           }}
         >
           <input
@@ -143,12 +154,22 @@ function ProviderRow({ provider, ownKey, onServer }: { provider: ApiProvider; ow
             onChange={(e) => setDraft(e.target.value)}
             autoFocus
           />
-          <button type="submit" className="lm-btn lm-btn-primary !h-32 text-[13px]" disabled={!draft.trim()}>
-            Save
+          <button type="submit" className="lm-btn lm-btn-primary !h-32 text-[13px]" disabled={!draft.trim() || busy}>
+            {busy && <Loader2 className="w-14 h-14 animate-spin" aria-hidden />} {busy ? 'Checking…' : 'Save'}
           </button>
           <button type="button" className="lm-btn lm-btn-ghost !h-32 text-[13px]" onClick={cancel}>
             Cancel
           </button>
+          {(KEY_HELP[provider.id] || KEY_PAGES[provider.id]) && (
+            <p className="w-full text-[12px] leading-[18px] text-[var(--lm-ink-2)]">
+              {KEY_HELP[provider.id]}{' '}
+              {KEY_PAGES[provider.id] && (
+                <a href={KEY_PAGES[provider.id]} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-4 font-medium text-[var(--lm-ink)] underline underline-offset-2">
+                  Get a key <ExternalLink className="w-12 h-12" aria-hidden />
+                </a>
+              )}
+            </p>
+          )}
           {error && (
             <p role="alert" className="w-full text-[12px] text-[var(--lm-danger-ink)]">
               {error}

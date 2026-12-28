@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react';
 import { API_PROVIDERS, isHiddenProvider } from '@/lib/ai/api-providers';
 import { PROVIDER_KEY_SHAPE, setStoredAnthropicKey, setStoredProviderKey, USER_ANTHROPIC_KEY_HEADER, USER_PROVIDER_KEYS_HEADER } from '@/lib/ai/client-keys';
-import { KEY_PAGES, providerOfKey, startingModel } from '@/lib/ai/connect-keys';
+import { KEY_HELP, KEY_PAGES, providerOfKey, startingModel } from '@/lib/ai/connect-keys';
 import SubscriptionSettings from './SubscriptionSettings';
 import { fitModelToAccess, rememberedModel, toClaudeCodeModel, type AiAccessInfo } from './useAiConfig';
 
@@ -358,6 +358,22 @@ export const KEY_CHOICES = [
 KEY_CHOICES.splice(3, 0, { id: 'anthropic', label: 'Anthropic' });
 const COMMON = 6;
 
+/**
+ * Asks the provider for its models with this key, so most wrong keys are refused before they are saved.
+ * Gives the model to start with, or why it can't be used.
+ */
+export async function checkProviderKey(provider: string, label: string, key: string): Promise<{ model: string } | { error: string }> {
+  try {
+    const res = await fetch('/api/ai-models', { cache: 'no-store', headers: { [USER_PROVIDER_KEYS_HEADER]: JSON.stringify({ [provider]: key }) } });
+    const data = await res.json().catch(() => null);
+    const group = (data?.providers as { id: string; models: { id: string }[]; error?: string }[] | undefined)?.find((p) => p.id === provider);
+    const model = group && startingModel(group.models);
+    return model ? { model } : { error: group?.error || data?.error || `${label} didn’t accept this key. Check it and try again.` };
+  } catch {
+    return { error: `Couldn't reach ${brand.shortName}. Check your connection and try again.` };
+  }
+}
+
 export function KeyWay({ access, onConnected }: WayProps) {
   const [key, setKey] = useState('');
   const [provider, setProvider] = useState('openrouter');
@@ -389,14 +405,10 @@ export function KeyWay({ access, onConnected }: WayProps) {
         setStoredAnthropicKey(k);
         return onConnected(fitModelToAccess(access, planModel(access).replace(/^claude-code\//, 'anthropic/')));
       }
-      // The provider's own model list, asked for with this key, so most wrong keys are refused before they are saved
-      const res = await fetch('/api/ai-models', { cache: 'no-store', headers: { [USER_PROVIDER_KEYS_HEADER]: JSON.stringify({ [provider]: k }) } });
-      const data = await res.json().catch(() => null);
-      const group = (data?.providers as { id: string; models: { id: string }[]; error?: string }[] | undefined)?.find((p) => p.id === provider);
-      const model = group && startingModel(group.models);
-      if (!model) return setError(group?.error || data?.error || `${label} didn’t accept this key. Check it and try again.`);
+      const checked = await checkProviderKey(provider, label, k);
+      if ('error' in checked) return setError(checked.error);
       setStoredProviderKey(provider, k);
-      onConnected(model);
+      onConnected(checked.model);
     } catch {
       setError(`Couldn't reach ${brand.shortName}. Check your connection and try again.`);
     } finally {
@@ -449,6 +461,7 @@ export function KeyWay({ access, onConnected }: WayProps) {
         )}
       </div>
       {error && <Problem text={error} />}
+      {KEY_HELP[provider] && <p className="text-[13px] leading-[19px] text-[var(--lm-ink-2)]">{KEY_HELP[provider]}</p>}
       <p className="text-[13px] leading-[19px] text-[var(--lm-ink-3)]">Saved only in this browser and used only for your builds. What you use is billed to your account there.</p>
     </form>
   );

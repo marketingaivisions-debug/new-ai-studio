@@ -85,20 +85,38 @@ function providerDetail(error: unknown, secret?: string): string {
   return text.length > 160 ? `${text.slice(0, 157)}...` : text;
 }
 
-const keyRefused = (p: ApiProvider, label: string) =>
-  p.kind === 'local' ? `${label} refused the request.` : `${label} didn't accept the server's API key (${p.keyEnv}).`;
+/** What to do about a person's own key that was refused */
+const ownKeyHelp = (p: ApiProvider) =>
+  p.id === 'gemini' ? 'A new key can take a minute to start working: wait a minute and try again, or copy the key again.' : 'Check it and try again.';
+
+const keyRefused = (p: ApiProvider, label: string, own = false) =>
+  p.kind === 'local'
+    ? `${label} refused the request.`
+    : own
+      ? `${label} didn't accept your API key. ${ownKeyHelp(p)}`
+      : `${label} didn't accept the server's API key (${p.keyEnv}).`;
+
+/** Google says a key is wrong with error 400, not 401 ("Please pass a valid API key", "Invalid Auth key.") */
+const googleRefusedKey = (p: ApiProvider, status: number | undefined, text: string | undefined) =>
+  p.id === 'gemini' && status === 400 && /\b(?:api|auth)[ _]key\b/i.test(text ?? '');
 
 const unreachable = (p: ApiProvider, label: string) =>
   p.kind === 'cloud' ? `Couldn't reach ${label}. Try again in a moment.` : `Couldn't reach ${label}. Check that it's running and that ${p.urlEnv} is right.`;
 
-/** A provider's error as a short message people can act on. Never contains the key. */
-export function describeApiError(error: unknown, provider: ApiProvider, settings: ApiProviderSettings): string {
+/** A provider's error as a short message people can act on. Never contains the key. `own`: the key is the person's own. */
+export function describeApiError(error: unknown, provider: ApiProvider, settings: ApiProviderSettings, own = false): string {
   // The AI SDK tries busy (429), failing (5xx) and unreachable providers again, then reports the last error
   if (RetryError.isInstance(error) && error.lastError !== undefined) error = error.lastError;
   const label = settings.label;
   if (isTimeout(error)) return `${label} took too long to answer. Try again in a moment.`;
   const status = APICallError.isInstance(error) ? error.statusCode : undefined;
-  if (status === 401 || status === 403) return keyRefused(provider, label);
+  const said = APICallError.isInstance(error) ? error.responseBody : undefined;
+  if (status === 401 || status === 403 || googleRefusedKey(provider, status, said)) return keyRefused(provider, label, own);
+  if (own && status === 429) {
+    return provider.id === 'gemini'
+      ? "Your Google key has reached its limit, or Google's free plan doesn't include this model. Choose Gemini Helium in the model menu, wait for the limit to reset, or turn on billing in Google AI Studio."
+      : `${label} is busy, or your account there has reached its limit. Try again later.`;
+  }
   if (status === 404) return `${label} couldn't find this model. Choose another model.`;
   if (status === 429) return `${label} is busy, or the server's account has reached its limit. Try again later.`;
   if (status !== undefined && status >= 500) return `${label} had a problem on its side (error ${status}). Try again in a moment.`;
@@ -199,9 +217,10 @@ export type ApiChatModelReady = Extract<ApiChatModel, { ok: true }>;
 
 /**
  * The AI SDK model for an "api:<provider>/<model>" id, or why it can't be used: the id isn't valid, or the app
- * owner hasn't set that provider up. Call it after checkAiAccess, before anything is sent.
+ * owner hasn't set that provider up. Call it after checkAiAccess, before anything is sent. `own` lists the providers
+ * the person has their own key for (apiEnvForRequest), so errors speak of their key.
  */
-export function apiChatModel(id: string, env: ServerEnv = process.env): ApiChatModel {
+export function apiChatModel(id: string, env: ServerEnv = process.env, own?: ReadonlySet<string>): ApiChatModel {
   const ref = parseApiModelId(id, env);
   if (!ref) {
     const known = parseApiModelId(id);
@@ -222,7 +241,7 @@ export function apiChatModel(id: string, env: ServerEnv = process.env): ApiChatM
     label: settings.label,
     client,
     model: client.chat(ref.model),
-    explain: (error) => describeApiError(error, ref.provider, settings),
+    explain: (error) => describeApiError(error, ref.provider, settings, own?.has(ref.provider.id)),
   };
 }
 
@@ -264,7 +283,7 @@ export function openRouterFallbackModel(apiKey: string, models: string[], label:
 const LIST_TIMEOUT_MS = 8_000;
 const LIST_FRESH_MS = 10 * 60_000;
 /** A list that failed is asked for again sooner */
-const FAILED_LIST_FRESH_MS = 60_000;
+const FAILED_LIST_FRESH_MS = 10_000;
 const MAX_LIST_CHARS = 8 * 1024 * 1024;
 
 export interface ProviderModelList {
@@ -288,7 +307,7 @@ async function openRouterRefusesKey(settings: ApiProviderSettings): Promise<bool
   }
 }
 
-async function fetchModelList(provider: ApiProvider, settings: ApiProviderSettings): Promise<ProviderModelList> {
+async function fetchModelList(provider: ApiProvider, settings: ApiProviderSettings, own: boolean): Promise<ProviderModelList> {
   const label = settings.label;
   const unreadable = { models: [], error: `${label} sent a model list ${brand.shortName} can't read.` };
   const keyRefusal = provider.id === 'openrouter' && settings.apiKey ? openRouterRefusesKey(settings) : Promise.resolve(false);
@@ -306,12 +325,14 @@ async function fetchModelList(provider: ApiProvider, settings: ApiProviderSettin
   }
   if (!res.ok) {
     console.warn(`[ai-providers] ${provider.id}: model list answered ${res.status}`);
-    await res.body?.cancel().catch(() => {});
-    return { models: [], error: res.status === 401 || res.status === 403 ? keyRefused(provider, label) : `${label} answered with an error (${res.status}).` };
+    const said = provider.id === 'gemini' && res.status === 400 ? (await res.text().catch(() => '')).slice(0, 4000) : '';
+    if (!res.bodyUsed) await res.body?.cancel().catch(() => {});
+    const refused = res.status === 401 || res.status === 403 || googleRefusedKey(provider, res.status, said);
+    return { models: [], error: refused ? keyRefused(provider, label, own) : `${label} answered with an error (${res.status}).` };
   }
   if (await keyRefusal) {
     await res.body?.cancel().catch(() => {});
-    return { models: [], error: keyRefused(provider, label) };
+    return { models: [], error: keyRefused(provider, label, own) };
   }
   let payload: unknown;
   try {
@@ -329,9 +350,9 @@ const lists = new Map<string, { at: number; failed: boolean; list: Promise<Provi
 
 /**
  * A provider's chat models (GET {base}/models with the server's key), kept in this server's memory for about
- * 10 minutes per provider. Requests that arrive while one is on its way share it.
+ * 10 minutes per provider. Requests that arrive while one is on its way share it. `own`: the key is the person's own.
  */
-export function providerModels(provider: ApiProvider, settings: ApiProviderSettings): Promise<ProviderModelList> {
+export function providerModels(provider: ApiProvider, settings: ApiProviderSettings, own = false): Promise<ProviderModelList> {
   // Per key as well: one person's key may see other models than another's, or be refused
   const key = `${provider.id} ${settings.baseURL} ${settings.apiKey ? createHash('sha256').update(settings.apiKey).digest('hex').slice(0, 16) : '-'}`;
   if (lists.size > 500) {
@@ -342,7 +363,7 @@ export function providerModels(provider: ApiProvider, settings: ApiProviderSetti
   const entry = {
     at: Date.now(),
     failed: false,
-    list: fetchModelList(provider, settings).catch((): ProviderModelList => ({ models: [], error: `${settings.label} sent a model list ${brand.shortName} can't read.` })),
+    list: fetchModelList(provider, settings, own).catch((): ProviderModelList => ({ models: [], error: `${settings.label} sent a model list ${brand.shortName} can't read.` })),
   };
   void entry.list.then((result) => {
     entry.failed = !!result.error;

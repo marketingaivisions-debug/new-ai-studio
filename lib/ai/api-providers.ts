@@ -51,7 +51,7 @@ const cloud = (id: string, label: string, baseURL: string, keyEnv: string): Clou
 export const API_PROVIDERS: readonly ApiProvider[] = Object.freeze([
   cloud('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'),
   // Google's own OpenAI-compatible address; free keys at Google AI Studio
-  cloud('gemini', 'Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai', 'GEMINI_API_KEY'),
+  cloud('gemini', 'Google AI Studio (Gemini)', 'https://generativelanguage.googleapis.com/v1beta/openai', 'GEMINI_API_KEY'),
   cloud('fireworks', 'Fireworks AI', 'https://api.fireworks.ai/inference/v1', 'FIREWORKS_API_KEY'),
   cloud('deepseek', 'DeepSeek', 'https://api.deepseek.com', 'DEEPSEEK_API_KEY'),
   cloud('cline', 'Cline', 'https://api.cline.bot/api/v1', 'CLINE_API_KEY'),
@@ -248,6 +248,13 @@ const NOT_CHAT_NAME = /embed|whisper|(^|[^a-z])tts([^a-z]|$)|speech|audio|image|
 /** Model types some providers list (Together AI, LM Studio) that don't write text */
 const NOT_TEXT_TYPES = new Set(['embedding', 'embeddings', 'image', 'audio', 'moderation', 'rerank', 'transcribe', 'transcription', 'tts', 'speech', 'video']);
 
+/** Google lists every kind of model together: live voice, video, music, robots and others that don't write apps */
+const NOT_APP_GEMINI = /(^|[^a-z])(live|veo|lyria|genie|omni|aqa|robotics|computer-use|banana|deep-research)([^a-z]|$)/i;
+
+/** Google lists only codes: "models/gemini-4-carbon" reads "Gemini 4 Carbon" */
+const geminiName = (model: string) =>
+  model.replace(/^models\//, '').split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -288,8 +295,9 @@ export function chatModelsFromList(provider: ApiProvider, payload: unknown): Api
     const own = typeof entry.id === 'string' ? entry.id : typeof entry.model === 'string' ? entry.model : null;
     const ref = own ? parseApiModelId(`${API_MODEL_PREFIX}${provider.id}/${own}`) : null;
     if (!ref || seen.has(ref.id)) continue;
-    const label = plainText(entry.display_name, 120) || plainText(entry.name, 120) || ref.model;
+    const label = plainText(entry.display_name, 120) || plainText(entry.name, 120) || (provider.id === 'gemini' ? geminiName(ref.model) : ref.model);
     if (NOT_CHAT_NAME.test(ref.model) || NOT_CHAT_NAME.test(label) || writesNoText(entry)) continue;
+    if (provider.id === 'gemini' && NOT_APP_GEMINI.test(ref.model)) continue;
     seen.add(ref.id);
     models.push({ id: ref.id, label });
     if (models.length >= MAX_MODELS_PER_PROVIDER) break;

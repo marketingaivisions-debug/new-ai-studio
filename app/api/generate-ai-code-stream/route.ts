@@ -222,8 +222,9 @@ export async function POST(request: NextRequest) {
     }
     // Lumen: a model of one of the OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts),
     // checked before anything streams. It never takes the Anthropic, workspace-key or AI plan paths.
+    const ownKeys = apiEnvForRequest(request);
     const apiModel = isApiModelId(model)
-      ? apiChatModel(model, apiEnvForRequest(request).env)
+      ? apiChatModel(model, ownKeys.env, ownKeys.own)
       : isFreeModel(model)
         ? await freeChatModel(request, access.access, { count: true })
         : isCompanyModel(model)
@@ -956,10 +957,13 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         // default temperature, since some of their models accept no other. Their errors are kept here and
         // explained in plain words once the stream ends.
         const apiFailure: { error?: unknown } = {};
+        // Google's Gemini models think before they write, and that counts toward the limit: with the usual one a new
+        // website could come back cut off. 65,536 is the most they write in one answer.
+        const thinksFirst = apiChat?.ref.provider.id === 'gemini';
         if (apiChat) {
           delete streamOptions.temperature;
           // A change writes whole files again, so it needs more room than the usual limit
-          streamOptions.maxOutputTokens = isEdit ? 32_000 : streamOptions.maxTokens;
+          streamOptions.maxOutputTokens = thinksFirst ? 65_536 : isEdit ? 32_000 : streamOptions.maxTokens;
           streamOptions.onError = ({ error }: { error: unknown }) => {
             apiFailure.error ??= error;
           };
@@ -994,7 +998,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
                 model: streamOptions.model,
                 system: polishSystem,
                 prompt: polishPrompt,
-                maxOutputTokens: 1500,
+                maxOutputTokens: thinksFirst ? 8_000 : 1500,
                 abortSignal: AbortSignal.timeout(45_000),
               });
               draft = polished.text;

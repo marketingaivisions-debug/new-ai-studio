@@ -138,8 +138,9 @@ export async function POST(request: NextRequest) {
     }
     // Lumen: a model of one of the OpenAI-compatible providers ("api:<provider>/<model>"), checked before it is
     // used. It never takes the Anthropic, workspace-key or AI plan paths below.
+    const ownKeys = apiEnvForRequest(request);
     const apiModel = isApiModelId(model)
-      ? apiChatModel(model, apiEnvForRequest(request).env)
+      ? apiChatModel(model, ownKeys.env, ownKeys.own)
       : isFreeModel(model)
         ? await freeChatModel(request, access.access, { count: false })
         : isCompanyModel(model)
