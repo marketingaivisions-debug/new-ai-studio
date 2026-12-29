@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { FolderOpen, Globe, Home, Menu, Settings, Star, X } from 'lucide-react';
+import { CreditCard, FolderOpen, Globe, Home, Menu, Settings, Star, X } from 'lucide-react';
 import Logo from '@/components/lovable/Logo';
 import AccountMenu from '@/components/lovable/AccountMenu';
 import { useLumenUser } from '@/lib/auth/browser';
+import { useMyPlan } from '@/lib/billing-client';
 import { loadProjects, type ProjectSummary } from '@/lib/projects/client';
 
 export type SidebarPage = 'home' | 'all' | 'starred';
@@ -100,6 +101,7 @@ function SidebarBody({ page, onOpenSettings, onNavigate }: { page: SidebarPage; 
 
       <nav className="mt-12 px-8 flex flex-col gap-2" aria-label="Pages">
         <SideLink href="/" icon={Home} label="Home" active={page === 'home'} onNavigate={onNavigate} />
+        {user && <PlanLink onNavigate={onNavigate} />}
       </nav>
 
       {user && (
@@ -135,6 +137,12 @@ function SidebarBody({ page, onOpenSettings, onNavigate }: { page: SidebarPage; 
       </div>
     </div>
   );
+}
+
+/** Only for people who follow a plan: not for admins, and not while plans are off */
+function PlanLink({ onNavigate }: { onNavigate?: () => void }) {
+  const { mine } = useMyPlan();
+  return mine?.plan ? <SideLink href="/billing" icon={CreditCard} label="Plan & billing" onNavigate={onNavigate} /> : null;
 }
 
 function SideLink({

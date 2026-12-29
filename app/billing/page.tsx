@@ -12,7 +12,7 @@ import { formatTokens } from "@/lib/ai/company-ai";
 import { currentVisit } from "@/lib/auth/visit";
 import { billingCall, planChanged, useMyPlan, type MyPlan } from "@/lib/billing-client";
 import { downloadInvoice } from "@/lib/invoice-pdf";
-import { day, GST_STATES, gstinOk, periodOf, priceOf, rupees, type Period } from "@/lib/plans";
+import { day, GST_STATES, gstinOk, periodOf, plansFor, priceOf, rupees, type Period } from "@/lib/plans";
 import { confirmDialog } from "@/lib/ui/confirm";
 
 /** Plan & billing: the person's plan and tokens, choosing or changing a plan, GST details and invoices */
@@ -61,6 +61,7 @@ function Billing({ mine }: { mine: MyPlan }) {
   const [period, setPeriod] = useState<Period>(mine.plan?.period && mine.plan.state !== "trial" ? mine.plan.period : "month");
   const { busy, buy } = usePay();
   const blocked = cannotPay(mine);
+  const plans = plansFor(mine.plans, mine.plan);
 
   const choose = async (id: string, name: string, price: number) => {
     const has = mine.plan && (mine.plan.state === "active" || mine.plan.state === "grace");
@@ -94,11 +95,11 @@ function Billing({ mine }: { mine: MyPlan }) {
       <section aria-labelledby="plans">
         <div className="flex flex-wrap items-center justify-between gap-12 mb-12">
           <h2 id="plans" className="text-[17px] font-semibold">Plans</h2>
-          <PeriodPicker plans={mine.plans} value={period} onChange={setPeriod} />
+          <PeriodPicker plans={plans} value={period} onChange={setPeriod} />
         </div>
         {blocked && <div className="mb-12"><InfoNote>{blocked}</InfoNote></div>}
         <div className="grid gap-14 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(260px,1fr))]">
-          {mine.plans.map((p) => (
+          {plans.map((p) => (
             <PlanCard key={p.id} plan={p} period={period} mine={mine} busy={busy} onBuy={() => void choose(p.id, p.name, priceOf(p, period))} />
           ))}
         </div>

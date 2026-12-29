@@ -53,6 +53,20 @@ export interface Plan {
 export const priceOf = (p: Plan, period: Period): number => p[`price_${period}`];
 export const extraPriceOf = (p: Plan, period: Period) => (period === 'year' ? p.extra_year : p.extra_month);
 
+const atLeast = (a: number | null, b: number | null) => a === null || (b !== null && a >= b);
+/**
+ * The plans to show someone. A plan given by our team (not for sale) is seen only by the people who have it, first in
+ * the row, and they are not offered a paid plan that gives them nothing more than they already get for free.
+ */
+export function plansFor(plans: Plan[], now: PlanInfo | null): Plan[] {
+  const sale = plans.filter((p) => p.for_sale);
+  const free = now && !planOver(now) ? plans.find((p) => p.id === now.id && !p.for_sale) : undefined;
+  if (!free) return sale;
+  const adds = (p: Plan) =>
+    !atLeast(free.monthly_tokens, p.monthly_tokens) || !atLeast(free.window_tokens, p.window_tokens) || (p.own_ai && !free.own_ai) || (p.all_connectors && !free.all_connectors);
+  return [free, ...sale.filter(adds)];
+}
+
 /** ₹1,000 or ₹1,499.50 */
 export const rupees = (paise: number) =>
   `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
