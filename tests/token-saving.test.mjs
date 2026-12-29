@@ -97,8 +97,8 @@ async function play(answers, run) {
     const usage = { prompt_tokens: 10000, completion_tokens: 100, total_tokens: 10100, prompt_cache_hit_tokens: 9000, prompt_cache_miss_tokens: 1000, prompt_tokens_details: { cached_tokens: 9000 } };
     if (!body.stream) return Response.json({ id: '1', created: 1, model: 'm', choices: [{ index: 0, message: { role: 'assistant', content: a.text }, finish_reason: 'stop' }], usage });
     const chunk = (delta, finish_reason = null) => `data: ${JSON.stringify({ id: '1', created: 1, model: 'm', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-    let out = a.text ? chunk({ role: 'assistant', content: a.text }) : '';
-    (a.read ?? []).forEach((p, i) => (out += chunk({ tool_calls: [{ index: i, id: `c${i}`, type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: p }) } }] })));
+    let out = [a.text ?? []].flat().map((content) => chunk({ role: 'assistant', content })).join('');
+    if (a.read) out += chunk({ tool_calls: [{ index: 0, id: `c${bodies.length}`, type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ paths: a.read }) } }] });
     out += chunk({}, a.read ? 'tool_calls' : (a.end ?? 'stop')) + `data: ${JSON.stringify({ id: '1', created: 1, model: 'm', choices: [], usage })}\n\ndata: [DONE]\n\n`;
     return new Response(out, { headers: { 'content-type': 'text/event-stream' } });
   };
@@ -121,21 +121,37 @@ const fail = (e) => { throw e; };
 // It reads one more file, then changes both
 let seen = new Set(project.shown);
 let got = await play(
-  [{ read: ['src/components/Blog.jsx', 'src/nope.jsx'] }, { text: '<plan>Bigger.</plan>' + edit('src/components/Blog.jsx', ['bg-blue-600', 'bg-red-600', true]) }],
+  [{ text: 'Let me look at the blog.', read: ['src/components/Blog.jsx', 'src/nope.jsx'] }, { text: '<plan>Bigger.</plan>' + edit('src/components/Blog.jsx', ['bg-blue-600', 'bg-red-600', true]) }],
   async (model) => ({ text: await collect(t.leanStream({ model, messages, project, seen, onError: fail })) }),
 );
 assert.equal(got.bodies.length, 2);
 assert.deepEqual([got.bodies[0].max_tokens, got.bodies[0].thinking], [8192, { type: 'disabled' }]);
-assert.ok(got.bodies[1].messages.at(-2).content.includes('export default function Blog') && got.bodies[1].messages.at(-1).content.includes('no file src/nope.jsx'));
+assert.ok(got.bodies[1].messages.at(-1).content.includes('export default function Blog') && got.bodies[1].messages.at(-1).content.includes('no file src/nope.jsx'));
+assert.ok(got.text.startsWith('<plan>'), 'what it says before reading is not shown');
 assert.deepEqual(got.bodies[1].messages.slice(0, got.bodies[0].messages.length), got.bodies[0].messages, 'the second request starts with the first, for the cache');
 assert.ok(seen.has('src/components/Blog.jsx'));
 assert.deepEqual(got.recorded.map((x) => [x.input, x.cached, x.output]), [[10000, 9000, 100], [10000, 9000, 100]]);
 r = await t.finishEdits(got.text, project, seen, null, 'x');
 assert.ok(r.text.includes('bg-red-600') && !r.failed.length);
 
-// It keeps asking to read: the fourth answer may not
-got = await play([{ read: ['src/components/Blog.jsx'] }, { read: ['src/components/Faq.jsx'] }, { read: ['src/components/Team.jsx'] }, { text: 'ok' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) }));
-assert.deepEqual([got.bodies.length, got.bodies[3].tool_choice, got.text], [4, 'none', 'ok']);
+// It keeps asking to read: the third request starts clean, with everything it opened and no tool
+const raw2 = '\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="read_file">x</｜｜DSML｜｜ invoke>';
+seen = new Set(project.shown);
+got = await play([{ read: ['src/components/Blog.jsx'] }, { read: ['src/components/Faq.jsx'] }, { text: '<plan>ok</plan>' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project, seen, onError: fail })) }));
+assert.deepEqual([got.bodies.length, got.bodies[2].tools, got.text], [3, undefined, '<plan>ok</plan>']);
+assert.ok(!got.bodies[2].messages.some((m) => m.role === 'tool' || m.tool_calls));
+const third = JSON.stringify(got.bodies[2].messages);
+assert.ok(third.includes('export default function Blog') && third.includes('export default function Faq') && /Write the change itself/.test(got.bodies[2].messages.at(-1).content));
+// A request for a file written as text (seen live on 2026-12-29) is never shown, and starts clean too
+got = await play([{ text: raw2 }, { text: '<plan>ok</plan>' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) }));
+assert.deepEqual([got.bodies.length, got.text], [2, '<plan>ok</plan>']);
+await assert.rejects(play([{ text: raw2 }, { text: raw2 }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) })), /Nothing was changed/);
+// The same after it had started, arriving in pieces
+got = await play([{ text: ['<plan>a</plan>', ' <', '｜｜DSML', '｜｜ calls>', raw2] }, { text: '<plan>ok</plan>' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) }));
+assert.ok(got.text.startsWith('<plan>a</plan>') && got.text.endsWith('<plan>ok</plan>') && !/DSML|｜/.test(got.text), got.text);
+// A plain answer without code still arrives
+got = await play([{ text: 'Your site has 12 sections.' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) }));
+assert.equal(got.text, 'Your site has 12 sections.');
 
 // A new website longer than one answer carries on, and stops after four answers
 got = await play([{ text: '<file path="src/App.jsx">one ', end: 'length' }, { text: 'two</file>' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, onError: fail })) }));

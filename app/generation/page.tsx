@@ -11,7 +11,7 @@ import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
 import { openPlanPopup } from '@/lib/billing-client';
 import { planProblem } from '@/lib/plans';
-import { MAX_AUTO_FIX_RETRIES, chatErrorFixPrompt, errorKind, previewFixPrompt, shortError } from '@/lib/ai/error-fix';
+import { MAX_AUTO_FIX_RETRIES, chatErrorFixPrompt, errorKind, isConnectionError, previewFixPrompt, shortError } from '@/lib/ai/error-fix';
 import { ConnectCard, MessageActions, PromptActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
 import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
 import { ANTIGRAVITY_LIMIT } from '@/lib/ai/antigravity-limit';
@@ -5071,7 +5071,7 @@ Focus on the key sections and content, making it clean and modern.`;
                               <RotateCcw className="w-13 h-13" /> Retry
                             </button>
                           )}
-                          {kind === 'retry' && (
+                          {kind === 'retry' && !isConnectionError(msg.content) && (
                             <button
                               type="button"
                               className="lm-btn lm-btn-accent !h-32"

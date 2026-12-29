@@ -6,7 +6,7 @@
  * - at most MAX_OUTPUT_TOKENS in one answer. An answer that needs more carries on where it stopped, a few times;
  * - read_file for a file it was not given.
  */
-import { generateText, stepCountIs, streamText, tool, type LanguageModel, type ModelMessage } from 'ai';
+import { generateText, streamText, tool, type LanguageModel, type ModelMessage } from 'ai';
 import { z } from 'zod';
 import { brand } from '@/config/brand';
 import { projectPath } from '@/lib/ai/app-files';
@@ -16,9 +16,11 @@ import { chatHistory, fileText, filesText, relevantFiles, structureText, without
 export const MAX_OUTPUT_TOKENS = 8192;
 /** A whole new website is longer than one answer; a change rarely is */
 const MAX_CONTINUES = { new: 3, edit: 1 };
-/** Answers with a read_file in them, before it has to write */
-const MAX_READ_STEPS = 3;
-const MAX_FILES_READ = 8;
+/** Times it may ask for more files before it has to write; each time sends everything again */
+const MAX_READS = 2;
+const MAX_FILES_READ = 6;
+/** DeepSeek writes a tool request as this when it wants a tool it doesn't have. Never code, never for people to see */
+const TOOL_TEXT = /<[|｜\s]*(?:DSML|tool[▁_ ]calls?)/i;
 
 /** The same for every change by everyone: no names, dates, ids or settings in here, or the cache is lost */
 export const LEAN_EDIT_SYSTEM = `You are ${brand.shortName}, an expert React developer who changes existing web apps (React, Vite, Tailwind CSS). If asked which AI model or company you are, say you are ${brand.shortName} and do not name any model or company.
@@ -26,7 +28,7 @@ export const LEAN_EDIT_SYSTEM = `You are ${brand.shortName}, an expert React dev
 You get: the list of the app's files, the files the request is most likely about, the conversation, and the person's request.
 
 READING
-- If the change needs a file that is listed but not shown, call read_file for it first, for several files at once if needed, and write no text before that. Never guess what a file holds. Never read a file you were already given.
+- If the change needs a file that is listed but not shown, call read_file ONCE, with every file you need in that one call, and write no text before it. Read only what the change needs; the files you were given are often enough. Never guess what a file holds. Never read a file you were already given.
 - Pictures stored inside the code are shown as data:inline-0, data:inline-1 and so on. Keep those exactly as they are.
 
 HOW TO WRITE CHANGES
@@ -87,21 +89,24 @@ export function leanMessages(project: LeanProject, { services, recent, request, 
   ];
 }
 
-/** Lets the AI open a file of this app that it was not given. `seen` collects what it has read */
+/** Lets the AI open files of this app that it was not given. `seen` collects what it has read */
 function readFileTool(project: LeanProject, seen: Set<string>, onRead?: (path: string) => void) {
   let read = 0;
   return tool({
-    description: "Reads one file of the app, by its path in the file list. Only for files you were not given.",
-    inputSchema: z.object({ path: z.string().describe('For example src/components/Header.jsx') }),
-    execute: async ({ path }) => {
-      const p = projectPath(path);
-      if (!(p in project.files)) return `There is no file ${p}. Use a path from the file list.`;
-      if (seen.has(p)) return `You already have ${p}.`;
-      if (++read > MAX_FILES_READ) return 'You have read enough files. Write the change now.';
-      seen.add(p);
-      onRead?.(p);
-      return fileText(p, project.files[p]);
-    },
+    description: 'Reads files of the app, by their paths in the file list. Only for files you were not given. Ask for all of them in one call.',
+    inputSchema: z.object({ paths: z.array(z.string()).describe('For example ["src/components/Header.jsx", "src/data/menu.js"]') }),
+    execute: async ({ paths }) =>
+      paths
+        .map((path) => {
+          const p = projectPath(path);
+          if (!(p in project.files)) return `There is no file ${p}. Use a path from the file list.`;
+          if (seen.has(p)) return `You already have ${p}.`;
+          if (++read > MAX_FILES_READ) return `${p} was not opened: you have read enough files. Write the change now.`;
+          seen.add(p);
+          onRead?.(p);
+          return fileText(p, project.files[p]);
+        })
+        .join('\n\n'),
   });
 }
 
@@ -116,38 +121,79 @@ export interface LeanStream {
 }
 
 /** The answer as text, carrying on when it reaches the limit of one answer */
-export async function* leanStream({ model, messages, project, seen, onRead, onError }: LeanStream): AsyncGenerator<string> {
+export async function* leanStream({ model, messages, project, seen = new Set(project?.shown), onRead, onError }: LeanStream): AsyncGenerator<string> {
   let talk = messages;
-  let failed = false;
-  const tools = project ? { read_file: readFileTool(project, seen ?? new Set(project.shown), onRead) } : undefined;
-  for (let i = 0; ; i++) {
+  let reads = 0;
+  let continues = 0;
+  let tools = project ? { read_file: readFileTool(project, seen, onRead) } : undefined;
+  /** What it was given at the start; the rest it read itself */
+  const given = new Set(seen);
+  for (;;) {
+    let failed = false;
     const result = streamText({
       model,
       messages: talk,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
-      ...(tools
-        ? {
-            // Exact copies of the current code matter more than variety here
-            temperature: 0.2,
-            tools,
-            stopWhen: stepCountIs(MAX_READ_STEPS + 1),
-            // The last answer has to be the change itself
-            prepareStep: ({ stepNumber }: { stepNumber: number }) => (stepNumber >= MAX_READ_STEPS ? { toolChoice: 'none' as const } : {}),
-          }
-        : {}),
+      // Exact copies of the current code matter more than variety in a change
+      ...(project ? { temperature: 0.2 } : {}),
+      ...(tools ? { tools } : {}),
       onError: ({ error }) => {
         failed = true;
         onError(error);
       },
     });
     let part = '';
+    // For a change: held back until it starts writing it, as "let me look at..." before reading is not the answer
+    let held = project && !continues ? '' : null;
+    let toolText = false;
     for await (const text of result.textStream) {
       part += text;
-      yield text;
+      if (held === null) {
+        // The wide bar only appears in a tool request written as text: nothing from there on is the answer
+        const bar = project ? part.indexOf('<｜') : -1;
+        if (bar < 0) yield text;
+        else {
+          toolText = true;
+          const before = bar - (part.length - text.length);
+          if (before > 0) yield text.slice(0, before);
+        }
+        continue;
+      }
+      held += text;
+      if (TOOL_TEXT.test(held)) toolText = true;
+      else if (/<[a-z]+[\s>]/.test(held)) {
+        yield held;
+        held = null;
+      }
     }
-    if (failed || !part.trim() || i >= (project ? MAX_CONTINUES.edit : MAX_CONTINUES.new)) return;
-    if ((await result.finishReason) !== 'length') return;
-    console.log(`[lean-build] The answer reached ${MAX_OUTPUT_TOKENS} tokens; carrying on (${i + 1})`);
+    if (failed) return;
+    const finish = await result.finishReason;
+    const asked = finish === 'tool-calls';
+    if (project && (asked || toolText)) {
+      if (!tools) throw new Error('The AI could not finish this change. Nothing was changed. Please send it again.');
+      if (asked && ++reads < MAX_READS) {
+        talk = [...talk, ...(await result.response).messages];
+        continue;
+      }
+      // It has read enough. A clean start with everything it opened: without the tool, but with its earlier requests
+      // for it in the conversation, DeepSeek writes one more request as text instead of the change
+      tools = undefined;
+      const opened = [...seen].filter((p) => !given.has(p));
+      const last = messages[messages.length - 1];
+      const now = 'You have every file you need now. read_file is not available any more. Write the change itself, starting with <plan>.';
+      talk = [
+        ...messages.slice(0, -1),
+        ...(opened.length ? [{ role: 'user' as const, content: filesText(project.files, opened) }] : []),
+        last.role === 'user' && Array.isArray(last.content)
+          ? { role: 'user' as const, content: [...last.content, { type: 'text' as const, text: now }] }
+          : { role: 'user' as const, content: `${last.content as string}\n\n${now}` },
+      ];
+      continue;
+    }
+    if (held) yield held;
+    if (finish !== 'length' || !part.trim() || continues >= (project ? MAX_CONTINUES.edit : MAX_CONTINUES.new)) return;
+    continues++;
+    console.log(`[lean-build] The answer reached ${MAX_OUTPUT_TOKENS} tokens; carrying on (${continues})`);
     talk = [
       ...talk,
       ...(await result.response).messages,
