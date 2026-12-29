@@ -195,7 +195,7 @@ function errorPage(id: string, title: string, detail: string) {
   const tell = JSON.stringify({ source: 'ai-studio', type: 'build-error', message: `${title}\n${detail}`.slice(0, 3000) });
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Preview</title>
 <style>body{margin:0;font:14px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif;background:#fafafa;color:#1f1f23}main{max-width:720px;margin:48px auto;padding:0 20px}h1{font-size:18px;margin:0 0 6px}p{margin:0 0 14px;color:#55555c}pre{white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #e4e4e7;border-radius:10px;padding:14px;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#b42318}</style></head>
-<body><main><h1>${escapeHtml(title)}</h1><p>Use <b>Fix it</b> above the preview to have ${brand.shortName} correct it, or describe the change in the chat.</p><pre>${escapeHtml(detail)}</pre></main>
+<body><main><h1>${escapeHtml(title)}</h1><p>Use <b>Fix error</b> above the preview to have ${brand.shortName} correct it, or describe the change in the chat.</p><pre>${escapeHtml(detail)}</pre></main>
 <script>${escapeScript(shimScript(id))}\ntry{parent!==window&&parent.postMessage(${escapeScript(tell)},'*')}catch(e){}</script></body></html>`;
 }
 

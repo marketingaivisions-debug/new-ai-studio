@@ -90,8 +90,8 @@ type Status = {
 };
 
 type Detail = {
-  hours: { hour: string; requests: number; input_tokens: number; output_tokens: number; cost_usd: number; payg_usd: number; backup: number }[];
-  days: { day: string; builds: number; tokens: number; payg_tokens: number; input_tokens: number; output_tokens: number; cost_usd: number; payg_usd: number }[];
+  hours: { hour: string; requests: number; tokens?: number; cached_tokens?: number; input_tokens: number; output_tokens: number; cost_usd: number; payg_usd: number; backup: number }[];
+  days: { day: string; builds: number; tokens: number; payg_tokens: number; cached_tokens?: number; input_tokens: number; output_tokens: number; cost_usd: number; payg_usd: number }[];
   payments: { at: string; amount_usd: number; note: string | null }[];
   owed: number;
 };
@@ -188,11 +188,12 @@ function Meter({ used, limit }: { used: number; limit: number | null | undefined
   );
 }
 
-const EIGHT_HOUR_PRESETS: [label: string, value: string][] = [
+const DAY_PRESETS: [label: string, value: string][] = [
   ['100K', '100K'],
   ['500K', '500K'],
   ['1M', '1M'],
-  ['2M', '2M'],
+  ['1.5M', '1.5M'],
+  ['3M', '3M'],
   ['5M', '5M'],
   ['No limit', ''],
 ];
@@ -219,39 +220,38 @@ const TEAM_MONTH_PRESETS: [label: string, value: string][] = [
   ['No limit', ''],
 ];
 
-/** Round numbers the 8-hour suggestion is picked from */
-const NICE_TOKENS = [1e4, 2e4, 2.5e4, 5e4, 1e5, 2e5, 2.5e5, 5e5, 1e6, 2e6, 2.5e6, 5e6, 1e7, 2e7, 2.5e7, 5e7, 1e8, 2e8, 2.5e8, 5e8, 1e9, 2e9, 5e9];
+/** Round numbers the daily suggestion is picked from */
+const NICE_TOKENS = [1e4, 2e4, 2.5e4, 5e4, 1e5, 2e5, 2.5e5, 5e5, 1e6, 1.5e6, 2e6, 2.5e6, 5e6, 1e7, 2e7, 2.5e7, 5e7, 1e8, 2e8, 2.5e8, 5e8, 1e9, 2e9, 5e9];
 
-/** A sensible 8-hour limit for a monthly one: about a tenth of the month, as a round number */
+/** A sensible daily limit for a monthly one: about a third of the month, as a round number */
 function suggestWindow(month: number): number {
   let best = NICE_TOKENS[0];
-  for (const x of NICE_TOKENS) if (x <= month / 10) best = x;
+  for (const x of NICE_TOKENS) if (x <= month * 0.3) best = x;
   return best;
 }
 
 /**
- * Under an 8-hour box: what the monthly limit means per 8 hours, a suggested 8-hour limit with a button to use it, and a
- * warning when the 8-hour limit is as big as the month (then it does nothing).
+ * Under a daily box: what the monthly limit means per day, a suggested daily limit with a button to use it, and a
+ * warning when the daily limit is as big as the month (then it does nothing).
  */
 function WindowAdvice({ windowValue, monthValue, onUse, disabled }: { windowValue: string; monthValue: string; onUse: (v: string) => void; disabled?: boolean }) {
   const m = monthValue.trim() ? amount(monthValue) : null;
   if (!m) return null;
   const w = windowValue.trim() ? amount(windowValue) : null;
   const suggested = suggestWindow(m);
-  const even = Math.round(m / 90);
+  const even = Math.round(m / 30);
   return (
     <div className="rounded-[8px] border border-[var(--lm-line)] px-10 py-8 text-[11px] leading-[16px] text-[var(--lm-ink-3)] space-y-4">
       <div>
-        A month has about 90 periods of 8 hours, so {toInput(m)} a month is about {formatTokens(even)} per 8 hours if used
-        evenly. Suggested 8-hour limit: <span className="font-semibold text-[var(--lm-ink)]">{toInput(suggested)}</span> (a
-        tenth of the month), so nobody uses the whole month in one sitting.
+        A month has about 30 days, so {toInput(m)} a month is about {formatTokens(even)} a day if used evenly. Suggested daily limit: <span className="font-semibold text-[var(--lm-ink)]">{toInput(suggested)}</span> (about
+        a third of the month), so nobody uses the whole month in one day.
       </div>
       {w !== null && w >= m ? (
         <div className="text-[var(--lm-danger-ink,#b91c1c)]">
-          {w > m ? 'The 8-hour limit is bigger than the month, which isn’t allowed.' : 'The 8-hour limit equals the month, so it does nothing.'}
+          {w > m ? 'The daily limit is bigger than the month, which isn’t allowed.' : 'The daily limit equals the month, so it does nothing.'}
         </div>
       ) : w === null ? (
-        <div>With no 8-hour limit, a person can use the whole month at once.</div>
+        <div>With no daily limit, a person can use the whole month at once.</div>
       ) : null}
       {w !== suggested && (
         <button
@@ -315,7 +315,7 @@ const ACCESS: Record<NonNullable<Person['access']>, string> = {
 
 /**
  * Admin → AI setup: company AI. AI STUDIO CORE runs on the company's main key. A backup
- * key takes over when the main one can't answer. Each person has a limit for any rolling 8 hours and for each month,
+ * key takes over when the main one can't answer. Each person has a limit for each day and for each month,
  * everyone together can have limits too, and a monthly spend stop protects the bill. People can go past their limits on
  * pay-per-use when an admin allows it, up to their credit limit (app/api/admin/company-ai).
  */
@@ -424,7 +424,7 @@ export default function CompanyAiAdminCard() {
       return false;
     }
     if (w !== null && m !== null && w > m) {
-      toast.error(`The 8-hour limit (${toInput(w)}) can't be bigger than the monthly limit (${toInput(m)}). Try ${toInput(suggestWindow(m))}.`);
+      toast.error(`The daily limit (${toInput(w)}) can't be bigger than the monthly limit (${toInput(m)}). Try ${toInput(suggestWindow(m))}.`);
       return false;
     }
     return [w, m];
@@ -516,8 +516,8 @@ export default function CompanyAiAdminCard() {
   const downloadCsv = () => {
     if (!status) return;
     const header = [
-      'Email', 'Name', 'Role', 'Access', 'Tokens last 8 hours', 'Tokens this month (included)', 'Pay-per-use tokens this month',
-      'Billed this month ($)', 'Cost to company this month ($)', 'Owes ($)', 'Builds this month', '8-hour limit', 'Monthly limit',
+      'Email', 'Name', 'Role', 'Access', 'Tokens today', 'Tokens this month (included)', 'Pay-per-use tokens this month',
+      'Billed this month ($)', 'Cost to company this month ($)', 'Owes ($)', 'Builds this month', 'daily limit', 'Monthly limit',
       'Own limits', 'Pay-per-use allowed', 'Credit limit ($)', 'Last used',
     ];
     const rows = status.people.map((p) => [
@@ -590,7 +590,7 @@ export default function CompanyAiAdminCard() {
     status.team_block === 'budget'
       ? 'Stopped for everyone: the monthly spend stop is reached.'
       : status.team_block === 'team_window'
-        ? 'The company 8-hour pool is used up: only people on pay-per-use can build right now.'
+        ? 'The company daily pool is used up: only people on pay-per-use can build right now.'
         : status.team_block === 'team_month'
           ? "The company's monthly pool is used up: only people on pay-per-use can build until the 1st."
           : null;
@@ -602,7 +602,7 @@ export default function CompanyAiAdminCard() {
         <p className="mt-8 text-[13px] leading-[20px] text-[var(--lm-ink-2)] max-w-[680px]">
           Your company&apos;s AI, for everyone in {brand.shortName}. Everyone whose account is approved can use it right
           away: nobody has to be added, and it needs no account or key of their own. Each
-          person has a limit for any 8 hours and one for each month, and you can also limit everyone together and stop
+          person has a limit for each day and one for each month, and you can also limit everyone together and stop
           spending at a set amount each month. With plans on, customers follow their plan&apos;s limits instead (Plans &amp;
           payments); the limits here are for everyone else. People who reach a limit can go on only on pay-per-use, if you allow it.
         </p>
@@ -714,16 +714,16 @@ export default function CompanyAiAdminCard() {
         <h3 className={h3}>Limits for each person</h3>
         <p className={note}>
           Every person gets these, unless you give them their own under People. Tokens are the pieces of text the AI reads
-          and writes; 1 million is roughly a long book, and a typical build uses 20K–150K. The 8-hour limit counts only the
-          last 8 hours, so it frees up again as time passes. The monthly limit resets on the 1st (UTC). Super Admins have
+          and writes; 1 million is roughly a long book, and a typical request uses 15K–40K. What the AI had read
+          just before counts for a tenth. The daily limit starts again at midnight (India time). The monthly limit resets on the 1st (UTC). Super Admins have
           no limit. A build that starts within the limit is allowed to finish.
         </p>
         <div className="grid gap-18 md:grid-cols-2">
           <div className="space-y-8">
-            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="window-limit">Any 8 hours, per person</label>
+            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="window-limit">Each day, per person</label>
             <input id="window-limit" value={windowInput} onChange={(e) => setWindowInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
             <LimitHint value={windowInput} saved={status.window_tokens} />
-            <Presets presets={EIGHT_HOUR_PRESETS} value={windowInput} onPick={setWindowInput} />
+            <Presets presets={DAY_PRESETS} value={windowInput} onPick={setWindowInput} />
             <WindowAdvice windowValue={windowInput} monthValue={monthInput} onUse={setWindowInput} />
           </div>
           <div className="space-y-8">
@@ -759,7 +759,7 @@ export default function CompanyAiAdminCard() {
         </p>
         <div className="grid gap-18 md:grid-cols-3">
           <div className="space-y-8">
-            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="team-window">Any 8 hours, everyone together</label>
+            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="team-window">Each day, everyone together</label>
             <input id="team-window" value={teamWindowInput} onChange={(e) => setTeamWindowInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
             <LimitHint value={teamWindowInput} saved={status.team_window_tokens ?? null} />
             <Presets presets={TEAM_WINDOW_PRESETS} value={teamWindowInput} onPick={setTeamWindowInput} />
@@ -993,7 +993,7 @@ export default function CompanyAiAdminCard() {
       <section className="rounded-[12px] border border-[var(--lm-line)] p-18">
         <h3 className={`${h3} mb-10`}>Usage</h3>
         <div className="grid gap-12 sm:grid-cols-2 text-[13px] text-[var(--lm-ink-2)]">
-          <div>Last 8 hours, everyone: {formatTokens(n(status.tokens_window))} tokens ({money(status.cost_window)})</div>
+          <div>Today, everyone: {formatTokens(n(status.tokens_window))} tokens ({money(status.cost_window)})</div>
           <div>Today: {money(status.cost_today)} to the company</div>
           <div>This month: {formatTokens(allTokens)} tokens ({money(status.cost_month)}) for {status.people_month} people, {n(status.builds_month)} builds</div>
           <div>Pay-per-use billed this month: {money(status.payg_month)}</div>
@@ -1030,7 +1030,7 @@ export default function CompanyAiAdminCard() {
                 <tr>
                   <th className="py-8 pr-12 font-medium">Person</th>
                   <th className="py-8 pr-12 font-medium">{COMPANY_AI_NAME}</th>
-                  <th className="py-8 pr-12 font-medium">Last 8 hours</th>
+                  <th className="py-8 pr-12 font-medium">Today</th>
                   <th className="py-8 pr-12 font-medium">This month</th>
                   <th className="py-8 pr-12 font-medium">Cost to you</th>
                   {showPayg && <th className="py-8 pr-12 font-medium">Pay-per-use</th>}
@@ -1104,10 +1104,10 @@ export default function CompanyAiAdminCard() {
                             )}
                             <div className="grid gap-12 md:grid-cols-2">
                               <div className="space-y-6">
-                                <div className="text-[12px] text-[var(--lm-ink-3)]">Any 8 hours (empty = no limit)</div>
-                                <input value={editWindow} onChange={(e) => { setEditWindow(e.target.value); setEditCustom(true); }} className={`${field} w-full`} aria-label="Limit for any 8 hours" />
+                                <div className="text-[12px] text-[var(--lm-ink-3)]">Each day (empty = no limit)</div>
+                                <input value={editWindow} onChange={(e) => { setEditWindow(e.target.value); setEditCustom(true); }} className={`${field} w-full`} aria-label="Limit for each day" />
                                 {editCustom && <LimitHint value={editWindow} saved={p.custom ? p.window_tokens : undefined} />}
-                                <Presets presets={EIGHT_HOUR_PRESETS} value={editWindow} onPick={(v) => { setEditWindow(v); setEditCustom(true); }} />
+                                <Presets presets={DAY_PRESETS} value={editWindow} onPick={(v) => { setEditWindow(v); setEditCustom(true); }} />
                                 {editCustom && <WindowAdvice windowValue={editWindow} monthValue={editMonth} onUse={(v) => { setEditWindow(v); setEditCustom(true); }} />}
                               </div>
                               <div className="space-y-6">
@@ -1167,7 +1167,7 @@ export default function CompanyAiAdminCard() {
                                     <ul className="space-y-2">
                                       {detail.data.hours.map((h) => (
                                         <li key={h.hour}>
-                                          {hourLabel(h.hour)}: {h.requests} {Number(h.requests) === 1 ? 'request' : 'requests'} · {formatTokens(n(h.input_tokens) + n(h.output_tokens))} tokens · {est(n(h.cost_usd))}
+                                          {hourLabel(h.hour)}: {h.requests} {Number(h.requests) === 1 ? 'request' : 'requests'} · {formatTokens(n(h.tokens ?? n(h.input_tokens) + n(h.output_tokens)))} tokens (read {formatTokens(n(h.input_tokens))}, of which {formatTokens(n(h.cached_tokens))} cached, wrote {formatTokens(n(h.output_tokens))}) · {est(n(h.cost_usd))}
                                           {n(h.payg_usd) > 0 ? ` · billed ${money(n(h.payg_usd))}` : ''}
                                         </li>
                                       ))}

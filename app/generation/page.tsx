@@ -11,7 +11,7 @@ import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
 import { openPlanPopup } from '@/lib/billing-client';
 import { planProblem } from '@/lib/plans';
-import { MAX_AUTO_FIXES, chatErrorFixPrompt, errorKind, previewFixPrompt, shortError } from '@/lib/ai/error-fix';
+import { MAX_AUTO_FIX_RETRIES, chatErrorFixPrompt, errorKind, previewFixPrompt, shortError } from '@/lib/ai/error-fix';
 import { ConnectCard, MessageActions, PromptActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
 import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
 import { ANTIGRAVITY_LIMIT } from '@/lib/ai/antigravity-limit';
@@ -92,7 +92,7 @@ interface ChatMessage {
     published?: string;
     /** What AI Studio did for this reply, step by step */
     work?: WorkLog;
-    /** A fix AI Studio sent by itself, or from a Fix it button: shown as a short chip */
+    /** A fix AI Studio sent by itself, or from a Fix error button: shown as a short chip */
     autoFix?: boolean;
   };
 }
@@ -2362,7 +2362,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                   </div>
                 </div>
                 <button type="button" className="lm-btn lm-btn-accent !h-30 !px-10 shrink-0" onClick={askToFixPreview} title={`${brand.shortName} fixes it now`}>
-                  <Wrench className="w-13 h-13" /> Fix it
+                  <Wrench className="w-13 h-13" /> Fix error
                 </button>
                 <button type="button" className="lm-ptb-btn !w-26 !h-26 shrink-0" onClick={() => setPreviewIssue(null)} aria-label="Hide this message">
                   <LmX className="w-13 h-13" />
@@ -2505,9 +2505,11 @@ Tip: I automatically detect and install npm packages from your code imports (lik
   // A second press of Enter while the checks below run must not send the same message twice. Sending it
   // again with another model (after switching to the person's own plan) is not a repeat.
   const sendingRef = useRef<string | null>(null);
-  // Automatic fixes (lib/ai/error-fix.ts): the next prompt sent is a fix, and how many ran in a row
+  // Automatic fixes (lib/ai/error-fix.ts): the next prompt sent is a fix, and how many ran for the last prompt. It starts at the most allowed:
+  // opening a project spends no tokens, only a prompt from the person does
   const fixNextRef = useRef(false);
-  const autoFixCountRef = useRef(0);
+  const autoFixCountRef = useRef(MAX_AUTO_FIX_RETRIES);
+  const promptedRef = useRef(false);
   const sendChatMessage = async () => {
     const key = `${aiModel}\n${aiChatInput}`;
     if (sendingRef.current === key) return;
@@ -2602,6 +2604,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     const isFix = fixNextRef.current;
     fixNextRef.current = false;
     if (!isFix) autoFixCountRef.current = 0;
+    promptedRef.current = true;
     addChatMessage(message, 'user', images.length || isFix ? { ...(images.length ? { images } : {}), ...(isFix ? { autoFix: true } : {}) } : undefined);
     setAiChatInput('');
     setChatImages([]);
@@ -3928,6 +3931,8 @@ Focus on the key sections and content, making it clean and modern.`;
           lastProcessedPosition: 0
         }));
         
+        autoFixCountRef.current = 0;
+        promptedRef.current = true;
         const lumenCloud = await ensureLumenBackend(true, sandboxData?.sandboxId);
         const aiResponse = await fetch('/api/generate-ai-code-stream', {
           method: 'POST',
@@ -4266,7 +4271,7 @@ Focus on the key sections and content, making it clean and modern.`;
     return () => window.removeEventListener('message', onMessage);
   }, []);
   /** The request that fixes what the preview reported; goes into the message box for the person to send */
-  /** The preview bar's Fix it: sends the fix at once */
+  /** The preview bar's Fix error: sends the fix at once */
   const askToFixPreview = () => {
     if (!previewIssue) return;
     addChatMessage('Fixing the error in your website…', 'system');
@@ -4324,11 +4329,15 @@ Focus on the key sections and content, making it clean and modern.`;
     setAiChatInput((now) => (now.trim() ? `${now.trimEnd()}\n${item.text}` : item.text));
     if (item.images.length) setChatImages((now) => [...now, ...item.images].slice(0, 4));
   };
-  // ---------- Fixing errors: by itself for mistakes in the website, or on one click of Fix it ----------
+  // ---------- Fixing errors: by itself for mistakes in the website, or on one click of Fix error ----------
   /** Sends a fix request now, without Send: the one kind of prompt that goes out by itself */
   const fixNow = (text: string, auto: boolean) => {
     if (busyNow) return;
-    if (!auto) autoFixCountRef.current = 0;
+    // One click is one try: only a new prompt from the person starts automatic fixes again
+    if (!auto) {
+      autoFixCountRef.current = MAX_AUTO_FIX_RETRIES;
+      capNoticeRef.current = null;
+    }
     fixNextRef.current = true;
     autoFixWaitRef.current = 'sent';
     sendQueued({ id: `fix-${Date.now()}`, text, images: [] });
@@ -4346,12 +4355,14 @@ Focus on the key sections and content, making it clean and modern.`;
   useEffect(() => {
     if (!previewIssue || busyNow || opening || flushing) return;
     const t = setTimeout(() => {
-      if (autoFixCountRef.current >= MAX_AUTO_FIXES) {
+      if (autoFixCountRef.current >= MAX_AUTO_FIX_RETRIES) {
         if (capNoticeRef.current === previewIssue.detail) return;
         capNoticeRef.current = previewIssue.detail;
         autoFixWaitRef.current = null;
         addChatMessage(
-          `I couldn't fix this automatically after ${MAX_AUTO_FIXES} tries. Click Fix it on the preview to try again, or tell me what you see.`,
+          promptedRef.current
+            ? `Your website still has an error: ${shortError(previewIssue.detail)}. I stopped fixing it automatically to save your tokens. Click Fix error above the preview to try once more, or tell me what you see.`
+            : `This website has an error: ${shortError(previewIssue.detail)}. Click Fix error above the preview and I’ll fix it.`,
           'system'
         );
         return;
@@ -5070,7 +5081,7 @@ Focus on the key sections and content, making it clean and modern.`;
                                 fixNow(chatErrorFixPrompt(msg.content), false);
                               }}
                             >
-                              <Wrench className="w-13 h-13" /> Fix it
+                              <Wrench className="w-13 h-13" /> Fix error
                             </button>
                           )}
                         </div>

@@ -202,14 +202,14 @@ const tokenText = (n: number | null) => (n === null ? "" : n.toLocaleString("en-
 function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void }) {
   const start = () => ({
     name: plan.name, tagline: plan.tagline, month: rupeeText(plan.price_month), quarter: rupeeText(plan.price_quarter), half: rupeeText(plan.price_half), year: rupeeText(plan.price_year),
-    monthly: tokenText(plan.monthly_tokens), window: tokenText(plan.window_tokens), hours: String(plan.window_hours), hoursYear: String(plan.window_hours_year),
+    monthly: tokenText(plan.monthly_tokens), window: tokenText(plan.window_tokens),
     extra: rupeeText(plan.extra_month), extraYear: rupeeText(plan.extra_year), own_ai: plan.own_ai, all_connectors: plan.all_connectors,
     popular: plan.popular, perks: plan.year_perks.join("\n"),
   });
   const [f, setF] = useState(start);
   const [open, setOpen] = useState(false);
   const { busy, run } = useRun();
-  const text = (k: "name" | "tagline" | "month" | "quarter" | "half" | "year" | "monthly" | "window" | "hours" | "hoursYear" | "extra" | "extraYear", label: string, placeholder = "") => (
+  const text = (k: "name" | "tagline" | "month" | "quarter" | "half" | "year" | "monthly" | "window" | "extra" | "extraYear", label: string, placeholder = "") => (
     <Field label={label}>{(id) => <TextInput id={id} value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>
   );
   const tick = (k: "own_ai" | "all_connectors" | "popular", label: string) => (
@@ -224,12 +224,10 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
     const prices = [f.month, f.quarter, f.half, f.year, f.extra, f.extraYear].map(paise);
     if (monthly === undefined || win === undefined) return void toast.error("Write tokens as a number, like 5,000,000 or 5M.");
     if (prices.some((x) => !Number.isFinite(x))) return void toast.error("Write prices as a number, like 1000.");
-    const hours = [f.hours, f.hoursYear].map(Number);
-    if (hours.some((h) => !Number.isInteger(h))) return void toast.error("Write the window as whole hours, like 5.");
     const ok = await run("save", () => rpc("admin_save_plan", {
       p_plan: {
         id: plan.id, name: f.name, tagline: f.tagline, price_month: prices[0], price_quarter: prices[1], price_half: prices[2], price_year: prices[3], monthly_tokens: monthly, window_tokens: win,
-        window_hours: hours[0], window_hours_year: hours[1], extra_month: prices[4], extra_year: prices[5], own_ai: f.own_ai, all_connectors: f.all_connectors,
+        extra_month: prices[4], extra_year: prices[5], own_ai: f.own_ai, all_connectors: f.all_connectors,
         tiers: plan.tiers, popular: f.popular, year_perks: f.perks.split("\n").map((x) => x.trim()).filter(Boolean),
       },
     }), `${f.name} saved.`);
@@ -239,7 +237,7 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
   return (
     <Card
       title={plan.name}
-      sub={`${prices.join(" · ") || "Free, given by an admin"} · ${plan.monthly_tokens ? formatTokens(plan.monthly_tokens) : "Unlimited"} tokens a month · ${plan.window_tokens ? `${formatTokens(plan.window_tokens)} every ${plan.window_hours} hours` : "no hourly limits"}`}
+      sub={`${prices.join(" · ") || "Free, given by an admin"} · ${plan.monthly_tokens ? formatTokens(plan.monthly_tokens) : "Unlimited"} tokens a month · ${plan.window_tokens ? `${formatTokens(plan.window_tokens)} a day` : "no daily limit"}`}
       action={
         <button type="button" className="lm-btn lm-btn-outline" aria-expanded={open} onClick={() => (setF(start()), setOpen(!open))}>{open ? "Close" : "Edit"}</button>
       }
@@ -255,9 +253,7 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
           )}
           <div className="grid gap-14 sm:grid-cols-2">
             {text("monthly", "Tokens a month", "No limit")}
-            {text("window", "Tokens in each usage window", "No hourly limit")}
-            {text("hours", "Usage window, in hours")}
-            {text("hoursYear", "Usage window on yearly, in hours")}
+            {text("window", "Tokens a day", "No daily limit")}
             {text("extra", "1 million extra tokens (₹)")}
             {text("extraYear", "1 million extra tokens on yearly (₹)")}
           </div>
@@ -378,7 +374,7 @@ function People({ plans, data, onChanged }: { plans: AdminPlan[]; data: Overview
               <th className="py-8 pr-10 w-24"><input type="checkbox" aria-label="Choose everyone shown" checked={all} onChange={() => setPicked(all ? new Set() : new Set(people!.map((p) => p.id)))} /></th>
               <th className="py-8 pr-12 font-medium">Customer</th>
               <th className="py-8 pr-12 font-medium">Plan</th>
-              <th className="py-8 pr-12 font-medium">This window</th>
+              <th className="py-8 pr-12 font-medium">Today</th>
               <th className="py-8 pr-12 font-medium">This month</th>
               <th className="py-8 font-medium">Extra tokens</th>
             </tr>
@@ -396,7 +392,7 @@ function People({ plans, data, onChanged }: { plans: AdminPlan[]; data: Overview
                     {untilText(p)}
                   </div>
                 </td>
-                <td className="py-10 pr-12 tabular-nums">{p.window_tokens ? `${formatTokens(p.used_window)} of ${formatTokens(p.window_tokens)}` : "No limit"}<div className="text-[12px] text-[var(--lm-ink-3)]">{p.window_tokens ? `${p.window_hours} hours` : ""}{p.custom ? `${p.window_tokens ? ", " : ""}own limits` : ""}</div></td>
+                <td className="py-10 pr-12 tabular-nums">{p.window_tokens ? `${formatTokens(p.used_window)} of ${formatTokens(p.window_tokens)}` : "No limit"}<div className="text-[12px] text-[var(--lm-ink-3)]">{p.custom ? "Own limits" : ""}</div></td>
                 <td className="py-10 pr-12 tabular-nums">{p.monthly_tokens ? `${formatTokens(p.used_month)} of ${formatTokens(p.monthly_tokens)}` : formatTokens(p.used_month)}</td>
                 <td className="py-10 tabular-nums">{p.extra_tokens ? formatTokens(p.extra_tokens) : "None"}</td>
               </tr>
@@ -419,7 +415,6 @@ export function ChangePeople({ what, people, plans, onClose, onDone }: { what: "
   const [until, setUntil] = useState("");
   const [own, setOwn] = useState(true);
   const [win, setWin] = useState(tokenText(first.window_tokens));
-  const [hours, setHours] = useState(String(first.window_hours));
   const [month, setMonth] = useState(tokenText(first.monthly_tokens));
   const [millions, setMillions] = useState("1");
   const [note, setNote] = useState("");
@@ -435,8 +430,7 @@ export function ChangePeople({ what, people, plans, onClose, onDone }: { what: "
       const w = tokens(win);
       const m = tokens(month);
       if (own && (w === undefined || m === undefined)) return void toast.error("Write tokens as a number, like 500,000 or 500K.");
-      if (own && !Number.isInteger(Number(hours))) return void toast.error("Write the window as whole hours, like 5.");
-      ok = await run("save", () => rpc("admin_set_people_limits", own ? { p_users: ids, p_custom: true, p_window_tokens: w, p_monthly_tokens: m, p_window_hours: Number(hours) } : { p_users: ids, p_custom: false }), `Token limits changed for ${who}.`);
+      ok = await run("save", () => rpc("admin_set_people_limits", own ? { p_users: ids, p_custom: true, p_window_tokens: w, p_monthly_tokens: m } : { p_users: ids, p_custom: false }), `Token limits changed for ${who}.`);
     } else {
       const n = Math.round(Number(millions) * 1_000_000);
       if (!Number.isFinite(n) || !n) return void toast.error("Write how many million tokens, like 1 or 0.5.");
@@ -469,8 +463,7 @@ export function ChangePeople({ what, people, plans, onClose, onDone }: { what: "
           </div>
           {own && (
             <>
-              <Field label="Tokens in each usage window">{(id) => <TextInput id={id} value={win} placeholder="No hourly limit" onChange={(e) => setWin(e.target.value)} />}</Field>
-              <Field label="Usage window, in hours">{(id) => <TextInput id={id} inputMode="numeric" value={hours} onChange={(e) => setHours(e.target.value)} />}</Field>
+              <Field label="Tokens a day">{(id) => <TextInput id={id} value={win} placeholder="No daily limit" onChange={(e) => setWin(e.target.value)} />}</Field>
               <Field label="Tokens a month">{(id) => <TextInput id={id} value={month} placeholder="No limit" onChange={(e) => setMonth(e.target.value)} />}</Field>
             </>
           )}

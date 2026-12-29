@@ -1585,7 +1585,7 @@ function auditDetails(a: AuditRow) {
     const t = (v: unknown) => (typeof v === "number" ? v.toLocaleString() : "no limit");
     if ("enabled" in d) parts.push(d.enabled ? "On" : "Off");
     if ("custom" in d && !d.custom) parts.push("Back to everyone's limits");
-    else parts.push(`${t(d.window_tokens)} tokens in any ${typeof d.window_hours === "number" ? d.window_hours : 8} hours, ${t(d.monthly_tokens)} a month`);
+    else parts.push(`${t(d.window_tokens)} tokens a day, ${t(d.monthly_tokens)} a month`);
   } else if (a.action === "settings.plans") {
     parts.push(d.on ? "On" : "Off");
   } else if (a.action === "settings.plan") {
@@ -1614,7 +1614,7 @@ function auditDetails(a: AuditRow) {
     parts.push(d.enabled ? `On at ${String(d.price_per_million)} per million extra tokens${pro}` : "Off");
   } else if (a.action === "settings.company_ai_team") {
     const t = (v: unknown) => (typeof v === "number" ? v.toLocaleString() : "no limit");
-    parts.push(`Everyone together: ${t(d.window_tokens)} tokens in any 8 hours, ${t(d.monthly_tokens)} a month, spend stop ${d.budget_usd != null ? "$" + String(d.budget_usd) : "none"}`);
+    parts.push(`Everyone together: ${t(d.window_tokens)} tokens a day, ${t(d.monthly_tokens)} a month, spend stop ${d.budget_usd != null ? "$" + String(d.budget_usd) : "none"}`);
   } else if (a.action === "user.company_ai_payg") {
     parts.push(d.allowed ? `Allowed pay-per-use${d.cap_usd != null ? `, credit limit ${String(d.cap_usd)}` : ""}` : "Not allowed pay-per-use");
   } else if (a.action === "user.company_ai_payment") {

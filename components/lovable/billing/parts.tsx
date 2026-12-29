@@ -47,10 +47,9 @@ const saving = (p: Plan, period: Period) => {
 };
 
 export function planFeatures(p: Plan, period: Period): string[] {
-  const hours = period === 'year' ? p.window_hours_year : p.window_hours;
   const list = [
     p.monthly_tokens ? `${formatTokens(p.monthly_tokens)} tokens every month` : 'No monthly token limit',
-    p.window_tokens ? `${hours}-hour usage window, ${formatTokens(p.window_tokens)} tokens each` : 'No hourly limits',
+    p.window_tokens ? `Up to ${formatTokens(p.window_tokens)} tokens a day` : 'No daily limit',
     `Extra tokens at ${rupees(extraPriceOf(p, period))} per million`,
     'AI STUDIO CORE, ready to use',
     p.own_ai ? 'Your own API key or AI subscription, without using your tokens' : 'No API key needed',

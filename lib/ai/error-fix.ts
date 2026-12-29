@@ -6,8 +6,8 @@
 /** reconnect: the AI sign-in or plan; limit: a usage limit; retry: anything else (busy server, a failed build) */
 export type ErrorKind = 'reconnect' | 'limit' | 'retry';
 
-/** Automatic fixes in a row before AI Studio stops and leaves it to the person */
-export const MAX_AUTO_FIXES = 2;
+/** Automatic fixes for one prompt before AI Studio stops and leaves it to the person */
+export const MAX_AUTO_FIX_RETRIES = 3;
 
 const RECONNECT = /authenticat|sign[- ]?in|signed out|log ?in again|connect your|reconnect|not connected|unauthori[sz]ed|\b401\b|token (has )?expired|expired token|invalid (api )?key/i;
 const LIMIT = /limit|quota|used up|out of (credits|tokens)|rate.?limit|\b429\b|insufficient (credit|balance)/i;

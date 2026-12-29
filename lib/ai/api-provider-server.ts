@@ -28,6 +28,7 @@ import {
   type ServerEnv,
 } from './api-providers';
 import { getUserProviderKeys } from './request-keys';
+import type { MeteredTokens } from './token-meter';
 
 /** A Chat Completions model, or one wrapped around it (company AI's backup: lib/ai/company-ai-server.ts) */
 type ChatModel = LanguageModelV2;
@@ -210,6 +211,8 @@ export type ApiChatModel =
       model: ChatModel;
       /** An error from this provider in plain words, without the key */
       explain: (error: unknown) => string;
+      /** What this request has used so far, on the company's tokens (lib/ai/company-ai-server.ts) */
+      spent?: () => MeteredTokens & { requests: number };
     }
   | { ok: false; status: number; reason: string; error: string };
 

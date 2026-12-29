@@ -185,7 +185,7 @@ export default function AccountAdmin({
 
   const usage = (
     <div className="mt-16 grid gap-18 sm:grid-cols-2">
-      <Use label={`This ${a.usage.window_hours}-hour window`} used={a.usage.used_window} limit={a.usage.window_tokens} note={`Frees up as builds get older than ${a.usage.window_hours} hours`} />
+      <Use label="Today" used={a.usage.used_window} limit={a.usage.window_tokens} note="Starts again at midnight (India time)" />
       <Use label="This month" used={a.usage.used_month} limit={a.usage.monthly_tokens} note={`A new month starts ${day(a.usage.month_ends)}`} />
     </div>
   );

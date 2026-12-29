@@ -189,7 +189,7 @@ export async function POST(request: NextRequest) {
     const monthlyTokens = tokens(body?.monthlyTokens);
     if (windowTokens === 'bad' || monthlyTokens === 'bad') return fail(400, 'Limits must be whole numbers of tokens, or empty for no limit.');
     if (windowTokens !== null && monthlyTokens !== null && windowTokens > monthlyTokens) {
-      return fail(400, "The 8-hour limit can't be bigger than the monthly limit.");
+      return fail(400, "The daily limit can't be bigger than the monthly limit.");
     }
     const { error } = await sb.rpc('admin_set_company_ai', {
       p_enabled: body?.enabled === true,
@@ -205,7 +205,7 @@ export async function POST(request: NextRequest) {
     const monthlyTokens = tokens(body?.monthlyTokens);
     if (windowTokens === 'bad' || monthlyTokens === 'bad') return fail(400, 'Limits must be whole numbers of tokens, or empty for no limit.');
     if (windowTokens !== null && monthlyTokens !== null && windowTokens > monthlyTokens) {
-      return fail(400, "The 8-hour limit can't be bigger than the monthly limit.");
+      return fail(400, "The daily limit can't be bigger than the monthly limit.");
     }
     const budget = dollars(body?.budgetUsd);
     if (budget === 'bad') return fail(400, 'The spend stop is a number of dollars, or empty for none.');
@@ -236,7 +236,7 @@ export async function POST(request: NextRequest) {
     const monthlyTokens = tokens(body?.monthlyTokens);
     if (windowTokens === 'bad' || monthlyTokens === 'bad') return fail(400, 'Limits must be whole numbers of tokens, or empty for no limit.');
     if (windowTokens !== null && monthlyTokens !== null && windowTokens > monthlyTokens) {
-      return fail(400, "The 8-hour limit can't be bigger than the monthly limit.");
+      return fail(400, "The daily limit can't be bigger than the monthly limit.");
     }
     const { error } = await sb.rpc('admin_set_company_ai_person', {
       p_email: email,

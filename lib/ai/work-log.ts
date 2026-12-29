@@ -50,12 +50,12 @@ const countLines = (s: string) => (s.trim() ? s.trim().split('\n').length : 0);
 /** The files in what the AI has written so far: those that are finished, and the one it is on */
 export function filesSoFar(raw: string): { path: string; lines: number; done: boolean }[] {
   const out: { path: string; lines: number; done: boolean }[] = [];
-  const open = /<file path="([^"]+)">/g;
+  const open = /<(file|edit) path="([^"]+)"[^>]*>/g;
   let m: RegExpExecArray | null;
   while ((m = open.exec(raw))) {
     const from = m.index + m[0].length;
-    const end = raw.indexOf('</file>', from);
-    const file = { path: m[1], lines: countLines(end === -1 ? raw.slice(from) : raw.slice(from, end)), done: end !== -1 };
+    const end = raw.indexOf(`</${m[1]}>`, from);
+    const file = { path: m[2], lines: countLines(end === -1 ? raw.slice(from) : raw.slice(from, end)), done: end !== -1 };
     const at = out.findIndex((f) => f.path === file.path);
     if (at === -1) out.push(file);
     else out[at] = file;

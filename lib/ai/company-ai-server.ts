@@ -6,9 +6,10 @@
  * It maps to a provider model here (lib/ai/deepseek-models.ts); nothing of that name reaches a browser.
  *
  * Tokens: every request adds the tokens it read and wrote to the person's count (record_company_ai_tokens), from the
- * provider's own usage report, or estimated from the text (4 characters a token) when there is none. The cost to the
+ * provider's own usage report, or estimated from the text (4 characters a token) when there is none. Tokens the
+ * provider had cached count for a tenth (lib/ai/token-meter.ts). The cost to the
  * company is worked out here from the price table (main) or OpenRouter's live price (backup). A build is refused once
- * the person's 8-hour or monthly tokens are used up (use_company_ai), unless pay-per-use applies to them.
+ * the person's daily or monthly tokens are used up (use_company_ai), unless pay-per-use applies to them.
  */
 import { brand } from '@/config/brand';
 import type { NextRequest } from 'next/server';
@@ -29,6 +30,7 @@ import {
 } from './company-ai';
 import { CHOOSE_PLAN_MESSAGE } from '@/lib/plans';
 import { costWithCache, deepSeekModel, pricesAt, type BackupModel } from './deepseek-models';
+import { meterTokens, type MeteredTokens } from './token-meter';
 import { decryptKey, ENCRYPTION_ENV } from './workspace-key';
 
 const DEEPSEEK_MODELS_URL = 'https://api.deepseek.com/models';
@@ -62,7 +64,6 @@ type UseResult = {
   credit?: boolean;
   /** Their plan's name, when the limit is the plan's */
   plan?: string | null;
-  hours?: number;
   month_ends?: string;
   deepseek_ciphertext?: string | null;
   backup_ciphertext?: string | null;
@@ -90,14 +91,21 @@ const textChars = (content: ReadonlyArray<{ type: string; text?: string }> | und
  * Adds one request's tokens and cost to the person's count. Cost: the
  * main price in effect when the request ended (peak or off-peak), or the backup's price, per million tokens.
  */
-function recorder(sb: Supabase, payg: boolean, credit: boolean, prices: { main: () => Prices; backup: Prices | null }) {
+function recorder(sb: Supabase, payg: boolean, credit: boolean, prices: { main: () => Prices; backup: Prices | null }, total: MeteredTokens & { requests: number }) {
   return ({ input, output, cached = 0 }: Tokens, backup: boolean) => {
     if (!(input + output > 0)) return;
     const p = backup && prices.backup ? prices.backup : prices.main();
     const cost = costWithCache(Math.ceil(input), Math.ceil(cached), Math.ceil(output), p);
+    const metered = meterTokens({ prompt_tokens: Math.ceil(input), completion_tokens: Math.ceil(output), prompt_cache_hit_tokens: Math.min(Math.ceil(cached), Math.ceil(input)) });
+    total.requests++;
+    total.cacheHitTokens += metered.cacheHitTokens;
+    total.cacheMissTokens += metered.cacheMissTokens;
+    total.outputTokens += metered.outputTokens;
+    total.weightedTokens += metered.weightedTokens;
     void Promise.resolve(
       sb.rpc('record_company_ai_tokens', {
         p_input: Math.ceil(input),
+        p_cached: metered.cacheHitTokens,
         p_output: Math.ceil(output),
         p_backup: backup,
         p_payg: payg,
@@ -106,7 +114,21 @@ function recorder(sb: Supabase, payg: boolean, credit: boolean, prices: { main: 
         ...(credit ? { p_credit: true } : {}),
       }),
     ).then(
-      ({ error }) => error && console.error('[company-ai] Could not count tokens:', error.message),
+      ({ data, error }) => {
+        if (error) return console.error('[company-ai] Could not count tokens:', error.message);
+        const now = (data ?? {}) as { weighted?: number; left_today?: number | null; left_month?: number | null };
+        console.log(
+          '[company-ai] Tokens:',
+          JSON.stringify({
+            cacheHitTokens: metered.cacheHitTokens,
+            cacheMissTokens: metered.cacheMissTokens,
+            outputTokens: metered.outputTokens,
+            weightedTokensDeducted: now.weighted ?? metered.weightedTokens,
+            remainingDaily: now.left_today ?? 'no limit',
+            remainingMonthly: now.left_month ?? 'no limit',
+          }),
+        );
+      },
       (e) => console.error('[company-ai] Could not count tokens:', e instanceof Error ? e.message : e),
     );
   };
@@ -173,6 +195,15 @@ const describe = (error: unknown) => {
   return typeof e?.statusCode === 'number' ? `HTTP ${e.statusCode}` : typeof e?.message === 'string' ? e.message.slice(0, 160) : '';
 };
 
+/** Adds settings the AI SDK has no option for to every request */
+const withBody = (extra: Record<string, unknown>) => (body: string) => {
+  try {
+    return JSON.stringify({ ...JSON.parse(body), ...extra });
+  } catch {
+    return body;
+  }
+};
+
 /**
  * The AI model for one request with company AI, or why it can't be used.
  * `count`: this request is a new build. Call it after checkAiAccess.
@@ -193,7 +224,7 @@ export async function companyChatModel(
       return {
         ok: false,
         status: 429,
-        error: companyLimitMessage(result.period === 'month' ? 'month' : 'window', name, result.limit, result.plan, result.hours, result.month_ends),
+        error: companyLimitMessage(result.period === 'month' ? 'month' : 'window', name, result.limit, result.plan, result.month_ends),
         reason: 'company_ai_limit',
       };
     }
@@ -228,8 +259,10 @@ export async function companyChatModel(
     };
   }
 
-  const mainModel = mainSettings ? chatClient(deepseek, mainSettings).chat(COMPANY_API_MODEL) : null;
-  const backupChat = backupSettings && backupModel ? chatClient(openrouter, backupSettings).chat(backupModel.id) : null;
+  // Both think at length before they write unless told not to, and that thinking counts as written tokens: it used up
+  // the limit of an answer before the code was finished
+  const mainModel = mainSettings ? chatClient(deepseek, mainSettings, withBody({ thinking: { type: 'disabled' } })).chat(COMPANY_API_MODEL) : null;
+  const backupChat = backupSettings && backupModel ? chatClient(openrouter, backupSettings, withBody({ reasoning: { enabled: false } })).chat(backupModel.id) : null;
   const main = (mainModel || backupChat)!;
   const provider = mainModel ? deepseek : openrouter;
   const settings = (mainSettings || backupSettings)!;
@@ -237,7 +270,8 @@ export async function companyChatModel(
 
   const mainModelInfo = deepSeekModel(COMPANY_API_MODEL)!;
   const backupPrice = backupModel ? { input: backupModel.input, output: backupModel.output } : null;
-  const record = recorder(sb, !!result.payg, !!result.credit, { main: () => pricesAt(mainModelInfo), backup: backupPrice });
+  const total = { requests: 0, cacheHitTokens: 0, cacheMissTokens: 0, outputTokens: 0, weightedTokens: 0 };
+  const record = recorder(sb, !!result.payg, !!result.credit, { main: () => pricesAt(mainModelInfo), backup: backupPrice }, total);
   const wrapped = wrapLanguageModel({ model: main, middleware: companyMiddleware(mainModel ? backupChat : null, record, !mainModel) });
   // Every request in the build (the plan, the code, finishing a cut-off file) goes through the same model
   const client = Object.assign(() => wrapped, { chat: () => wrapped, languageModel: () => wrapped }) as unknown as OpenAIProvider;
@@ -248,6 +282,7 @@ export async function companyChatModel(
     client,
     model: wrapped,
     explain: (e) => describeApiError(e, provider, settings),
+    spent: () => ({ ...total }),
   };
 }
 
@@ -256,7 +291,7 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
   const none: CompanyAiStatus = {
     available: false,
     windowTokens: null,
-    windowHours: 8,
+    windowHours: 24,
     monthlyTokens: null,
     monthEnds: null,
     extraTokens: 0,
@@ -277,7 +312,7 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
   return {
     available: d.available === true,
     windowTokens: num(d.window_tokens),
-    windowHours: Number(d.window_hours) || 8,
+    windowHours: Number(d.window_hours) || 24,
     monthEnds: typeof d.month_ends === 'string' ? d.month_ends : null,
     extraTokens: Number(d.extra_tokens) || 0,
     monthlyTokens: num(d.monthly_tokens),

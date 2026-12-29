@@ -274,11 +274,11 @@ export function useCompanyAi(fresh = false) {
   return { company, reload };
 }
 
-/** "120K of 500K tokens left in the last 8 hours · 1.2M of 5M left this month", or that there's no limit */
+/** "120K of 500K tokens left today · 1.2M of 5M left this month", or that there's no limit */
 export function companyUsageText(c: CompanyAiStatus | null): string {
   if (!c) return '';
   const parts: string[] = [];
-  if (c.windowTokens != null) parts.push(`${formatTokens(Math.max(0, c.windowTokens - c.usedWindow))} of ${formatTokens(c.windowTokens)} tokens left in this ${c.windowHours}-hour window`);
+  if (c.windowTokens != null) parts.push(`${formatTokens(Math.max(0, c.windowTokens - c.usedWindow))} of ${formatTokens(c.windowTokens)} tokens left today`);
   if (c.monthlyTokens != null) parts.push(`${formatTokens(Math.max(0, c.monthlyTokens - c.usedMonth))} of ${formatTokens(c.monthlyTokens)} left this month`);
   if (c.extraTokens > 0) parts.push(`${formatTokens(c.extraTokens)} extra tokens`);
   if (c.blocked === 'budget') parts.push('Paused until the 1st: your company reached its monthly spending limit');

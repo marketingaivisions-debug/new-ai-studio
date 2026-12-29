@@ -7,7 +7,10 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { generateText, streamText } from 'ai';
 import { EditType } from '@/types/file-manifest';
 import { EDIT_RULES, editContext, type EditContext } from '@/lib/ai/edit-context';
-import { projectPath } from '@/lib/ai/app-files';
+import { isStudioFile, projectPath } from '@/lib/ai/app-files';
+import { finishEdits, leanMessages, leanProject, leanStream, type LeanProject } from '@/lib/ai/lean-build';
+import { isIgnoredFile, withoutPictures } from '@/lib/ai/lean-context';
+import { withoutUnfinished } from '@/lib/ai/diff-edits';
 import type { ConversationMessage, ConversationEdit } from '@/types/conversation';
 import { appConfig } from '@/config/app.config';
 import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
@@ -34,7 +37,7 @@ import { checkAntigravityAccount } from '@/lib/ai/antigravity-account';
 import { readPromptImages } from '@/lib/ai/prompt-images';
 
 // Tags whose content is code/instructions, never chat text
-const CODE_TAGS = 'file|package|packages|explanation|command|structure|template|migration|question|suggestions|connect';
+const CODE_TAGS = 'file|edit|plan|package|packages|explanation|command|structure|template|migration|question|suggestions|connect';
 const COMPLETE_TAG_BLOCK = new RegExp(`<(${CODE_TAGS})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, 'g');
 const OPEN_TAG_AT_END = {
   test: (s: string) => new RegExp(`<(${CODE_TAGS})\\b`).test(s.replace(COMPLETE_TAG_BLOCK, '')),
@@ -234,6 +237,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: apiModel.error, reason: apiModel.reason }, { status: apiModel.status });
     }
     const apiChat = apiModel?.ok ? apiModel : null;
+    // AI STUDIO CORE and PRO run on the company's tokens: they read and write as little as the work needs (lib/ai/lean-build.ts)
+    const lean = isCompanyModel(model) && !!apiChat;
     
     console.log('[generate-ai-code-stream] Received request:');
     console.log('[generate-ai-code-stream] - prompt:', prompt);
@@ -338,6 +343,8 @@ export async function POST(request: NextRequest) {
         // A change needs the app's current code. It comes from this project's file cache, or straight from its
         // preview when the cache is empty (after a server restart). Without it the AI could only guess.
         let current: EditContext | null = null;
+        let project: LeanProject | null = null;
+        const seen = new Set<string>();
         if (isEdit) {
           await sendProgress({ type: 'status', message: 'Reading your app...', step: 'read' });
           const cache = me.sandboxState?.fileCache;
@@ -363,9 +370,35 @@ export async function POST(request: NextRequest) {
           if (!Object.keys(files).length) {
             throw new Error(`${brand.shortName} couldn't read your project's code, so nothing was changed. Reload the page to open the project again, then send your message once more.`);
           }
-          current = editContext(files, prompt);
-          await sendProgress({ type: 'status', message: 'Reading your app...', step: 'read', count: current.full.length + current.listed.length });
-          console.log(`[generate-ai-code-stream] Edit with ${current.full.length} files in full, ${current.listed.length} listed`);
+          if (lean) {
+            const readable: Record<string, string> = {};
+            for (const [path, file] of Object.entries(files)) {
+              const p = projectPath(path);
+              const content = typeof file === 'string' ? file : file?.content;
+              if (typeof content === 'string' && !isIgnoredFile(p) && !isStudioFile(p)) readable[p] = content;
+            }
+            // These two are not in the file cache
+            const provider = me.sandboxId && me.sandboxId === context?.sandboxId ? sandboxManager.getProvider(who.owner) : null;
+            for (const p of ['index.html', 'package.json']) {
+              if (readable[p] === undefined && provider) {
+                const content = await provider.readFile(p).catch(() => '');
+                if (content) readable[p] = content;
+              }
+            }
+            // The files changed last, newest first
+            const edited = (me.conversationState?.context.edits ?? []).slice(-3).reverse().flatMap((e) => e.targetFiles.map(projectPath));
+            const inChat = (Array.isArray(context?.recentMessages) ? context.recentMessages : []).slice().reverse()
+              .flatMap((m: any) => (Array.isArray(m?.metadata?.appliedFiles) ? m.metadata.appliedFiles.filter((f: unknown) => typeof f === 'string').map(projectPath) : []));
+            project = leanProject(readable, prompt, [...new Set([...edited, ...inChat])].slice(0, 6));
+            if (START_PAGE_REQUEST.test(prompt) && project.files['index.html'] && !project.shown.includes('index.html')) project.shown = [...project.shown.slice(0, 4), 'index.html'];
+            project.shown.forEach((p) => seen.add(p));
+            await sendProgress({ type: 'status', message: 'Reading your app...', step: 'read', count: project.shown.length });
+            console.log(`[generate-ai-code-stream] Edit with ${project.shown.length} of ${Object.keys(project.files).length} files in full:`, project.shown);
+          } else {
+            current = editContext(files, prompt);
+            await sendProgress({ type: 'status', message: 'Reading your app...', step: 'read', count: current.full.length + current.listed.length });
+            console.log(`[generate-ai-code-stream] Edit with ${current.full.length} files in full, ${current.listed.length} listed`);
+          }
         }
         
         // Build conversation context for system prompt
@@ -703,6 +736,7 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
         }
 
         // Lumen Cloud: when the user connected Supabase, teach the model to build on it
+        const beforeServices = systemPrompt.length;
         const supabaseCtx = getSupabaseContext(request);
         if (supabaseCtx) {
           let supabaseTables: TableInfo[] | null = null;
@@ -721,23 +755,28 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
 
         // Server functions, and the services and secrets saved for this app's published site
         systemPrompt += connectorsSystemPrompt(connectorList);
+        /** What this project is connected to; it stays the same from one message to the next */
+        const services = systemPrompt.slice(beforeServices);
         systemPrompt += START_PAGE_PROMPT;
         // New apps: the design rules every polished build follows (lib/ai/prompt-polish.ts)
         if (!isEdit) systemPrompt += DESIGN_QUALITY_RULES;
         // Questions, next-step suggestions and Connect buttons in the chat (lib/ai/chat-extras.ts)
-        systemPrompt += chatExtrasPrompt({
-          mayAsk: mayAsk !== false,
-          isEdit,
-          services: CONNECTORS.map((c) => ({ id: c.id, name: c.name })),
-          connected: [...connectorList.map((c: { connector: string }) => c.connector), ...(lumenBackend ? ['cloud'] : [])],
-        });
+        const extrasPrompt = (ask: boolean) =>
+          chatExtrasPrompt({
+            mayAsk: ask,
+            isEdit,
+            services: CONNECTORS.map((c) => ({ id: c.id, name: c.name })),
+            connected: [...connectorList.map((c: { connector: string }) => c.connector), ...(lumenBackend ? ['cloud'] : [])],
+          });
+        systemPrompt += extrasPrompt(mayAsk !== false);
 
         // Build full prompt with context
-        let fullPrompt = prompt;
+        const asked: string = lean ? withoutPictures(prompt) : prompt;
+        let fullPrompt = asked;
         if (context) {
           const contextParts = [];
           
-          if (context.sandboxId) {
+          if (context.sandboxId && !lean) {
             contextParts.push(`Current sandbox ID: ${context.sandboxId}`);
           }
           
@@ -808,7 +847,7 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
               contextParts.push('// Full file content when creating new files');
               contextParts.push('</file>');
             }
-            fullPrompt = `CONTEXT:\n${contextParts.join('\n')}\n\nUSER REQUEST:\n${prompt}`;
+            fullPrompt = `CONTEXT:\n${contextParts.join('\n')}\n\nUSER REQUEST:\n${asked}`;
           }
         }
         
@@ -971,7 +1010,8 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         
         // Prompt polishing (lib/ai/prompt-polish.ts): every request is worked out first, by the same AI the person
         // picked: a design brief for a new app, exact instructions for a change. Any failure just builds from their own words.
-        if (shouldPolish(prompt, { isEdit })) {
+        // AI STUDIO CORE plans a change inside the same answer (<plan>), so the app's code isn't sent twice
+        if (!project && shouldPolish(prompt, { isEdit })) {
           await sendProgress({ type: 'status', message: isEdit ? 'Planning the change...' : 'Planning the design...', step: 'plan' });
           const polishSystem = isEdit ? POLISH_EDIT_SYSTEM : POLISH_SYSTEM;
           const polishPrompt = current
@@ -1015,11 +1055,22 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           }
         }
 
+        if (project) {
+          streamOptions.messages = leanMessages(project, {
+            // The same words whether it may ask or not, so the start of every message stays the same
+            services: `${services}\n${extrasPrompt(true)}`,
+            recent: context?.recentMessages,
+            request: asked,
+            notes: mayAsk === false ? 'Do not ask a question this time: the person just answered one. Make the change now.' : '',
+          });
+        }
+
         // The person's pictures go with their message: parts the AI can look at (API models), or the same
         // pictures handed to their own AI program (streamWithSubscription)
-        const userText: string = streamOptions.messages[1].content;
+        const lastMessage = streamOptions.messages.length - 1;
+        const userText: string = streamOptions.messages[lastMessage].content;
         if (images.length && !subscription) {
-          streamOptions.messages[1] = {
+          streamOptions.messages[lastMessage] = {
             role: 'user',
             content: [
               ...images.map((img) => ({ type: 'image', image: img.data, mediaType: img.mediaType })),
@@ -1056,7 +1107,20 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           };
         }
 
-        while (!subscription && retryCount <= maxRetries) {
+        if (lean) {
+          result = {
+            textStream: leanStream({
+              model: streamOptions.model,
+              messages: streamOptions.messages,
+              project: project ?? undefined,
+              seen,
+              onRead: (path) => void sendProgress({ type: 'status', message: `Reading ${path.split('/').pop()}...`, step: 'read', count: seen.size }),
+              onError: streamOptions.onError,
+            }),
+          };
+        }
+
+        while (!subscription && !lean && retryCount <= maxRetries) {
           try {
             result = await streamText(streamOptions);
             break; // Success, exit retry loop
@@ -1119,6 +1183,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         let isInTag = false;
         let conversationalBuffer = '';
         let conversationSentLength = 0;
+        let planSent = false;
 
         // Buffer for incomplete tags
         let tagBuffer = '';
@@ -1128,6 +1193,13 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           const text = textPart || '';
           generatedCode += text;
           currentFile += text;
+
+          // The plan written at the start of the answer, shown in the chat's steps
+          if (project && !planSent && generatedCode.includes('</plan>')) {
+            planSent = true;
+            const plan = cleanBrief(generatedCode.match(/<plan>([\s\S]*?)<\/plan>/)?.[1], { isEdit: true });
+            if (plan) await sendProgress({ type: 'brief', text: plan });
+          }
           
           // Combine with buffer for tag detection
           const searchText = tagBuffer + text;
@@ -1232,6 +1304,26 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           console.error(`[generate-ai-code-stream] ${reason}`);
           if (!generatedCode.trim()) throw new Error(reason);
           await sendProgress({ type: 'warning', message: `The AI stopped early. ${reason}` });
+        }
+
+        // The parts of a change that could not be made, told in the reply
+        let missed: string[] = [];
+        if (lean) {
+          generatedCode = generatedCode.replace(/<plan>[\s\S]*?<\/plan>\s*/g, '');
+          if (project) {
+            await sendProgress({ type: 'status', message: 'Putting the changes into your code...' });
+            const done = await finishEdits(generatedCode, project, seen, streamOptions.model, prompt);
+            generatedCode = done.text;
+            missed = [...new Set([...done.failed.map((f) => f.path), ...done.cut])];
+            if (missed.length && !done.changed.length) {
+              throw new Error(`The change didn't fit your code, so nothing was changed. Send it again, and name the section you mean (it was about ${missed.map((p) => p.split('/').pop()).join(', ')}).`);
+            }
+          } else {
+            const whole = withoutUnfinished(generatedCode);
+            generatedCode = whole.text;
+            missed = whole.cut;
+          }
+          if (missed.length) console.warn('[generate-ai-code-stream] Not finished:', missed);
         }
 
         // Send any remaining conversational text
@@ -1339,7 +1431,10 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         
         // Extract explanation
         const explanationMatch = generatedCode.match(/<explanation>([\s\S]*?)<\/explanation>/);
-        const explanation = explanationMatch ? explanationMatch[1].trim() : 'Code generated successfully!';
+        let explanation = explanationMatch ? explanationMatch[1].trim() : 'Code generated successfully!';
+        if (project && missed.length) {
+          explanation = `${explanationMatch ? explanation : 'I made part of the change.'} One part isn't done yet, in ${missed.map((p) => p.split('/').pop()).join(', ')}. Ask me for that part again to finish it.`;
+        }
         
         // Validate generated code for truncation issues
         const truncationWarnings: string[] = [];
@@ -1385,7 +1480,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         }
         
         // Handle truncation with automatic retry (if enabled in config)
-        if (truncationWarnings.length > 0 && appConfig.codeApplication.enableTruncationRecovery) {
+        if (!lean && truncationWarnings.length > 0 && appConfig.codeApplication.enableTruncationRecovery) {
           console.warn('[generate-ai-code-stream] Truncation detected, attempting to fix:', truncationWarnings);
           
           await sendProgress({
@@ -1567,6 +1662,8 @@ Provide the complete file content without any truncation. Include all necessary 
           warnings: truncationWarnings.length > 0 ? truncationWarnings : undefined
         });
         
+        if (apiChat?.spent) console.log('[company-ai] This prompt in total:', JSON.stringify(apiChat.spent()));
+
         // Track edit in conversation history
         if (isEdit && files.length && me.conversationState) {
           const changed = files.map((f) => projectPath(f.path));

@@ -179,7 +179,7 @@ function Current({ mine }: { mine: MyPlan }) {
       {plan.state !== "none" && plan.state !== "ended" && (
         <div className="mt-18 grid gap-16 sm:grid-cols-2">
           <Bar label={`This month, until ${day(mine.usage.month_ends)}`} used={mine.usage.used_month} limit={mine.usage.monthly_tokens} />
-          <Bar label={mine.usage.window_tokens ? `Last ${mine.usage.window_hours} hours` : "Hourly limit"} used={mine.usage.used_window} limit={mine.usage.window_tokens} />
+          <Bar label={mine.usage.window_tokens ? "Today, until midnight (India time)" : "Today"} used={mine.usage.used_window} limit={mine.usage.window_tokens} />
         </div>
       )}
     </section>

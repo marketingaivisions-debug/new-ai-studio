@@ -1,6 +1,6 @@
 // Run: node tests/error-fix.test.mjs
 import assert from 'node:assert/strict';
-import { errorKind, previewFixPrompt, chatErrorFixPrompt, shortError, MAX_AUTO_FIXES } from '../lib/ai/error-fix.ts';
+import { errorKind, previewFixPrompt, chatErrorFixPrompt, shortError, MAX_AUTO_FIX_RETRIES } from '../lib/ai/error-fix.ts';
 
 const cases = [
   ['authentication failed or timed out\nOpen More, then AI, and connect your Google account (Antigravity) again, then try again.', 'reconnect'],
@@ -27,6 +27,6 @@ assert.match(chatErrorFixPrompt('Failed to apply code'), /Failed to apply code/)
 
 assert.equal(shortError('\n\n  first line  \nsecond'), 'first line');
 assert.equal(shortError('x'.repeat(300)).length, 140);
-assert.equal(MAX_AUTO_FIXES, 2);
+assert.equal(MAX_AUTO_FIX_RETRIES, 3);
 
 console.log('error-fix: all passed');

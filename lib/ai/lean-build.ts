@@ -1,0 +1,209 @@
+/**
+ * How AI STUDIO CORE writes code without wasting tokens:
+ * - the same instructions first in every message (LEAN_EDIT_SYSTEM), then the app's file list, and only then what
+ *   changes, so the provider's cache covers as much as possible;
+ * - changes as search and replace (lib/ai/diff-edits.ts), never whole files again;
+ * - at most MAX_OUTPUT_TOKENS in one answer. An answer that needs more carries on where it stopped, a few times;
+ * - read_file for a file it was not given.
+ */
+import { generateText, stepCountIs, streamText, tool, type LanguageModel, type ModelMessage } from 'ai';
+import { z } from 'zod';
+import { brand } from '@/config/brand';
+import { projectPath } from '@/lib/ai/app-files';
+import { applyEdits, withoutUnfinished, type AppliedEdits } from '@/lib/ai/diff-edits';
+import { chatHistory, fileText, filesText, relevantFiles, structureText, withoutInlineData } from '@/lib/ai/lean-context';
+
+export const MAX_OUTPUT_TOKENS = 8192;
+/** A whole new website is longer than one answer; a change rarely is */
+const MAX_CONTINUES = { new: 3, edit: 1 };
+/** Answers with a read_file in them, before it has to write */
+const MAX_READ_STEPS = 3;
+const MAX_FILES_READ = 8;
+
+/** The same for every change by everyone: no names, dates, ids or settings in here, or the cache is lost */
+export const LEAN_EDIT_SYSTEM = `You are ${brand.shortName}, an expert React developer who changes existing web apps (React, Vite, Tailwind CSS). If asked which AI model or company you are, say you are ${brand.shortName} and do not name any model or company.
+
+You get: the list of the app's files, the files the request is most likely about, the conversation, and the person's request.
+
+READING
+- If the change needs a file that is listed but not shown, call read_file for it first, for several files at once if needed, and write no text before that. Never guess what a file holds. Never read a file you were already given.
+- Pictures stored inside the code are shown as data:inline-0, data:inline-1 and so on. Keep those exactly as they are.
+
+HOW TO WRITE CHANGES
+Start with one short plan, at most 60 words, in plain words:
+<plan>What you will change, and where.</plan>
+Then change existing files ONLY with search and replace. Never write an existing file out in full.
+<edit path="src/components/Hero.jsx">
+<search>
+      <h1 className="text-4xl">Welcome</h1>
+</search>
+<replace>
+      <h1 className="text-6xl">Welcome</h1>
+</replace>
+</edit>
+- The search part is copied exactly from the current file, with its spaces, and is as short as possible while appearing only once in the file: usually 1 to 5 lines.
+- Several changes in one file: several <search> and <replace> pairs inside one <edit>, from top to bottom, not overlapping.
+- To change the same text everywhere in a file, for example a colour class, use <search all="true">bg-blue-600</search>.
+- To delete lines, leave the replace part empty.
+- Only a file that does not exist yet is written in full: <file path="src/components/New.jsx">complete code</file>. Connect it so it shows up and works.
+
+DOING THE WORK
+- Work out what the person really means from the conversation. "Try again", "yes" or "it's not working" refer to the earlier messages.
+- Make the whole change, in every place it applies. A change of theme, prices or wording has to reach every place that shows it.
+- Match the size of the request. A small change stays small. For a broad one, such as "make it more professional", choose concrete colours, fonts, sections and real content yourself.
+- Keep everything the request does not touch. Do not redesign or rebuild unless asked to.
+- Change the real code now. Never answer with instructions, or say that you cannot see a file.
+- When fixing an error, find its cause and change only what causes it.
+
+CODE
+- Use standard Tailwind classes only (bg-white, text-gray-900), not bg-background or text-foreground. No inline styles, no CSS files except src/index.css.
+- Responsive from 360px phones up, with hover and focus states. No emojis in the app. Icons from lucide-react.
+- Straight quotes only. A text with an apostrophe goes in double quotes. Every tag, bracket and string is closed. Every imported file exists.
+- Never write tailwind.config.js, vite.config.js or package.json. Packages you import are installed for you. Use react-router-dom only when the app has it already or the person asks for separate pages.
+- The page title, description, sharing picture and favicon live in <head> of index.html. Keep <div id="root"></div> and every <script> in it. New pictures and icons go to public/, for example public/favicon.svg, used as /favicon.svg.`;
+
+export interface LeanProject {
+  /** Every file the AI may see, without inline pictures */
+  files: Record<string, string>;
+  /** Puts inline pictures back into code that is saved */
+  restore: (code: string) => string;
+  /** The files it was given in full */
+  shown: string[];
+}
+
+export function leanProject(files: Record<string, string>, request: string, recent: string[]): LeanProject {
+  const clean = withoutInlineData(files);
+  return { ...clean, shown: relevantFiles(clean.files, request, recent) };
+}
+
+/** The fixed instructions, then the app's structure and services, then files, conversation and request */
+export function leanMessages(project: LeanProject, { services, recent, request, notes }: { services: string; recent: unknown; request: string; notes: string }): ModelMessage[] {
+  return [
+    { role: 'system', content: LEAN_EDIT_SYSTEM },
+    { role: 'user', content: `${structureText(project.files)}\n\n${services.trim()}` },
+    { role: 'user', content: filesText(project.files, project.shown) },
+    ...chatHistory(recent, request),
+    { role: 'user', content: `${request}${notes ? `\n\n${notes}` : ''}` },
+  ];
+}
+
+/** Lets the AI open a file of this app that it was not given. `seen` collects what it has read */
+function readFileTool(project: LeanProject, seen: Set<string>, onRead?: (path: string) => void) {
+  let read = 0;
+  return tool({
+    description: "Reads one file of the app, by its path in the file list. Only for files you were not given.",
+    inputSchema: z.object({ path: z.string().describe('For example src/components/Header.jsx') }),
+    execute: async ({ path }) => {
+      const p = projectPath(path);
+      if (!(p in project.files)) return `There is no file ${p}. Use a path from the file list.`;
+      if (seen.has(p)) return `You already have ${p}.`;
+      if (++read > MAX_FILES_READ) return 'You have read enough files. Write the change now.';
+      seen.add(p);
+      onRead?.(p);
+      return fileText(p, project.files[p]);
+    },
+  });
+}
+
+export interface LeanStream {
+  model: LanguageModel;
+  messages: ModelMessage[];
+  /** Only for a change: the app it can read files of */
+  project?: LeanProject;
+  seen?: Set<string>;
+  onRead?: (path: string) => void;
+  onError: (error: unknown) => void;
+}
+
+/** The answer as text, carrying on when it reaches the limit of one answer */
+export async function* leanStream({ model, messages, project, seen, onRead, onError }: LeanStream): AsyncGenerator<string> {
+  let talk = messages;
+  let failed = false;
+  const tools = project ? { read_file: readFileTool(project, seen ?? new Set(project.shown), onRead) } : undefined;
+  for (let i = 0; ; i++) {
+    const result = streamText({
+      model,
+      messages: talk,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      ...(tools
+        ? {
+            // Exact copies of the current code matter more than variety here
+            temperature: 0.2,
+            tools,
+            stopWhen: stepCountIs(MAX_READ_STEPS + 1),
+            // The last answer has to be the change itself
+            prepareStep: ({ stepNumber }: { stepNumber: number }) => (stepNumber >= MAX_READ_STEPS ? { toolChoice: 'none' as const } : {}),
+          }
+        : {}),
+      onError: ({ error }) => {
+        failed = true;
+        onError(error);
+      },
+    });
+    let part = '';
+    for await (const text of result.textStream) {
+      part += text;
+      yield text;
+    }
+    if (failed || !part.trim() || i >= (project ? MAX_CONTINUES.edit : MAX_CONTINUES.new)) return;
+    if ((await result.finishReason) !== 'length') return;
+    console.log(`[lean-build] The answer reached ${MAX_OUTPUT_TOKENS} tokens; carrying on (${i + 1})`);
+    talk = [
+      ...talk,
+      ...(await result.response).messages,
+      { role: 'user', content: 'Your answer was cut off there. Carry on from the exact character where it stopped. Repeat nothing, add no introduction and no code fence.' },
+    ];
+  }
+}
+
+export interface LeanResult extends AppliedEdits {
+  /** Files left out because the answer ended in the middle of them */
+  cut: string[];
+}
+
+/**
+ * Turns the edits of a finished answer into complete files. Edits that don't fit the code are asked for once more,
+ * with just those files; whatever still doesn't fit is reported, never written half.
+ */
+export async function finishEdits(answer: string, project: LeanProject, seen: ReadonlySet<string>, model: LanguageModel, request: string): Promise<LeanResult> {
+  const whole = withoutUnfinished(answer);
+  let result = applyEdits(whole.text, project.files, seen);
+  if (result.failed.length) {
+    console.warn('[lean-build] Edits that did not fit:', result.failed.map((f) => `${f.path}: ${f.reason}`));
+    const current: Record<string, string> = { ...project.files };
+    for (const m of result.text.matchAll(/<file path="([^"]+)">\n([\s\S]*?)\n<\/file>/g)) current[m[1]] = m[2];
+    const paths = [...new Set(result.failed.map((f) => f.path))].filter((p) => p in current).slice(0, 4);
+    try {
+      if (paths.length) {
+        const again = await generateText({
+          model,
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
+          temperature: 0,
+          abortSignal: AbortSignal.timeout(120_000),
+          messages: [
+            { role: 'system', content: LEAN_EDIT_SYSTEM },
+            {
+              role: 'user',
+              content: [
+                `These changes could not be placed in the code:\n\n${result.failed.map((f) => `${f.path}: ${f.reason}\n${f.block.slice(0, 6000)}`).join('\n\n')}`,
+                `The files as they are now:\n\n${paths.map((p) => fileText(p, current[p])).join('\n\n')}`,
+                `The person's request, for context only: ${request.slice(0, 1500)}`,
+                'Write only these changes again as <edit> blocks that fit the files as they are now. No plan, no explanation, nothing else.',
+              ].join('\n\n'),
+            },
+          ],
+        });
+        const second = applyEdits(withoutUnfinished(again.text).text, current, new Set(paths));
+        const files = new Map<string, string>();
+        for (const text of [result.text, second.text]) {
+          for (const m of text.matchAll(/<file path="([^"]+)">\n([\s\S]*?)\n<\/file>/g)) files.set(m[1], m[0]);
+        }
+        const rest = result.text.replace(/<file path="[^"]+">\n[\s\S]*?\n<\/file>/g, '').trim();
+        result = { text: [...files.values(), rest].filter(Boolean).join('\n\n'), changed: [...files.keys()], failed: second.changed.length ? second.failed : result.failed };
+      }
+    } catch (error) {
+      console.warn('[lean-build] Could not place the edits again:', (error as Error)?.message);
+    }
+  }
+  return { ...result, text: project.restore(result.text), cut: whole.cut };
+}
