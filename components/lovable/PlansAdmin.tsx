@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Copy, Download, Loader2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, Copy, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, ErrorNote, Field, InfoNote, PasswordInput, TextInput } from "@/components/auth/AuthUI";
 import { formatTokens } from "@/lib/ai/company-ai";
@@ -93,6 +93,8 @@ const Spin = ({ on }: { on: boolean }) => (on ? <Loader2 className="w-14 h-14 an
 export default function PlansAdmin() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
+  /** The count that is open: a plan's id, or "none" */
+  const [open, setOpen] = useState<string | null>(null);
   const load = useCallback(
     () => rpc<Overview>("admin_plans").then((d) => (setData(d), setError("")), (e: Error) => setError(e.message)),
     [],
@@ -123,6 +125,9 @@ export default function PlansAdmin() {
     !data.seller && "Add your GST details below. Live payments stay closed until they are saved.",
   ].filter(Boolean) as string[];
 
+  const counts = [...data.plans.map((p) => ({ id: p.id, name: p.name, people: p.people })), { id: "none", name: "No plan", people: data.without_plan }];
+  const shown = counts.find((c) => c.id === open);
+
   return (
     <div>
       <Card
@@ -135,13 +140,28 @@ export default function PlansAdmin() {
         }
       >
         <div className="mt-16 grid gap-10 grid-cols-2 sm:grid-cols-4 text-[13px]">
-          {[...data.plans.map((p) => [p.name, `${p.people}`]), ["No plan", `${data.without_plan}`], ["Paid this month", rupees(data.paid_month)]].map(([label, value]) => (
-            <div key={label} className="rounded-10 border border-[var(--lm-line)] px-12 py-10">
-              <div className="text-[12px] text-[var(--lm-ink-3)]">{label}</div>
-              <div className="mt-2 text-[16px] font-semibold tabular-nums">{value}</div>
-            </div>
+          {counts.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              aria-expanded={open === c.id}
+              aria-controls={open === c.id ? "plan-clients" : undefined}
+              onClick={() => setOpen(open === c.id ? null : c.id)}
+              className={`rounded-10 !border !border-solid px-12 py-10 text-left transition-colors ${open === c.id ? "!border-[var(--lm-ink-2)]" : "!border-[var(--lm-line)] hover:!border-[var(--lm-ink-3)]"}`}
+            >
+              <span className="flex items-start justify-between gap-8 text-[12px] text-[var(--lm-ink-3)]">
+                {c.name}
+                <ChevronDown className={`w-14 h-14 mt-2 shrink-0 transition-transform ${open === c.id ? "rotate-180" : ""}`} aria-hidden />
+              </span>
+              <span className="mt-2 block text-[16px] font-semibold tabular-nums">{c.people}</span>
+            </button>
           ))}
+          <div className="rounded-10 border border-[var(--lm-line)] px-12 py-10">
+            <div className="text-[12px] text-[var(--lm-ink-3)]">Paid this month</div>
+            <div className="mt-2 text-[16px] font-semibold tabular-nums">{rupees(data.paid_month)}</div>
+          </div>
         </div>
+        {shown && <PlanClients key={shown.id} id={shown.id} name={shown.name} data={data} onChanged={load} onClose={() => setOpen(null)} />}
         {missing.length > 0 && (
           <ul className="mt-16 flex flex-col gap-6">
             {missing.map((m) => (
@@ -158,7 +178,7 @@ export default function PlansAdmin() {
       <p className="mt-2 text-[13px] text-[var(--lm-ink-2)]">Prices include GST. A new price is for new buyers; people already paying keep their old price until they change plan.</p>
       {data.plans.map((p) => <PlanEditor key={p.id} plan={p} onSaved={load} />)}
 
-      <People plans={data.plans} onChanged={load} />
+      <People plans={data.plans} data={data} onChanged={load} />
       <RazorpayCard data={data} onChanged={load} />
       <SellerCard seller={data.seller} onSaved={load} />
       <FreeConnectors names={data.free_connectors} onSaved={load} />
@@ -260,7 +280,54 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
 
 // ---------------------------------------------------------------- people
 
-function People({ plans, onChanged }: { plans: AdminPlan[]; onChanged: () => void }) {
+/** Until when someone has their plan */
+const untilText = (p: Person) =>
+  p.source === "razorpay" ? `${periodOf(p.period).label}, ${p.renews ? "renews" : "ends"} ${p.until ? day(p.until) : ""}` : p.until ? `Until ${day(p.until)}` : p.plan_id ? "No end date" : "";
+
+/** The clients behind one count, opened by clicking it. Reads again whenever the counts do */
+function PlanClients({ id, name, data, onChanged, onClose }: { id: string; name: string; data: Overview; onChanged: () => void; onClose: () => void }) {
+  const [people, setPeople] = useState<Person[] | null>(null);
+  const [error, setError] = useState("");
+  const [change, setChange] = useState<Person | null>(null);
+  useEffect(() => {
+    let live = true;
+    rpc<Person[]>("admin_plan_people", { p_search: null, p_plan: id }).then((p) => live && (setPeople(p), setError("")), (e: Error) => live && setError(e.message));
+    return () => void (live = false);
+  }, [id, data]);
+  return (
+    <section id="plan-clients" aria-label={`Clients: ${name}`} className="mt-10 rounded-10 border border-[var(--lm-line)] px-14 py-12">
+      <div className="flex items-center justify-between gap-12">
+        <h3 className="text-[13px] font-semibold">{name}</h3>
+        <button type="button" className="lm-btn lm-btn-ghost" onClick={onClose}>Close</button>
+      </div>
+      {error && <div className="mt-8"><ErrorNote>{error}</ErrorNote></div>}
+      {!people && !error && <p className="py-14 flex justify-center text-[var(--lm-ink-3)]"><Spin on /></p>}
+      {people && !people.length && <p className="py-14 text-[13px] text-[var(--lm-ink-3)]">{id === "none" ? "Every client has a plan." : "No clients on this plan yet."}</p>}
+      {!!people?.length && (
+        <ul className="mt-4 max-h-[420px] overflow-y-auto lm-scroll text-[13px]">
+          {people.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-16 gap-y-6 border-t border-[var(--lm-line)] py-10">
+              <div className="min-w-0 flex-1 basis-[200px]">
+                <div className="font-medium [overflow-wrap:anywhere]">{p.full_name || p.email}</div>
+                {p.full_name && <div className="text-[12px] text-[var(--lm-ink-3)] [overflow-wrap:anywhere]">{p.email}</div>}
+              </div>
+              <div className="text-[12px] text-[var(--lm-ink-3)] tabular-nums">
+                <div>{formatTokens(p.used_month)}{p.monthly_tokens ? ` of ${formatTokens(p.monthly_tokens)}` : ""} tokens this month</div>
+                <div>{untilText(p)}</div>
+              </div>
+              <button type="button" className="lm-btn lm-btn-outline" aria-label={`Change plan for ${p.full_name || p.email}`} onClick={() => setChange(p)}>Change plan</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Dialog open={!!change} onClose={() => setChange(null)} labelledBy="people-change">
+        {change && <ChangePeople what="plan" people={[change]} plans={data.plans} onClose={() => setChange(null)} onDone={() => (setChange(null), onChanged())} />}
+      </Dialog>
+    </section>
+  );
+}
+
+function People({ plans, data, onChanged }: { plans: AdminPlan[]; data: Overview; onChanged: () => void }) {
   const [search, setSearch] = useState("");
   const [plan, setPlan] = useState("");
   const [people, setPeople] = useState<Person[] | null>(null);
@@ -274,7 +341,7 @@ function People({ plans, onChanged }: { plans: AdminPlan[]; onChanged: () => voi
   useEffect(() => {
     const t = setTimeout(() => void load(), 250);
     return () => clearTimeout(t);
-  }, [load]);
+  }, [load, data]); // data: a change made from the counts above shows here too
   // Only people in view can be chosen, so a change never reaches someone out of sight
   const chosen = (people ?? []).filter((p) => picked.has(p.id));
   const all = !!people?.length && chosen.length === people.length;
@@ -326,7 +393,7 @@ function People({ plans, onChanged }: { plans: AdminPlan[]; onChanged: () => voi
                 <td className="py-10 pr-12">
                   <div>{name(p.plan_id)}</div>
                   <div className="text-[12px] text-[var(--lm-ink-3)]">
-                    {p.source === "razorpay" ? `${periodOf(p.period).label}, ${p.renews ? "renews" : "ends"} ${p.until ? day(p.until) : ""}` : p.until ? `Until ${day(p.until)}` : p.plan_id ? "No end date" : ""}
+                    {untilText(p)}
                   </div>
                 </td>
                 <td className="py-10 pr-12 tabular-nums">{p.window_tokens ? `${formatTokens(p.used_window)} of ${formatTokens(p.window_tokens)}` : "No limit"}<div className="text-[12px] text-[var(--lm-ink-3)]">{p.window_tokens ? `${p.window_hours} hours` : ""}{p.custom ? `${p.window_tokens ? ", " : ""}own limits` : ""}</div></td>
