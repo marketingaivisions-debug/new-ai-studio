@@ -81,10 +81,20 @@ assert.match(r.text, /red red\nred/);
 r = t.applyEdits(edit('src/a.jsx', ['blue', 'red']), { 'src/a.jsx': 'blue blue' }, new Set());
 assert.match(r.failed[0].reason, /more than once/);
 assert.equal(r.changed.length, 0);
-r = t.applyEdits('<file path="src/New.jsx">new</file><file path="src/App.jsx">from memory</file>', project.files, new Set());
-assert.deepEqual([r.changed, r.failed.map((f) => f.path)], [['src/New.jsx'], ['src/App.jsx']], 'an unread file is not overwritten');
+r = t.applyEdits('<file path="src/New.jsx">new</file><file path="src/App.jsx">all of it, new</file><file path="src/components/Blog.jsx">from memory</file>', project.files, new Set());
+assert.deepEqual([r.changed, r.failed.map((f) => f.path)], [['src/New.jsx', 'src/App.jsx'], ['src/components/Blog.jsx']], 'an unread file is not cut short');
 assert.deepEqual(t.withoutUnfinished('<file path="a">1</file><file path="b">half<file path="b">2</file><edit path="c"><sea'), { text: '<file path="a">1</file><file path="b">2</file>', cut: ['c'] });
 assert.deepEqual(t.filesSoFar('<edit path="src/A.jsx">\nx\n</edit><file path="src/B.jsx">\ny'), [{ path: 'src/A.jsx', lines: 1, done: true }, { path: 'src/B.jsx', lines: 1, done: false }]);
+
+// Closed with the wrong tag, or not at all, as DeepSeek does (seen live on 2026-12-29): still clear
+for (const block of [
+  '<search>\nblue\n</search>\n<replace>\nred\n</search>\n<search>\ngreen\n</search>\n<replace>\npink\n</search>',
+  '<search>\nblue\n</replace>\n<replace>\nred\n</replace>\n<search>\ngreen\n</search>\n<replace>\npink',
+  '<search>\nblue\n<replace>\nred\n<search>\ngreen\n<replace>\npink\n</replace>',
+]) {
+  r = t.applyEdits(`<edit path="src/a.jsx">\n${block}\n</edit>`, { 'src/a.jsx': 'blue\ngreen' }, new Set());
+  assert.deepEqual([r.failed, r.text], [[], '<file path="src/a.jsx">\nred\npink\n</file>'], block);
+}
 
 // ---------- a whole answer, with the provider played by this test
 const realFetch = globalThis.fetch;
@@ -160,7 +170,7 @@ assert.equal(got.bodies[1].messages.at(-2).content, '<file path="src/App.jsx">on
 got = await play(Array(9).fill({ text: 'x', end: 'length' }), async (model) => ({ text: await collect(t.leanStream({ model, messages, onError: fail })) }));
 assert.equal(got.bodies.length, 4);
 got = await play(Array(9).fill({ text: 'x', end: 'length' }), async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) }));
-assert.equal(got.bodies.length, 2);
+assert.equal(got.bodies.length, 4);
 
 // An edit that doesn't fit is asked for once more, and never twice
 const wrong = edit('src/components/Hero.jsx', ['<h1>Not there</h1>', '<h1>Hi</h1>']);

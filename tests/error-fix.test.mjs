@@ -1,6 +1,6 @@
 // Run: node tests/error-fix.test.mjs
 import assert from 'node:assert/strict';
-import { errorKind, previewFixPrompt, chatErrorFixPrompt, shortError, MAX_AUTO_FIX_RETRIES } from '../lib/ai/error-fix.ts';
+import { errorKind, previewFixPrompt, chatErrorFixPrompt, shortError, isConnectionError, MAX_AUTO_FIX_RETRIES } from '../lib/ai/error-fix.ts';
 
 const cases = [
   ['authentication failed or timed out\nOpen More, then AI, and connect your Google account (Antigravity) again, then try again.', 'reconnect'],
@@ -12,6 +12,8 @@ const cases = [
   ['Failed to apply code', 'retry'],
   ['Generation failed', 'retry'],
 ];
+assert.ok(isConnectionError('network error') && isConnectionError('The app could not start. Check your internet connection and reload the preview.'));
+assert.ok(!isConnectionError('These packages could not be loaded: foo') && !isConnectionError('src/App.jsx:5:2: Unexpected token'));
 for (const [text, want] of cases) assert.equal(errorKind(text), want, text);
 
 const missing = previewFixPrompt({ kind: 'missing', detail: 'src/components/Hero.jsx', parts: ['src/components/Hero.jsx', 'src/Footer.jsx'] });

@@ -4355,6 +4355,14 @@ Focus on the key sections and content, making it clean and modern.`;
   useEffect(() => {
     if (!previewIssue || busyNow || opening || flushing) return;
     const t = setTimeout(() => {
+      // The internet, not the code: the AI can't fix it, and trying only spends tokens
+      if (isConnectionError(previewIssue.detail)) {
+        autoFixWaitRef.current = null;
+        if (capNoticeRef.current === previewIssue.detail) return;
+        capNoticeRef.current = previewIssue.detail;
+        addChatMessage('The preview could not load everything it needs from the internet. Check your connection, then refresh the preview.', 'system');
+        return;
+      }
       if (autoFixCountRef.current >= MAX_AUTO_FIX_RETRIES) {
         if (capNoticeRef.current === previewIssue.detail) return;
         capNoticeRef.current = previewIssue.detail;

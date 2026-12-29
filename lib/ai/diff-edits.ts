@@ -28,7 +28,11 @@ export interface AppliedEdits {
 }
 
 const EDIT = /<edit path="([^"]+)"[^>]*>([\s\S]*?)<\/edit>/g;
-const PAIR = /<search(\s+all="true")?>([\s\S]*?)<\/search>\s*<replace>([\s\S]*?)<\/replace>/g;
+/**
+ * DeepSeek often closes <replace> with </search>, and now and then forgets to close a part: what it means is still
+ * clear, so a part ends at either closing tag, or where the next one starts
+ */
+const PAIR = /<search(\s+all="true")?>([\s\S]*?)(?:<\/(?:search|replace)>\s*)?<replace>([\s\S]*?)(?:<\/(?:replace|search)>|(?=<search[\s>])|$)/g;
 const FILE = /<file path="([^"]+)">([\s\S]*?)<\/file>/g;
 
 const lf = (s: string) => s.replace(/\r\n/g, '\n');
@@ -87,8 +91,8 @@ export function withoutUnfinished(text: string): { text: string; cut: string[] }
 }
 
 /**
- * Puts the edits of an answer into the current files. `seen`: the files the AI has read; it may not write another
- * existing file from memory.
+ * Puts the edits of an answer into the current files. `seen`: the files the AI has read; another
+ * existing file may only be written in full when nothing much gets lost.
  */
 export function applyEdits(answer: string, files: Record<string, string>, seen: ReadonlySet<string>): AppliedEdits {
   const now: Record<string, string> = {};
@@ -104,8 +108,9 @@ export function applyEdits(answer: string, files: Record<string, string>, seen: 
 
   for (const m of answer.matchAll(FILE)) {
     const path = known(m[1]);
-    if (path in files && !seen.has(path)) {
-      failed.push({ path, block: m[0], reason: 'this file already exists and you had not read it' });
+    // Much shorter than what is there, and written without having read it: that would lose content
+    if (path in files && !seen.has(path) && files[path].length > 600 && m[2].trim().length < files[path].length * 0.6) {
+      failed.push({ path, block: m[0], reason: 'this file already exists with much more in it, and you had not read it' });
       continue;
     }
     now[path] = lf(m[2]).trim();

@@ -14,8 +14,8 @@ import { applyEdits, withoutUnfinished, type AppliedEdits } from '@/lib/ai/diff-
 import { chatHistory, fileText, filesText, relevantFiles, structureText, withoutInlineData } from '@/lib/ai/lean-context';
 
 export const MAX_OUTPUT_TOKENS = 8192;
-/** A whole new website is longer than one answer; a change rarely is */
-const MAX_CONTINUES = { new: 3, edit: 1 };
+/** A whole new website is longer than one answer, and so is a change that adds pages */
+const MAX_CONTINUES = { new: 3, edit: 3 };
 /** Times it may ask for more files before it has to write; each time sends everything again */
 const MAX_READS = 2;
 const MAX_FILES_READ = 6;
@@ -44,6 +44,7 @@ Then change existing files ONLY with search and replace. Never write an existing
 </replace>
 </edit>
 - The search part is copied exactly from the current file, with its spaces, and is as short as possible while appearing only once in the file: usually 1 to 5 lines.
+- Every <search> ends with </search> and every <replace> ends with </replace>.
 - Several changes in one file: several <search> and <replace> pairs inside one <edit>, from top to bottom, not overlapping.
 - To change the same text everywhere in a file, for example a colour class, use <search all="true">bg-blue-600</search>.
 - To delete lines, leave the replace part empty.

@@ -1205,7 +1205,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           const searchText = tagBuffer + text;
           
           // Log streaming chunks to console
-          process.stdout.write(text);
+          if (!lean) process.stdout.write(text);
           
           // Lumen: work out the conversational text (outside <file>, <package>, … tags) from everything
           // received so far. The original decided per chunk, so a chunk like `Hero;\n</file>` was shown
@@ -1231,7 +1231,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           });
           
           // Debug: Log every 100 characters streamed
-          if (generatedCode.length % 100 < text.length) {
+          if (!lean && generatedCode.length % 100 < text.length) {
             console.log(`[generate-ai-code-stream] Streamed ${generatedCode.length} chars`);
           }
           

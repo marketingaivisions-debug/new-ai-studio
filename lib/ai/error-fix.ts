@@ -13,7 +13,7 @@ const RECONNECT = /authenticat|sign[- ]?in|signed out|log ?in again|connect your
 const LIMIT = /limit|quota|used up|out of (credits|tokens)|rate.?limit|\b429\b|insufficient (credit|balance)/i;
 
 /** The connection dropped: nothing in the website's code to fix, so only Retry helps */
-export const isConnectionError = (text: string) => /^\s*(error:\s*)?(network ?error|failed to fetch|load failed|connection (was )?(lost|closed|reset)|the connection dropped)/i.test(text);
+export const isConnectionError = (text: string) => /^\s*(error:\s*)?(network ?error|failed to fetch|load failed|connection (was )?(lost|closed|reset)|the connection dropped|the app could not start\. check your internet)/i.test(text);
 
 export function errorKind(text: string): ErrorKind {
   if (RECONNECT.test(text)) return 'reconnect';
