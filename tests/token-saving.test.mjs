@@ -108,8 +108,9 @@ async function play(answers, run) {
     if (!body.stream) return Response.json({ id: '1', created: 1, model: 'm', choices: [{ index: 0, message: { role: 'assistant', content: a.text }, finish_reason: 'stop' }], usage });
     const chunk = (delta, finish_reason = null) => `data: ${JSON.stringify({ id: '1', created: 1, model: 'm', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
     let out = [a.text ?? []].flat().map((content) => chunk({ role: 'assistant', content })).join('');
+    if (a.tool) out += chunk({ tool_calls: [{ index: 0, id: `c${bodies.length}`, type: 'function', function: { name: a.tool, arguments: '{"path":"src/App.jsx"}' } }] });
     if (a.read) out += chunk({ tool_calls: [{ index: 0, id: `c${bodies.length}`, type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ paths: a.read }) } }] });
-    out += chunk({}, a.read ? 'tool_calls' : (a.end ?? 'stop')) + `data: ${JSON.stringify({ id: '1', created: 1, model: 'm', choices: [], usage })}\n\ndata: [DONE]\n\n`;
+    out += chunk({}, a.read || a.tool ? 'tool_calls' : (a.end ?? 'stop')) + `data: ${JSON.stringify({ id: '1', created: 1, model: 'm', choices: [], usage })}\n\ndata: [DONE]\n\n`;
     return new Response(out, { headers: { 'content-type': 'text/event-stream' } });
   };
   const recorded = [];
@@ -178,6 +179,18 @@ assert.equal(got.text, 'a <');
 got = await play([{ text: '<file path="src/App.jsx">one ', end: 'length' }, { text: 'two</file>' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, onError: fail })) }));
 assert.equal(got.text, '<file path="src/App.jsx">one two</file>');
 assert.equal(got.bodies[1].messages.at(-2).content, '<file path="src/App.jsx">one ');
+// The line it was cut off in is written again, so no character is lost there (seen live on 2026-12-30: <divclassName=)
+got = await play([{ text: ['<file path="src/App.jsx">\n  <p>one</p>\n', '  <div'], end: 'length' }, { text: '<path>src/App.jsx</path>\n  <div className="a" />\n</file>' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, onError: fail })) }));
+assert.equal(got.text, '<file path="src/App.jsx">\n  <p>one</p>\n  <div className="a" />\n</file>');
+assert.equal(got.bodies[1].messages.at(-2).content, '<file path="src/App.jsx">\n  <p>one</p>\n');
+assert.ok(got.bodies[1].messages.at(-1).content.includes('still inside src/App.jsx'));
+
+// It calls an "edit" tool that doesn't exist: the change is asked for as text, and the person sees no error
+got = await play([{ tool: 'edit' }, { text: '<plan>ok</plan>\n<edit path="src/App.jsx">x</edit>' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) }));
+assert.deepEqual([got.bodies.length, got.text, got.bodies[1].tools], [2, '<plan>ok</plan>\n<edit path="src/App.jsx">x</edit>', undefined]);
+got = await play([{ text: '<edit path="src/App.jsx">x</edit>\n', tool: 'edit' }, { text: '<edit path="src/b.jsx">y</edit>' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) }));
+assert.equal(got.text, '<edit path="src/App.jsx">x</edit>\n<edit path="src/b.jsx">y</edit>');
+
 got = await play(Array(9).fill({ text: 'x', end: 'length' }), async (model) => ({ text: await collect(t.leanStream({ model, messages, onError: fail })) }));
 assert.equal(got.bodies.length, 4);
 got = await play(Array(9).fill({ text: 'x', end: 'length' }), async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) }));

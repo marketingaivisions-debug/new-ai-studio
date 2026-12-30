@@ -11,7 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outfile = path.join(root, 'node_modules/.cache', `prompt-accuracy-test-${process.pid}.mjs`);
 await esbuild.build({
   stdin: {
-    contents: `export * from '@/lib/ai/requirements'; export * from '@/lib/ai/new-app'; export * from '@/lib/ai/prompt-polish'; export * from '@/lib/ai/lean-build'; export * from '@/lib/ai/lean-context'; export * from '@/lib/ai/diff-edits'; export * from '@/lib/ai/sse';`,
+    contents: `export * from '@/lib/ai/requirements'; export * from '@/lib/ai/new-app'; export * from '@/lib/ai/prompt-polish'; export * from '@/lib/ai/lean-build'; export * from '@/lib/ai/lean-context'; export * from '@/lib/ai/diff-edits'; export * from '@/lib/ai/sse'; export * from '@/lib/ai/code-check';`,
     resolveDir: root,
     loader: 'ts',
   },
@@ -106,5 +106,22 @@ const got = [];
 for (let i = 0; i < bytes.length; i += 1001) got.push(...read(bytes.slice(i, i + 1001)));
 assert.equal(got.filter(Boolean).length, 1);
 assert.equal(JSON.parse(got[0].slice(6)).generatedCode.length, 10_000);
+
+// ---------- what the live tests of 2026-12-30 showed
+assert.deepEqual(t.missingFiles({ 'src/components/Contact.jsx': "import { db } from '../lib/lumen';" }), [], 'the database file is AI Studio’s own');
+const shopFiles = { 'src/App.jsx': "import Shop from './Shop';", 'src/Shop.jsx': "import { p } from './products';", 'src/products.js': 'export const p = [{ name: "Wool Coat", price: 480 }];', 'src/Old.jsx': 'export default () => <h2 className="bg-blue-900">Our agency services</h2>;' };
+assert.deepEqual(Object.keys(t.filesInUse(shopFiles)), ['src/App.jsx', 'src/Shop.jsx', 'src/products.js']);
+const seenShop = t.checkInput({ request: 'a fashion shop with a beige theme and prices', items: [], files: shopFiles, before: { 'src/App.jsx': '', 'src/Old.jsx': '' } });
+assert.ok(seenShop.includes('price 480') && !seenShop.includes('agency') && !seenShop.includes('bg-blue-900'));
+const bad = await t.codeMistakes({ 'src/Checkout.jsx': 'export default () => (\n  <divclassName="a">x</div>\n);', 'src/Footer.jsx': "import { Mail, Facebook } from 'lucide-react';\nexport default () => <Mail />;", 'src/Ok.jsx': 'export default () => <p>ok</p>;' });
+assert.ok(bad.length === 2 && bad[0].includes('src/Checkout.jsx does not run, line 2') && bad[1].includes('Facebook') && !bad[1].includes('Mail,'), JSON.stringify(bad));
+const photo = (id) => `https://images.unsplash.com/photo-${id}?w=800`;
+const web = globalThis.fetch;
+globalThis.fetch = async (url) => new Response(null, { status: String(url).includes('dead') ? 404 : 200 });
+assert.deepEqual(await t.withoutDeadPhotos({ 'a.jsx': photo('1-dead') + ' ' + photo('2-fine'), 'b.jsx': photo('2-fine') }), { 'a.jsx': photo('2-fine') + ' ' + photo('2-fine') });
+globalThis.fetch = async () => { throw new Error('offline'); };
+assert.deepEqual(await t.withoutDeadPhotos({ 'a.jsx': photo('1-dead') }), {}, 'no internet: nothing is changed');
+globalThis.fetch = web;
+assert.ok(/no website in this project yet/.test(t.newAppSystem({ hideNames: false, copying: false })));
 
 console.log('prompt accuracy: ok');

@@ -11,6 +11,7 @@ import { isStudioFile, projectPath } from '@/lib/ai/app-files';
 import { describeAnthropicError } from '@/lib/ai/anthropic-errors';
 import { finishEdits, leanMessages, leanProject, leanStream, ownKeyLimits, REPAIR_SYSTEM, type LeanProject } from '@/lib/ai/lean-build';
 import { isIgnoredFile, withoutInlineData, withoutPictures } from '@/lib/ai/lean-context';
+import { codeMistakes, withoutDeadPhotos } from '@/lib/ai/code-check';
 import { applyEdits, withoutUnfinished } from '@/lib/ai/diff-edits';
 import type { ConversationMessage, ConversationEdit } from '@/types/conversation';
 import { appConfig } from '@/config/app.config';
@@ -40,7 +41,7 @@ import { checkAntigravityAccount } from '@/lib/ai/antigravity-account';
 import { readPromptImages } from '@/lib/ai/prompt-images';
 
 // Tags whose content is code/instructions, never chat text
-const CODE_TAGS = 'file|edit|plan|package|packages|explanation|command|structure|template|migration|question|suggestions|connect';
+const CODE_TAGS = 'file|edit|plan|package|packages|explanation|command|structure|template|migration|question|suggestions|connect|path';
 const COMPLETE_TAG_BLOCK = new RegExp(`<(${CODE_TAGS})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, 'g');
 const OPEN_TAG_AT_END = {
   test: (s: string) => new RegExp(`<(${CODE_TAGS})\\b`).test(s.replace(COMPLETE_TAG_BLOCK, '')),
@@ -1363,11 +1364,18 @@ Write every file the change needs, each one complete.`
             }
           };
 
+          const photos = await withoutDeadPhotos(written);
+          if (Object.keys(photos).length) {
+            console.log('[generate-ai-code-stream] Replaced photos that do not exist in:', Object.keys(photos));
+            Object.assign(written, photos);
+            Object.assign(app, photos);
+            generatedCode = withFiles(generatedCode, written);
+          }
           if (checks) await sendProgress({ type: 'status', message: 'Checking it against your request...', step: 'check' });
           const absent = checks ? await check(isEdit ? written : app) : [];
           const gaps = parts(app);
           const loose = unusedParts(app, Object.keys(written).filter((p) => !(p in before)));
-          const problems = [...gaps.slice(0, 12).map(partProblem), ...loose.slice(0, 6).map((p) => `the new file ${p} is not used anywhere: import it where it belongs, so it shows and can be reached`), ...absent];
+          const problems = [...gaps.slice(0, 12).map(partProblem), ...loose.slice(0, 6).map((p) => `the new file ${p} is not used anywhere: import it where it belongs, so it shows and can be reached`), ...(await codeMistakes(written)), ...absent];
           if (problems.length) {
             console.log('[generate-ai-code-stream] Still missing:', problems);
             await sendProgress({ type: 'status', message: 'Adding what was still missing...', step: 'repair' });
@@ -1386,14 +1394,14 @@ Write every file the change needs, each one complete.`
               for (const [path, code] of Object.entries(filesIn(added.text))) written[path] = clean.restore(code);
               after = { ...before, ...written };
               if (added.changed.length) generatedCode = withFiles(generatedCode, written);
-              console.log(`[generate-ai-code-stream] Added in ${added.changed.length} files; ${added.failed.length} did not fit`);
+              console.log(`[generate-ai-code-stream] Added in ${added.changed.length} files; ${added.failed.length} did not fit`, added.failed.map((f) => `${f.path}: ${f.reason}`));
             } catch (error) {
               console.warn('[generate-ai-code-stream] Could not add what was missing:', (error as Error)?.message);
             }
             // Said only when it is still so
             const left = parts(after);
             missed = missed.filter((p) => project || left.some((g) => projectPath(p).startsWith(g)));
-            unfinished = [...left.map((p) => `the ${p.split('/').pop()} part`), ...(absent.length ? (after === app ? absent : await check(isEdit ? written : after)) : [])];
+            unfinished = [...left.map((p) => `the ${p.split('/').pop()} part`), ...(await codeMistakes(written)).map((m) => `a mistake in ${m.split(' ')[0].split('/').pop()}`), ...(absent.length ? (after === app ? absent : await check(isEdit ? written : after)) : [])];
           }
         }
 
@@ -1502,7 +1510,7 @@ Write every file the change needs, each one complete.`
         
         // Extract explanation
         const explanationMatch = generatedCode.match(/<explanation>([\s\S]*?)<\/explanation>/);
-        let explanation = explanationMatch ? explanationMatch[1].trim() : 'Code generated successfully!';
+        let explanation = explanationMatch ? explanationMatch[1].trim() : isEdit ? 'The change is made.' : 'Your app is ready.';
         if (unfinished.length) {
           console.warn('[generate-ai-code-stream] Told as unfinished:', unfinished);
           explanation = `${explanationMatch ? explanation : isEdit ? 'I made the change.' : 'Your app is ready.'} ${stillMissing(unfinished)}`;

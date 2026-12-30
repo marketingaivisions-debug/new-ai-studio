@@ -9,7 +9,7 @@
  * People's own API keys use the same way (OwnKeyLimits), so their credit lasts and small plans can be used. Their models
  * differ too much for a tool or a temperature: they ask for files in plain text, <read>, and keep their own settings.
  */
-import { generateText, streamText, tool, type LanguageModel, type ModelMessage } from 'ai';
+import { InvalidToolInputError, NoSuchToolError, generateText, streamText, tool, type LanguageModel, type ModelMessage } from 'ai';
 import { z } from 'zod';
 import { brand } from '@/config/brand';
 import { projectPath } from '@/lib/ai/app-files';
@@ -77,7 +77,7 @@ DOING THE WORK
 - Make the whole change, in every place it applies. A change of theme, prices or wording has to reach every place that shows it.
 - When you get COLOURS IN USE, a new colour for the app covers every file in that list that uses the old one, also files you were not given: change those with <search all="true"> on the exact class names or hex values in the list. Leave the other colours as they are.
 - Texts, colours and names the person gives are used exactly as they wrote them.
-- Only the <edit> and <file> blocks change the app. Never say something is done without writing its block.
+- Only the <edit> and <file> blocks in the text of your answer change the app. There is no edit tool and no write tool. Never say something is done without writing its block.
 - Match the size of the request. A small change stays small. For a broad one, such as "make it more professional", choose concrete colours, fonts, sections and real content yourself.
 - Keep everything the request does not touch. Do not redesign or rebuild unless asked to.
 - Change the real code now. Never answer with instructions, or say that you cannot see a file.
@@ -184,8 +184,12 @@ export async function* leanStream({ model, messages, project, seen = new Set(pro
   let tools = project && !own ? { read_file: readFileTool(project, seen, onRead) } : undefined;
   /** What it was given at the start; the rest it read itself */
   const given = new Set(seen);
+  /** Everything given out so far, in whole lines */
+  let sofar = '';
   for (;;) {
     let failed = false;
+    /** It called a tool that doesn't exist, such as "edit", in place of writing the change */
+    let wrongTool: unknown;
     const result = streamText({
       model,
       messages: talk,
@@ -194,6 +198,10 @@ export async function* leanStream({ model, messages, project, seen = new Set(pro
       ...(project && !own ? { temperature: 0.2 } : {}),
       ...(tools ? { tools } : {}),
       onError: ({ error }) => {
+        if (project && (NoSuchToolError.isInstance(error) || InvalidToolInputError.isInstance(error))) {
+          wrongTool = error;
+          return;
+        }
         failed = true;
         onError(error);
       },
@@ -202,23 +210,39 @@ export async function* leanStream({ model, messages, project, seen = new Set(pro
     // For a change: held back until it starts writing it, as "let me look at..." before reading is not the answer
     let held = project && !continues ? '' : null;
     let toolText = false;
+    // The last line waits until it is whole. When an answer is cut off, that line is written again: carrying on in the
+    // middle of one lost a character ("<div className" became "<divclassName", "bg-[" became "bg[")
+    let line = '';
+    let first = continues > 0;
+    const wholeLines = (text: string) => {
+      line += text;
+      const end = line.lastIndexOf('\n') + 1;
+      let out = line.slice(0, end);
+      line = line.slice(end);
+      if (first && out) {
+        first = false;
+        out = out.replace(/^\s*(?:```\w*|<path>[^<\n]*<\/path>)[ \t]*\n/, '');
+      }
+      sofar += out;
+      return out;
+    };
     for await (const text of withoutToolTags(result.textStream, project ? LEFT_OVER_TAG : ANY_TOOL_TAG)) {
       part += text;
       if (held === null) {
         // The wide bar only appears in a tool request written as text: nothing from there on is the answer
         const bar = project ? part.indexOf('<｜') : -1;
-        if (bar < 0) yield text;
+        if (bar < 0) yield wholeLines(text);
         else {
           toolText = true;
           const before = bar - (part.length - text.length);
-          if (before > 0) yield text.slice(0, before);
+          if (before > 0) yield wholeLines(text.slice(0, before));
         }
         continue;
       }
       held += text;
       if (TOOL_TEXT.test(held)) toolText = true;
       else if (!READ_REQUEST_STARTED.test(held) && /<[a-z]+[\s>]/.test(held)) {
-        yield held;
+        yield wholeLines(held);
         held = null;
       }
     }
@@ -232,36 +256,61 @@ export async function* leanStream({ model, messages, project, seen = new Set(pro
       talk = [...messages, { role: 'assistant', content: `<read>${wanted}</read>` }, { role: 'user', content: `${files}\n\nThat is everything you can read. Write the change now, starting with <plan>.` }];
       continue;
     }
-    const asked = finish === 'tool-calls';
+    // What it wrote before it called a tool stays, also when that ended without a new line
+    if ((wrongTool || toolText) && line) yield wholeLines('\n');
+    const opened = [...seen].filter((p) => !given.has(p));
+    const openedFiles = project && opened.length ? [{ role: 'user' as const, content: filesText(project.files, opened) }] : [];
+    if (wrongTool && project && /<\/(?:edit|file)>/.test(sofar) && ++reads <= MAX_READS) {
+      // Part of the change is written already: only the rest is asked for
+      console.warn('[lean-build] It called a tool that does not exist; asking for the rest as text');
+      talk = [...messages.slice(0, -1), ...openedFiles, ...messages.slice(-1), { role: 'assistant', content: sofar }, { role: 'user', content: 'There is no such tool. Write the rest of the change as <edit> and <file> blocks in your answer, as text. Repeat nothing you already wrote.' }];
+      tools = undefined;
+      continue;
+    }
+    if (wrongTool) console.warn('[lean-build] It called a tool that does not exist; asking for the change as text');
+    const asked = finish === 'tool-calls' || !!wrongTool;
     if (project && (asked || toolText)) {
+      sofar = '';
       if (!tools) throw new Error('The AI could not finish this change. Nothing was changed. Please send it again.');
-      if (asked && ++reads < MAX_READS) {
+      if (asked && !wrongTool && ++reads < MAX_READS) {
         talk = [...talk, ...(await result.response).messages];
         continue;
       }
       // It has read enough. A clean start with everything it opened: without the tool, but with its earlier requests
       // for it in the conversation, DeepSeek writes one more request as text instead of the change
       tools = undefined;
-      const opened = [...seen].filter((p) => !given.has(p));
       const last = messages[messages.length - 1];
-      const now = 'You have every file you need now. read_file is not available any more. Write the change itself, starting with <plan>.';
+      const now = 'You have every file you need now. read_file is not available any more, and there are no other tools: a change is written as <edit> and <file> blocks in your answer. Write the change itself, starting with <plan>.';
       talk = [
         ...messages.slice(0, -1),
-        ...(opened.length ? [{ role: 'user' as const, content: filesText(project.files, opened) }] : []),
+        ...openedFiles,
         last.role === 'user' && Array.isArray(last.content)
           ? { role: 'user' as const, content: [...last.content, { type: 'text' as const, text: now }] }
           : { role: 'user' as const, content: `${last.content as string}\n\n${now}` },
       ];
       continue;
     }
-    if (held) yield held;
-    if (finish !== 'length' || !part.trim() || continues >= (project ? MAX_CONTINUES.edit : MAX_CONTINUES.new)) return;
+    if (held) yield wholeLines(held);
+    const goesOn = finish === 'length' && !!part.trim() && continues < (project ? MAX_CONTINUES.edit : MAX_CONTINUES.new);
+    // Nothing to go back to when there is no whole line yet
+    const again = goesOn && !!line && part.includes('\n');
+    if (!again && line) {
+      sofar += line;
+      yield line;
+    }
+    if (!goesOn) return;
     continues++;
     console.log(`[lean-build] The answer reached ${maxOutputTokens} tokens; carrying on (${continues})`);
+    const inside = sofar.match(/<(?:file|edit) path="([^"]+)"[^>]*>(?![\s\S]*<\/(?:file|edit)>)/)?.[1];
     talk = [
       ...talk,
-      ...(await result.response).messages,
-      { role: 'user', content: 'Your answer was cut off there. Carry on from the exact character where it stopped. Repeat nothing, add no introduction and no code fence.' },
+      { role: 'assistant', content: again ? part.slice(0, part.length - line.length) : part },
+      {
+        role: 'user',
+        content: again
+          ? `Your answer was cut off there. Go on with the next line, written in full from its start, with its indentation.${inside ? ` You are still inside ${inside}: do not open it again.` : ''} Repeat nothing, add no introduction and no code fence.`
+          : 'Your answer was cut off there. Carry on from the exact character where it stopped. Repeat nothing, add no introduction and no code fence.',
+      },
     ];
   }
 }
