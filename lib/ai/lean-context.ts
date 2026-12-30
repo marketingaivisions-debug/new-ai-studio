@@ -52,7 +52,7 @@ const wordsOf = (s: string) => [...new Set(s.toLowerCase().match(/[\p{L}\p{N}]{3
  * The 2 to 5 files a request is about: those it names, those whose name or code has its words, those changed lately
  * (newest first in `recent`), and the app's main file.
  */
-export function relevantFiles(files: Record<string, string>, request: string, recent: string[] = []): string[] {
+export function relevantFiles(files: Record<string, string>, request: string, recent: string[] = [], { maxFiles = MAX_RELEVANT_FILES, maxChars = MAX_RELEVANT_CHARS } = {}): string[] {
   const words = wordsOf(request);
   const asked = request.toLowerCase();
   const scored = Object.entries(files)
@@ -80,9 +80,9 @@ export function relevantFiles(files: Record<string, string>, request: string, re
   const picked: string[] = [];
   let used = 0;
   for (const f of scored) {
-    if (picked.length >= MAX_RELEVANT_FILES) break;
+    if (picked.length >= maxFiles) break;
     if (picked.length >= MIN_RELEVANT_FILES && f.score < 4) break;
-    if (picked.length && used + f.size > MAX_RELEVANT_CHARS) continue;
+    if (picked.length && used + f.size > maxChars) continue;
     picked.push(f.path);
     used += f.size;
   }

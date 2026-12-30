@@ -244,7 +244,9 @@ export interface ApiModelOption {
 export const MAX_MODELS_PER_PROVIDER = 2000;
 
 /** Names of models that don't chat: embeddings, speech, audio, images, moderation, reranking, safety classifiers */
-const NOT_CHAT_NAME = /embed|whisper|(^|[^a-z])tts([^a-z]|$)|speech|audio|image|dall-e|moderation|rerank|guard|transcri|realtime/i;
+const NOT_CHAT_NAME = /embed|whisper|(^|[^a-z])tts([^a-z]|$)|speech|audio|image|dall-e|moderation|rerank|guard|transcri|realtime|orpheus|:batch$/i;
+/** OpenAI lists models that chat completions can't use (Pro, Codex), and special ones that don't write apps */
+const NOT_APP_OPENAI = /-(pro|codex|cyber|live|search|instruct|research)\b|^(davinci|babbage|sora|omni|computer-use|codex|chatgpt-image)/i;
 /** Model types some providers list (Together AI, LM Studio) that don't write text */
 const NOT_TEXT_TYPES = new Set(['embedding', 'embeddings', 'image', 'audio', 'moderation', 'rerank', 'transcribe', 'transcription', 'tts', 'speech', 'video']);
 
@@ -298,6 +300,7 @@ export function chatModelsFromList(provider: ApiProvider, payload: unknown): Api
     const label = plainText(entry.display_name, 120) || plainText(entry.name, 120) || (provider.id === 'gemini' ? geminiName(ref.model) : ref.model);
     if (NOT_CHAT_NAME.test(ref.model) || NOT_CHAT_NAME.test(label) || writesNoText(entry)) continue;
     if (provider.id === 'gemini' && NOT_APP_GEMINI.test(ref.model)) continue;
+    if (provider.id === 'openai' && NOT_APP_OPENAI.test(ref.model)) continue;
     seen.add(ref.id);
     models.push({ id: ref.id, label });
     if (models.length >= MAX_MODELS_PER_PROVIDER) break;

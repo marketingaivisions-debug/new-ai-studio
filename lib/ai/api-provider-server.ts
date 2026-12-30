@@ -6,13 +6,14 @@
  *   fixed address and key. The AI Gateway (AI_GATEWAY_API_KEY) never applies to these providers.
  * - A request never follows a redirect, so a key only ever goes to its provider's own address.
  * - When a provider refuses the output-token limit (400 naming max_tokens or max_completion_tokens), that
- *   request is sent once more without a limit.
+ *   request is sent once more without a limit. When the account can pay for a shorter answer only (402), it is
+ *   sent once more with that length.
  * - Keys are never returned, logged or put in an error message.
  */
 import { brand } from '@/config/brand';
 import { createHash } from 'node:crypto';
 import { createOpenAI, type OpenAIProvider } from '@ai-sdk/openai';
-import { APICallError, RetryError } from 'ai';
+import { APICallError, generateText, RetryError } from 'ai';
 import type { LanguageModelV2 } from '@ai-sdk/provider';
 import {
   API_PROVIDERS,
@@ -27,6 +28,7 @@ import {
   type ApiProviderSettings,
   type ServerEnv,
 } from './api-providers';
+import { startingModels } from './connect-keys';
 import { getUserProviderKeys } from './request-keys';
 import type { MeteredTokens } from './token-meter';
 
@@ -81,7 +83,8 @@ function isTimeout(error: unknown, depth = 0): boolean {
 
 /** The provider's own words, without keys, kept short */
 function providerDetail(error: unknown, secret?: string): string {
-  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  // A failure in the middle of an answer arrives as a plain { message, code }
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : typeof (error as { message?: unknown } | null)?.message === 'string' ? (error as { message: string }).message : '';
   const text = redactSecrets(raw, secret).replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '');
   return text.length > 160 ? `${text.slice(0, 157)}...` : text;
 }
@@ -97,9 +100,32 @@ const keyRefused = (p: ApiProvider, label: string, own = false) =>
       ? `${label} didn't accept your API key. ${ownKeyHelp(p)}`
       : `${label} didn't accept the server's API key (${p.keyEnv}).`;
 
-/** Google says a key is wrong with error 400, not 401 ("Please pass a valid API key", "Invalid Auth key.") */
-const googleRefusedKey = (p: ApiProvider, status: number | undefined, text: string | undefined) =>
-  p.id === 'gemini' && status === 400 && /\b(?:api|auth)[ _]key\b/i.test(text ?? '');
+/** What went wrong, told apart by what the person can do about it */
+export type ApiFailure = 'key' | 'credit' | 'size' | 'limit' | 'model' | 'down' | 'other';
+
+const NAMES_KEY = /\b(?:api|auth)[ _-]?key\b/i;
+const NO_CREDIT = /insufficient[ _](?:quota|balance|credits?|funds)|(?:more|enough|out of|no|add) credits?\b|credit balance|exceeded your current quota|payment required/i;
+const TOO_BIG = /request (?:is )?too large|context[ _](?:length|window)|maximum context|prompt is too long|reduce the length/i;
+
+function failureOf(p: ApiProvider, status: number | undefined, text: string): ApiFailure {
+  // Google and xAI say a key is wrong with error 400, not 401 ("Please pass a valid API key", "Incorrect API key provided")
+  if (status === 401 || ((status === 400 || status === 403) && NAMES_KEY.test(text) && (p.id === 'gemini' || /incorrect|invalid|not valid|expired|wrong/i.test(text)))) return 'key';
+  // Google's free plan has limits, not credit
+  if (status === 402 || (p.id !== 'gemini' && NO_CREDIT.test(text))) return 'credit';
+  if (status === 413 || TOO_BIG.test(text)) return 'size';
+  if (status === 429) return 'limit';
+  if (status === 403 || status === 404) return 'model';
+  if (status !== undefined && status >= 500) return 'down';
+  return 'other';
+}
+
+/** The provider's status and words, from a refused request or from a failure in the middle of an answer */
+function readFailure(error: unknown): { status?: number; text: string } {
+  if (APICallError.isInstance(error)) return { status: error.statusCode, text: `${error.message} ${error.responseBody ?? ''}` };
+  const e = error as { code?: unknown; message?: unknown } | null;
+  const code = Number(e?.code);
+  return { status: code >= 400 && code < 600 ? code : undefined, text: typeof e?.message === 'string' ? e.message : '' };
+}
 
 const unreachable = (p: ApiProvider, label: string) =>
   p.kind === 'cloud' ? `Couldn't reach ${label}. Try again in a moment.` : `Couldn't reach ${label}. Check that it's running and that ${p.urlEnv} is right.`;
@@ -110,9 +136,27 @@ export function describeApiError(error: unknown, provider: ApiProvider, settings
   if (RetryError.isInstance(error) && error.lastError !== undefined) error = error.lastError;
   const label = settings.label;
   if (isTimeout(error)) return `${label} took too long to answer. Try again in a moment.`;
-  const status = APICallError.isInstance(error) ? error.statusCode : undefined;
-  const said = APICallError.isInstance(error) ? error.responseBody : undefined;
-  if (status === 401 || status === 403 || googleRefusedKey(provider, status, said)) return keyRefused(provider, label, own);
+  const { status, text } = readFailure(error);
+  const kind = failureOf(provider, status, text);
+  if (kind === 'key') return keyRefused(provider, label, own);
+  if (kind === 'credit') {
+    return own
+      ? `Your ${label} account doesn't have enough credit for this. Add credit there, or choose a cheaper${provider.id === 'openrouter' ? ' model or one with "free" in its name' : ' model'}.`
+      : `The server's ${label} account doesn't have enough credit for this.`;
+  }
+  if (kind === 'size') {
+    return provider.id === 'groq'
+      ? "This is too big for your Groq plan: the free plan takes only small requests. Try a smaller change, upgrade your Groq plan, or choose another AI."
+      : `This is too big for the model you chose at ${label}. Choose a larger model, or ask for a smaller change.`;
+  }
+  // OpenRouter offers most free models only to accounts that allow it
+  if (status === 404 && provider.id === 'openrouter' && /data policy|privacy/i.test(text)) {
+    return 'OpenRouter keeps this model from you because of your privacy settings there. Open Privacy in your OpenRouter settings and allow it, or choose another model.';
+  }
+  if (status === 403) {
+    const why = providerDetail(error, settings.apiKey);
+    return `${label} doesn't let ${own ? 'your' : "the server's"} account use this model${why ? `: ${why}` : ''}. Choose another model.`;
+  }
   if (own && status === 429) {
     return provider.id === 'gemini'
       ? "Your Google key has reached its limit, or Google's free plan doesn't include this model. Choose Gemini Helium in the model menu, wait for the limit to reset, or turn on billing in Google AI Studio."
@@ -146,9 +190,29 @@ function withoutOutputLimit(body: string): string | null {
   }
 }
 
-/** The AI SDK sends OpenAI's "developer" role for model ids that start with "o"; other providers expect "system". */
+/** The shortest answer worth asking for: less than this would stop in the middle of the first file */
+export const MIN_AFFORDABLE_TOKENS = 4_000;
+
+/** The same request with the answer length the account can pay for ("can only afford 5892"), or null when that is too short */
+function withAffordableLimit(body: string, said: string): string | null {
+  const afford = Math.floor(Number(said.match(/can only afford (\d+)/i)?.[1] ?? 0) * 0.95);
+  if (afford < MIN_AFFORDABLE_TOKENS) return null;
+  try {
+    const json = JSON.parse(body);
+    const key = json?.max_completion_tokens != null ? 'max_completion_tokens' : 'max_tokens';
+    return json?.[key] > afford ? JSON.stringify({ ...json, [key]: afford }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The AI SDK sends OpenAI's "developer" role for model ids that start with "o"; other providers expect "system".
+ * OpenAI's newer models take only max_completion_tokens, which the AI SDK uses for the ids it knows.
+ */
 function forProvider(provider: ApiProvider, body: string): string {
-  if (provider.id === 'openai' || !body.includes('"developer"')) return body;
+  if (provider.id === 'openai') return body.replace(/"max_tokens":(\d+)/, '"max_completion_tokens":$1');
+  if (!body.includes('"developer"')) return body;
   try {
     const json = JSON.parse(body);
     if (!Array.isArray(json?.messages)) return body;
@@ -161,17 +225,22 @@ function forProvider(provider: ApiProvider, body: string): string {
 
 /**
  * A provider's refusal in the form the AI SDK reads, { error: { message } }, with the reason in the server's log.
- * Google sends it inside a list, [{ error }], which the AI SDK can't read: people then saw only "error 400".
+ * Google sends it inside a list, [{ error }], and others as { error: "text" }, { message } or { detail }, which the
+ * AI SDK can't read: people then saw only "error 400".
  */
 function readableRefusal(provider: ApiProvider, settings: ApiProviderSettings, res: Response, text: string): Response {
   let body = text;
   try {
     const json = JSON.parse(text);
     const first = Array.isArray(json) ? json[0] : json;
-    if (first?.error && typeof first.error === 'object') {
-      if (Array.isArray(json)) body = JSON.stringify(first);
-      const { status, message } = first.error;
-      console.warn(`[ai-providers] ${provider.id} answered ${res.status}${typeof status === 'string' ? ` ${status}` : ''}: ${redactSecrets(String(message ?? ''), settings.apiKey).replace(/\s+/g, ' ').slice(0, 400)}`);
+    const words = [first?.error?.message, first?.error, first?.message, first?.detail].find((w) => typeof w === 'string' && w);
+    if (words) {
+      // OpenRouter and Cline pass on another provider's refusal: its own words are in metadata.raw
+      const raw = first.error?.metadata?.raw;
+      const message = typeof raw === 'string' && /^provider returned error/i.test(words) ? `${words}: ${raw.slice(0, 600)}` : words;
+      body = JSON.stringify({ error: { ...(typeof first.error === 'object' ? first.error : {}), message } });
+      const status = first.error?.status;
+      console.warn(`[ai-providers] ${provider.id} answered ${res.status}${typeof status === 'string' ? ` ${status}` : ''}: ${redactSecrets(message, settings.apiKey).replace(/\s+/g, ' ').slice(0, 400)}`);
     }
   } catch {}
   const headers = new Headers(res.headers);
@@ -197,9 +266,14 @@ function providerFetch(provider: ApiProvider, settings: ApiProviderSettings): ty
     const res = await send(input, init, body);
     if (res.ok) return res;
     const text = await res.text();
-    const again = (res.status === 400 || res.status === 422) && OUTPUT_LIMIT.test(text) ? withoutOutputLimit(body) : null;
+    const again =
+      res.status === 402
+        ? withAffordableLimit(body, text)
+        : (res.status === 400 || res.status === 422) && OUTPUT_LIMIT.test(text)
+          ? withoutOutputLimit(body)
+          : null;
     if (!again) return readableRefusal(provider, settings, res, text);
-    console.warn(`[ai-providers] ${provider.id} refused the output-token limit; sending the request once more without one`);
+    console.warn(`[ai-providers] ${provider.id} refused the output-token limit; sending the request once more ${res.status === 402 ? 'with what the account can pay for' : 'without one'}`);
     const second = await send(input, init, again);
     return second.ok ? second : readableRefusal(provider, settings, second, await second.text());
   }) as typeof fetch;
@@ -352,9 +426,8 @@ async function fetchModelList(provider: ApiProvider, settings: ApiProviderSettin
   }
   if (!res.ok) {
     console.warn(`[ai-providers] ${provider.id}: model list answered ${res.status}`);
-    const said = provider.id === 'gemini' && res.status === 400 ? (await res.text().catch(() => '')).slice(0, 4000) : '';
-    if (!res.bodyUsed) await res.body?.cancel().catch(() => {});
-    const refused = res.status === 401 || res.status === 403 || googleRefusedKey(provider, res.status, said);
+    const said = (await res.text().catch(() => '')).slice(0, 4000);
+    const refused = res.status === 403 || failureOf(provider, res.status, said) === 'key';
     return { models: [], error: refused ? keyRefused(provider, label, own) : `${label} answered with an error (${res.status}).` };
   }
   if (await keyRefusal) {
@@ -397,4 +470,55 @@ export function providerModels(provider: ApiProvider, settings: ApiProviderSetti
   });
   lists.set(key, entry);
   return entry.list;
+}
+
+// ---------------------------------------------------------------------------
+// Trying a person's key before it is saved
+// ---------------------------------------------------------------------------
+
+const TRY_TIMEOUT_MS = 20_000;
+const TRY_ALL_MS = 50_000;
+
+/**
+ * Whether a key really writes: a few words from the models people would start with, best first, until one answers.
+ * A model list says little (some providers show it to anyone, and an account without credit sees it too).
+ * Gives the model to start with, or why the key can't be used, in plain words.
+ */
+export async function tryProviderKey(provider: ApiProvider, settings: ApiProviderSettings): Promise<{ model: string } | { error: string }> {
+  const list = await providerModels(provider, settings, true);
+  if (list.error) return { error: list.error };
+  const { best, free } = startingModels(list.models);
+  if (!best.length && !free.length) return { error: `${settings.label} shows no models ${brand.shortName} can build with for this key.` };
+  const client = chatClient(provider, settings);
+  const until = Date.now() + TRY_ALL_MS;
+  let queue = [...best, ...free];
+  let slow: string | null = null;
+  let problem: { kind: ApiFailure; error: string } | null = null;
+  while (queue.length && Date.now() < until) {
+    const id = queue.shift()!;
+    const model = parseApiModelId(id)?.model;
+    if (!model) continue;
+    try {
+      await generateText({
+        model: client.chat(model),
+        prompt: 'Reply with the word OK and nothing else.',
+        // The shortest answer a build needs, so an account that can't pay for one is found out now. Only what is written is billed
+        maxOutputTokens: MIN_AFFORDABLE_TOKENS,
+        maxRetries: 0,
+        abortSignal: AbortSignal.timeout(Math.min(TRY_TIMEOUT_MS, Math.max(1_000, until - Date.now()))),
+      });
+      return { model: id };
+    } catch (error) {
+      const { status, text } = readFailure(error);
+      const kind: ApiFailure = isTimeout(error) || (status === undefined && APICallError.isInstance(error)) ? 'down' : failureOf(provider, status, text);
+      if (kind === 'key') return { error: describeApiError(error, provider, settings, true) };
+      if (kind === 'down') slow ??= id;
+      // Without credit only the free models can answer
+      if (kind === 'credit') queue = queue.filter((q) => free.includes(q));
+      if (!problem || (kind === 'credit' && problem.kind !== 'credit')) problem = { kind, error: describeApiError(error, provider, settings, true) };
+    }
+  }
+  // Slow or down for a moment says nothing about the key, which the provider's list accepted
+  if (slow && problem?.kind === 'down') return { model: slow };
+  return { error: problem?.error ?? `${settings.label} took too long to answer. Try again in a moment.` };
 }

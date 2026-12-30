@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { appConfig } from '@/config/app.config';
+import { describeAnthropicError } from '@/lib/ai/anthropic-errors';
 import { getUserAnthropicKey } from '@/lib/ai/request-keys';
 
 export const dynamic = 'force-dynamic';
@@ -15,9 +17,20 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const client = new Anthropic({ apiKey, maxRetries: 0, timeout: 15_000 });
-    const page = await client.models.list({ limit: 20 });
-    return NextResponse.json({ valid: true, models: page.data.map((m) => m.id) });
+    const client = new Anthropic({ apiKey, baseURL: process.env.ANTHROPIC_BASE_URL?.replace(/\/v1\/?$/, '') || undefined, maxRetries: 0, timeout: 20_000 });
+    const page = await client.models.list({ limit: 100 });
+    const models = page.data.map((m) => m.id);
+    // An account without credit can list models too, and then every build fails: a one-word answer from the smallest
+    // model tells (a small part of a cent)
+    const small = models.find((id) => /haiku/.test(id)) ?? models[0] ?? appConfig.ai.defaultModel.replace('anthropic/', '');
+    try {
+      await client.messages.create({ model: small, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with the word OK.' }] });
+    } catch (error) {
+      // Busy or slow for a moment says nothing about the key
+      const status = error instanceof Anthropic.APIError ? error.status : undefined;
+      if (status !== undefined && status < 500 && status !== 429) return NextResponse.json({ valid: false, error: describeAnthropicError(error, true) }, { status: 402 });
+    }
+    return NextResponse.json({ valid: true, models });
   } catch (error) {
     if (error instanceof Anthropic.AuthenticationError) {
       return NextResponse.json({ valid: false, error: 'Anthropic rejected this key' }, { status: 401 });

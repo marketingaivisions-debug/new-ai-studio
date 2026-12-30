@@ -8,7 +8,8 @@ import { generateText, streamText } from 'ai';
 import { EditType } from '@/types/file-manifest';
 import { EDIT_RULES, editContext, type EditContext } from '@/lib/ai/edit-context';
 import { isStudioFile, projectPath } from '@/lib/ai/app-files';
-import { finishEdits, leanMessages, leanProject, leanStream, type LeanProject } from '@/lib/ai/lean-build';
+import { describeAnthropicError } from '@/lib/ai/anthropic-errors';
+import { finishEdits, leanMessages, leanProject, leanStream, ownKeyLimits, type LeanProject } from '@/lib/ai/lean-build';
 import { isIgnoredFile, withoutPictures } from '@/lib/ai/lean-context';
 import { withoutUnfinished } from '@/lib/ai/diff-edits';
 import type { ConversationMessage, ConversationEdit } from '@/types/conversation';
@@ -216,12 +217,14 @@ export async function POST(request: NextRequest) {
     // Claude client for this request: the person's own key, the workspace AI key an admin gave them
     // (this counts as one of their builds this month), or the server key
     let anthropic = defaultAnthropic;
+    let ownAnthropicKey = false;
     if (model.startsWith('anthropic/')) {
       const claude = await anthropicForBuild(request, access.access, defaultAnthropic, { count: true });
       if (!claude.ok) {
         return NextResponse.json({ success: false, error: claude.error, reason: claude.reason }, { status: claude.status });
       }
       anthropic = claude.client;
+      ownAnthropicKey = claude.source === 'own_key';
     }
     // Lumen: a model of one of the OpenAI-compatible providers ("api:<provider>/<model>", lib/ai/api-providers.ts),
     // checked before anything streams. It never takes the Anthropic, workspace-key or AI plan paths.
@@ -238,7 +241,9 @@ export async function POST(request: NextRequest) {
     }
     const apiChat = apiModel?.ok ? apiModel : null;
     // AI STUDIO CORE and PRO run on the company's tokens: they read and write as little as the work needs (lib/ai/lean-build.ts)
-    const lean = isCompanyModel(model) && !!apiChat;
+    // Models on a person's own key work the same way, within their own limits, so their credit isn't wasted either
+    const lean = !!apiChat && !isFreeModel(model);
+    const ownLimits = apiChat && lean && !isCompanyModel(model) ? ownKeyLimits(apiChat.ref.provider.id) : undefined;
     
     console.log('[generate-ai-code-stream] Received request:');
     console.log('[generate-ai-code-stream] - prompt:', prompt);
@@ -315,7 +320,8 @@ export async function POST(request: NextRequest) {
     
     // Function to send progress updates with flushing
     const sendProgress = async (data: any) => {
-      if (hideNames && (data?.type === 'error' || data?.type === 'warning' || data?.type === 'info')) {
+      // Someone using their own key has to know whose account a message is about
+      if (hideNames && !ownAnthropicKey && (data?.type === 'error' || data?.type === 'warning' || data?.type === 'info')) {
         data = { ...data };
         if (typeof data.message === 'string') data.message = hideProviderNames(data.message);
         if (typeof data.error === 'string') data.error = hideProviderNames(data.error);
@@ -389,7 +395,7 @@ export async function POST(request: NextRequest) {
             const edited = (me.conversationState?.context.edits ?? []).slice(-3).reverse().flatMap((e) => e.targetFiles.map(projectPath));
             const inChat = (Array.isArray(context?.recentMessages) ? context.recentMessages : []).slice().reverse()
               .flatMap((m: any) => (Array.isArray(m?.metadata?.appliedFiles) ? m.metadata.appliedFiles.filter((f: unknown) => typeof f === 'string').map(projectPath) : []));
-            project = leanProject(readable, prompt, [...new Set([...edited, ...inChat])].slice(0, 6));
+            project = leanProject(readable, prompt, [...new Set([...edited, ...inChat])].slice(0, 6), ownLimits);
             if (START_PAGE_REQUEST.test(prompt) && project.files['index.html'] && !project.shown.includes('index.html')) project.shown = [...project.shown.slice(0, 4), 'index.html'];
             project.shown.forEach((p) => seen.add(p));
             await sendProgress({ type: 'status', message: 'Reading your app...', step: 'read', count: project.shown.length });
@@ -996,6 +1002,12 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         // default temperature, since some of their models accept no other. Their errors are kept here and
         // explained in plain words once the stream ends.
         const apiFailure: { error?: unknown } = {};
+        // The AI SDK ends the answer quietly when a request fails, so the reason has to be kept here
+        if (isAnthropic) {
+          streamOptions.onError = ({ error }: { error: unknown }) => {
+            apiFailure.error ??= error;
+          };
+        }
         // Google's Gemini models think before they write, and that counts toward the limit: with the usual one a new
         // website could come back cut off. 65,536 is the most they write in one answer.
         const thinksFirst = apiChat?.ref.provider.id === 'gemini';
@@ -1040,7 +1052,8 @@ It's better to have 3 complete files than 10 incomplete files.`}`
                 model: streamOptions.model,
                 system: polishSystem,
                 prompt: polishPrompt,
-                maxOutputTokens: thinksFirst ? 8_000 : 1500,
+                // Models that think first need room for that before the brief
+                maxOutputTokens: thinksFirst ? 8_000 : ownLimits ? 4_000 : 1500,
                 abortSignal: AbortSignal.timeout(45_000),
               });
               draft = polished.text;
@@ -1064,6 +1077,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
             recent: context?.recentMessages,
             request: asked,
             notes: mayAsk === false ? 'Do not ask a question this time: the person just answered one. Make the change now.' : '',
+            own: ownLimits,
           });
         }
 
@@ -1117,7 +1131,8 @@ It's better to have 3 complete files than 10 incomplete files.`}`
               project: project ?? undefined,
               seen,
               onRead: (path) => void sendProgress({ type: 'status', message: `Reading ${path.split('/').pop()}...`, step: 'read', count: seen.size }),
-              onError: streamOptions.onError,
+              onError: (error) => streamOptions.onError?.({ error }),
+              own: ownLimits,
             }),
           };
         }
@@ -1300,13 +1315,15 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         
         console.log('\n\n[generate-ai-code-stream] Streaming complete.');
         
-        // Lumen: an OpenAI-compatible provider failed (the AI SDK ends the stream quietly): say why, in plain words
-        if (apiChat && apiFailure.error !== undefined) {
-          const reason = apiChat.explain(apiFailure.error);
+        // Lumen: the request failed (the AI SDK ends the stream quietly): say why, in plain words
+        if (apiFailure.error !== undefined) {
+          const reason = apiChat ? apiChat.explain(apiFailure.error) : describeAnthropicError(apiFailure.error, ownAnthropicKey);
           console.error(`[generate-ai-code-stream] ${reason}`);
           if (!generatedCode.trim()) throw new Error(reason);
           await sendProgress({ type: 'warning', message: `The AI stopped early. ${reason}` });
         }
+        // Nothing at all came back, for example when a model used its whole answer for thinking
+        if (!generatedCode.trim()) throw new Error('The AI sent an empty answer, so nothing was changed. Send your message again, or choose another model.');
 
         // The parts of a change that could not be made, told in the reply
         let missed: string[] = [];
@@ -1314,7 +1331,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           generatedCode = generatedCode.replace(/<plan>[\s\S]*?<\/plan>\s*/g, '');
           if (project) {
             await sendProgress({ type: 'status', message: 'Putting the changes into your code...' });
-            const done = await finishEdits(generatedCode, project, seen, streamOptions.model, prompt);
+            const done = await finishEdits(generatedCode, project, seen, streamOptions.model, prompt, ownLimits);
             generatedCode = done.text;
             missed = [...new Set([...done.failed.map((f) => f.path), ...done.cut])];
             if (missed.length && !done.changed.length) {

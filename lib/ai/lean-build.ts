@@ -5,6 +5,9 @@
  * - changes as search and replace (lib/ai/diff-edits.ts), never whole files again;
  * - at most MAX_OUTPUT_TOKENS in one answer. An answer that needs more carries on where it stopped, a few times;
  * - read_file for a file it was not given.
+ *
+ * People's own API keys use the same way (OwnKeyLimits), so their credit lasts and small plans can be used. Their models
+ * differ too much for a tool or a temperature: they ask for files in plain text, <read>, and keep their own settings.
  */
 import { generateText, streamText, tool, type LanguageModel, type ModelMessage } from 'ai';
 import { z } from 'zod';
@@ -83,6 +86,31 @@ CODE
 - Never write tailwind.config.js, vite.config.js or package.json. Packages you import are installed for you. Use react-router-dom only when the app has it already or the person asks for separate pages.
 - The page title, description, sharing picture and favicon live in <head> of index.html. Keep <div id="root"></div> and every <script> in it. New pictures and icons go to public/, for example public/favicon.svg, used as /favicon.svg.`;
 
+const READ_TOOL = 'call read_file ONCE, with every file you need in that one call, and write no text before it.';
+/** The same instructions for a model that asks for files in plain text */
+export const OWN_KEY_EDIT_SYSTEM = LEAN_EDIT_SYSTEM.replace(
+  READ_TOOL,
+  'answer with only <read>src/components/Header.jsx, src/data/menu.js</read>, naming every file you need, and nothing else. You then get those files and write the change. You can do this once.',
+);
+const READ_REQUEST_STARTED = /<read>/;
+const READ_REQUEST = /<read>([\s\S]*?)<\/read>/;
+
+/** What one of a person's own models is sent and may write */
+export interface OwnKeyLimits {
+  /** For one answer. Many models think before they write, and that counts too */
+  maxOutput: number;
+  maxFiles: number;
+  maxChars: number;
+}
+
+/** Google's models write up to 65,536 tokens; Groq's free plan takes about 8,000 tokens a minute in all */
+export const ownKeyLimits = (provider: string): OwnKeyLimits =>
+  provider === 'gemini'
+    ? { maxOutput: 65_536, maxFiles: 8, maxChars: 100_000 }
+    : provider === 'groq'
+      ? { maxOutput: MAX_OUTPUT_TOKENS, maxFiles: 3, maxChars: 10_000 }
+      : { maxOutput: 16_000, maxFiles: 8, maxChars: 100_000 };
+
 export interface LeanProject {
   /** Every file the AI may see, without inline pictures */
   files: Record<string, string>;
@@ -92,15 +120,15 @@ export interface LeanProject {
   shown: string[];
 }
 
-export function leanProject(files: Record<string, string>, request: string, recent: string[]): LeanProject {
+export function leanProject(files: Record<string, string>, request: string, recent: string[], own?: OwnKeyLimits): LeanProject {
   const clean = withoutInlineData(files);
-  return { ...clean, shown: relevantFiles(clean.files, request, recent) };
+  return { ...clean, shown: relevantFiles(clean.files, request, recent, own) };
 }
 
 /** The fixed instructions, then the app's structure and services, then files, conversation and request */
-export function leanMessages(project: LeanProject, { services, recent, request, notes }: { services: string; recent: unknown; request: string; notes: string }): ModelMessage[] {
+export function leanMessages(project: LeanProject, { services, recent, request, notes, own }: { services: string; recent: unknown; request: string; notes: string; own?: OwnKeyLimits }): ModelMessage[] {
   return [
-    { role: 'system', content: LEAN_EDIT_SYSTEM },
+    { role: 'system', content: own ? OWN_KEY_EDIT_SYSTEM : LEAN_EDIT_SYSTEM },
     { role: 'user', content: `${structureText(project.files)}\n\n${services.trim()}` },
     { role: 'user', content: filesText(project.files, project.shown) },
     ...chatHistory(recent, request),
@@ -137,14 +165,17 @@ export interface LeanStream {
   seen?: Set<string>;
   onRead?: (path: string) => void;
   onError: (error: unknown) => void;
+  /** Only with a person's own key */
+  own?: OwnKeyLimits;
 }
 
 /** The answer as text, carrying on when it reaches the limit of one answer */
-export async function* leanStream({ model, messages, project, seen = new Set(project?.shown), onRead, onError }: LeanStream): AsyncGenerator<string> {
+export async function* leanStream({ model, messages, project, seen = new Set(project?.shown), onRead, onError, own }: LeanStream): AsyncGenerator<string> {
   let talk = messages;
   let reads = 0;
   let continues = 0;
-  let tools = project ? { read_file: readFileTool(project, seen, onRead) } : undefined;
+  const maxOutputTokens = own?.maxOutput ?? MAX_OUTPUT_TOKENS;
+  let tools = project && !own ? { read_file: readFileTool(project, seen, onRead) } : undefined;
   /** What it was given at the start; the rest it read itself */
   const given = new Set(seen);
   for (;;) {
@@ -152,9 +183,9 @@ export async function* leanStream({ model, messages, project, seen = new Set(pro
     const result = streamText({
       model,
       messages: talk,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-      // Exact copies of the current code matter more than variety in a change
-      ...(project ? { temperature: 0.2 } : {}),
+      maxOutputTokens,
+      // Exact copies of the current code matter more than variety in a change. Several other models accept no temperature
+      ...(project && !own ? { temperature: 0.2 } : {}),
       ...(tools ? { tools } : {}),
       onError: ({ error }) => {
         failed = true;
@@ -180,13 +211,21 @@ export async function* leanStream({ model, messages, project, seen = new Set(pro
       }
       held += text;
       if (TOOL_TEXT.test(held)) toolText = true;
-      else if (/<[a-z]+[\s>]/.test(held)) {
+      else if (!READ_REQUEST_STARTED.test(held) && /<[a-z]+[\s>]/.test(held)) {
         yield held;
         held = null;
       }
     }
     if (failed) return;
     const finish = await result.finishReason;
+    const wanted = own && project && held ? held.match(READ_REQUEST)?.[1] : undefined;
+    if (project && wanted !== undefined) {
+      if (reads++) throw new Error('The AI could not finish this change. Nothing was changed. Please send it again.');
+      const open = readFileTool(project, seen, onRead);
+      const files = await open.execute!({ paths: wanted.split(/[\n,]+/).map((p) => p.trim()).filter(Boolean).slice(0, MAX_FILES_READ) }, { toolCallId: 'read', messages: [] });
+      talk = [...messages, { role: 'assistant', content: `<read>${wanted}</read>` }, { role: 'user', content: `${files}\n\nThat is everything you can read. Write the change now, starting with <plan>.` }];
+      continue;
+    }
     const asked = finish === 'tool-calls';
     if (project && (asked || toolText)) {
       if (!tools) throw new Error('The AI could not finish this change. Nothing was changed. Please send it again.');
@@ -212,7 +251,7 @@ export async function* leanStream({ model, messages, project, seen = new Set(pro
     if (held) yield held;
     if (finish !== 'length' || !part.trim() || continues >= (project ? MAX_CONTINUES.edit : MAX_CONTINUES.new)) return;
     continues++;
-    console.log(`[lean-build] The answer reached ${MAX_OUTPUT_TOKENS} tokens; carrying on (${continues})`);
+    console.log(`[lean-build] The answer reached ${maxOutputTokens} tokens; carrying on (${continues})`);
     talk = [
       ...talk,
       ...(await result.response).messages,
@@ -230,7 +269,7 @@ export interface LeanResult extends AppliedEdits {
  * Turns the edits of a finished answer into complete files. Edits that don't fit the code are asked for once more,
  * with just those files; whatever still doesn't fit is reported, never written half.
  */
-export async function finishEdits(answer: string, project: LeanProject, seen: ReadonlySet<string>, model: LanguageModel, request: string): Promise<LeanResult> {
+export async function finishEdits(answer: string, project: LeanProject, seen: ReadonlySet<string>, model: LanguageModel, request: string, own?: OwnKeyLimits): Promise<LeanResult> {
   const whole = withoutUnfinished(answer);
   let result = applyEdits(whole.text, project.files, seen);
   if (result.failed.length) {
@@ -242,11 +281,11 @@ export async function finishEdits(answer: string, project: LeanProject, seen: Re
       if (paths.length) {
         const again = await generateText({
           model,
-          maxOutputTokens: MAX_OUTPUT_TOKENS,
-          temperature: 0,
+          maxOutputTokens: own?.maxOutput ?? MAX_OUTPUT_TOKENS,
+          ...(own ? {} : { temperature: 0 }),
           abortSignal: AbortSignal.timeout(120_000),
           messages: [
-            { role: 'system', content: LEAN_EDIT_SYSTEM },
+            { role: 'system', content: own ? OWN_KEY_EDIT_SYSTEM : LEAN_EDIT_SYSTEM },
             {
               role: 'user',
               content: [

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react';
 import { API_PROVIDERS, isHiddenProvider } from '@/lib/ai/api-providers';
 import { PROVIDER_KEY_SHAPE, setStoredAnthropicKey, setStoredProviderKey, USER_ANTHROPIC_KEY_HEADER, USER_PROVIDER_KEYS_HEADER } from '@/lib/ai/client-keys';
-import { KEY_HELP, KEY_PAGES, providerOfKey, startingModel } from '@/lib/ai/connect-keys';
+import { KEY_HELP, KEY_PAGES, providerOfKey } from '@/lib/ai/connect-keys';
 import SubscriptionSettings from './SubscriptionSettings';
 import { fitModelToAccess, rememberedModel, toClaudeCodeModel, type AiAccessInfo } from './useAiConfig';
 
@@ -359,16 +359,19 @@ KEY_CHOICES.splice(3, 0, { id: 'anthropic', label: 'Anthropic' });
 const COMMON = 6;
 
 /**
- * Asks the provider for its models with this key, so most wrong keys are refused before they are saved.
- * Gives the model to start with, or why it can't be used.
+ * Lets the server try the key with a one-word answer, so a wrong key, or one that can't be used, is refused before it
+ * is saved. Gives the model to start with, or why it can't be used.
  */
 export async function checkProviderKey(provider: string, label: string, key: string): Promise<{ model: string } | { error: string }> {
   try {
-    const res = await fetch('/api/ai-models', { cache: 'no-store', headers: { [USER_PROVIDER_KEYS_HEADER]: JSON.stringify({ [provider]: key }) } });
+    const res = await fetch('/api/check-provider-key', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', [USER_PROVIDER_KEYS_HEADER]: JSON.stringify({ [provider]: key }) },
+      body: JSON.stringify({ provider }),
+    });
     const data = await res.json().catch(() => null);
-    const group = (data?.providers as { id: string; models: { id: string }[]; error?: string }[] | undefined)?.find((p) => p.id === provider);
-    const model = group && startingModel(group.models);
-    return model ? { model } : { error: group?.error || data?.error || `${label} didn’t accept this key. Check it and try again.` };
+    return typeof data?.model === 'string' ? { model: data.model } : { error: data?.error || `${label} didn’t accept this key. Check it and try again.` };
   } catch {
     return { error: `Couldn't reach ${brand.shortName}. Check your connection and try again.` };
   }
@@ -452,7 +455,7 @@ export function KeyWay({ access, onConnected }: WayProps) {
       </label>
       <div className="flex flex-wrap items-center gap-14">
         <button className={BIG} disabled={!key.trim() || busy}>
-          {busy && <Loader2 className="w-14 h-14 animate-spin" aria-hidden />} {busy ? 'Checking your key…' : 'Connect'}
+          {busy && <Loader2 className="w-14 h-14 animate-spin" aria-hidden />} {busy ? 'Trying your key…' : 'Connect'}
         </button>
         {page && (
           <a href={page} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-6 text-[13px] text-[var(--lm-ink-2)] hover:text-[var(--lm-ink)]">
