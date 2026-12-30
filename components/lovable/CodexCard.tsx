@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -142,6 +143,7 @@ export default function CodexCard({ model, onModelChange }: { model: string; onM
               Build with your own ChatGPT Plus, Pro, Business or Enterprise account. You sign in on OpenAI&apos;s own page, and only your
               builds use it.
             </div>
+            <LearnButton guide="codex" className="mt-10" />
           </div>
         </div>
         {state && (

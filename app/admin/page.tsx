@@ -1,5 +1,7 @@
 "use client";
 
+import type { GuideId } from '@/lib/guide/guides';
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -478,14 +480,14 @@ function AdminDashboard() {
           {tab === "audit" && can("audit.view") && <AuditTab />}
           {tab === "plans" && can("settings.manage") && (
             <div className="max-w-[920px] mx-auto">
-              <PageTitle title="Plans & payments" sub="What each plan costs and includes, who is on it, and how customers pay you." />
+              <PageTitle title="Plans & payments" guide="admin-plans" sub="Set what each plan costs and includes, see who is on it, and connect Razorpay so customers can pay you. Payments go straight to your own Razorpay account." />
               <PlansAdmin />
             </div>
           )}
           {tab === "ai" && can("settings.manage") && <AiSetupTab go={go} />}
           {tab === "settings" && can("settings.manage") && (
             <div className="max-w-[760px] mx-auto">
-              <PageTitle title="Settings" sub="Where the apps people build are published." />
+              <PageTitle title="Settings" guide="admin-hosting" sub="Choose where the apps people build go online. Without hosting here, people can only publish to a Vercel account of their own." />
               <HostingCard />
             </div>
           )}
@@ -547,7 +549,8 @@ function Overview({ stats, can, onChanged, go }: { stats: Stats | null; can: (p:
     <div className="max-w-[1120px] mx-auto">
       <PageTitle
         title="Overview"
-        sub="Accounts and sign-in activity across the platform."
+        guide="admin-overview"
+        sub="See at a glance how many people use the platform, who is waiting for approval and what admins changed last. Start here each day."
         action={
           can("users.create") ? (
             <button className="lm-btn lm-btn-dark" onClick={() => go("users", { add: "1" })}>
@@ -588,7 +591,7 @@ function Overview({ stats, can, onChanged, go }: { stats: Stats | null; can: (p:
             {pending === null ? (
               <ListSkeleton rows={3} />
             ) : pending.length === 0 ? (
-              <EmptyState compact icon={<Check className="w-18 h-18" />} title="All caught up" text="No sign-ups are waiting for approval." />
+              <EmptyState compact icon={<Check className="w-18 h-18" />} title="All caught up" text="No sign-ups are waiting. New ones show here for you to approve or refuse." />
             ) : (
               <ul>
                 {pending.map((u) => (
@@ -880,7 +883,7 @@ function UsersTab({
         <button type="button" className="lm-btn lm-btn-ghost !px-0 hover:!bg-transparent" onClick={() => onOpen(null)}>
           <ArrowLeft className="w-14 h-14" aria-hidden /> All accounts
         </button>
-        {missing ? <EmptyState icon={<Users className="w-20 h-20" />} title="Account not found" text="It may have been deleted." /> : <ListSkeleton rows={4} />}
+        {missing ? <EmptyState icon={<Users className="w-20 h-20" />} title="Account not found" text="It may have been deleted. Go back to all accounts and search for the email." /> : <ListSkeleton rows={4} />}
       </div>
     );
   }
@@ -904,6 +907,7 @@ function UsersTab({
     <div className="max-w-[1120px] mx-auto">
       <PageTitle
         title="User management"
+        guide="admin-users"
         sub="Open an account to manage its plan, tokens, features and limits. Add people, approve sign-ups, help them sign in, manage roles and AI access."
         action={
           <div className="flex gap-8">
@@ -988,7 +992,7 @@ function UsersTab({
               ) : rows.length === 0 ? (
                 <tr>
                   <td colSpan={can("users.guest") ? 8 : 7}>
-                    <EmptyState icon={<Users className="w-20 h-20" />} title="No users found" text={query || status || role || claude ? "Try a different search or filter." : "New sign-ups will appear here."} />
+                    <EmptyState icon={<Users className="w-20 h-20" />} title="No users found" text={query || status || role || claude ? "Try a different search, or clear the filters to see everyone." : "Everyone who signs up shows here, waiting for your approval. You can also add someone yourself with Add user."} />
                   </td>
                 </tr>
               ) : (
@@ -1466,7 +1470,7 @@ function AuditTab() {
   const more = (rows?.length || 0) > size;
   return (
     <div className="max-w-[1120px] mx-auto">
-      <PageTitle title="Security & audit log" sub="Every admin action on an account, with who did it and when." />
+      <PageTitle title="Security & audit log" guide="admin-audit" sub="Every admin action on an account, with who did it and when. Use it to find out why something changed, or to check who opened a client’s account." />
       <div className="lm-card p-0 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-[13px]">
@@ -1686,7 +1690,7 @@ function AiSetupTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => vo
 
   return (
     <div className="max-w-[760px] mx-auto">
-      <PageTitle title="AI setup" sub="The AI your workspace offers, and which models people may use. What each customer gets is set by their plan, under Plans & payments." />
+      <PageTitle title="AI setup" guide="admin-ai" sub="The AI your workspace offers, and which models people may use. One way for customers to build is enough. What each customer gets is set by their plan, under Plans & payments." />
       {loadError && (
         <div className="mb-16">
           <ErrorNote>{loadError}</ErrorNote>
@@ -1695,7 +1699,9 @@ function AiSetupTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => vo
 
       <WorkspaceKeyCard go={go} />
 
-      <CompanyAiAdminCard />
+      <div className="mt-28">
+        <CompanyAiAdminCard />
+      </div>
 
       <FreeAiAdminCard />
 
@@ -1711,6 +1717,7 @@ function AiSetupTab({ go }: { go: (t: Tab, extra?: Record<string, string>) => vo
               keys, which they add under More, in AI. The server&apos;s shared keys are hidden from them and refused by the server. Admin roles keep
               every option.
             </p>
+            <LearnButton guide="admin-own-ai" className="mt-10" />
           </div>
           <ToggleSwitch
             checked={settings ? settings.require_claude_code : null}
@@ -1859,6 +1866,7 @@ function WorkspaceKeyCard({ go }: { go: (t: Tab, extra?: Record<string, string>)
             Connect one Anthropic API key for your workspace. The people you choose in User management can build with it, each with an
             optional monthly limit, without a key or AI plan of their own. Their builds are billed to the Anthropic account that owns the key.
           </p>
+          <LearnButton guide="admin-workspace-key" className="mt-10" />
         </div>
       </div>
 
@@ -2178,6 +2186,7 @@ function ModelAccessCard({ saved, ownPlanOnly, onSaved }: { saved: BlockedModels
         Choose which models each role can use. Turned-off models are hidden from their model menu and refused by the server, whether they
         pay with their own AI plan or an API key. Super Admins can always use every model.
       </p>
+      <LearnButton guide="admin-models" className="mt-10" />
 
       <div className="mt-14 -mx-20 px-20 overflow-x-auto">
         <table className="w-full min-w-[440px] text-[13px] border-collapse">
@@ -2884,12 +2893,13 @@ function DeleteDialog({ open, email, onClose, onConfirm }: { open: boolean; emai
   );
 }
 
-function PageTitle({ title, sub, action }: { title: string; sub: string; action?: React.ReactNode }) {
+function PageTitle({ title, sub, action, guide }: { title: string; sub: string; action?: React.ReactNode; guide?: GuideId }) {
   return (
     <div className="mb-18 flex flex-wrap items-end justify-between gap-12">
-      <div className="min-w-0">
+      <div className="min-w-0 max-w-[680px]">
         <h1 className="text-[22px] leading-[28px] font-semibold tracking-[-0.02em]">{title}</h1>
-        <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">{sub}</p>
+        <p className="mt-4 text-[13px] leading-[19px] text-[var(--lm-ink-2)]">{sub}</p>
+        {guide && <LearnButton guide={guide} className="mt-10" />}
       </div>
       {action}
     </div>
@@ -2928,7 +2938,7 @@ function EmptyState({ icon, title, text, compact }: { icon: React.ReactNode; tit
     <div className={`flex flex-col items-center text-center ${compact ? "py-28" : "py-48"} px-20`}>
       <div className="w-40 h-40 rounded-full bg-[var(--lm-chip)] flex items-center justify-center text-[var(--lm-ink-2)]">{icon}</div>
       <div className="mt-10 text-[14px] font-semibold">{title}</div>
-      <div className="mt-2 text-[13px] text-[var(--lm-ink-3)]">{text}</div>
+      <div className="mt-2 max-w-[420px] text-[13px] leading-[19px] text-[var(--lm-ink-3)]">{text}</div>
     </div>
   );
 }

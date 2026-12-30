@@ -42,7 +42,7 @@ export default function PaymentsPage() {
 
   if (ownSupabase || !backendId) {
     return (
-      <Page title="Payments" sub="Sell products in your app and get paid on your own Stripe or Razorpay account.">
+      <Page title="Payments" guide="payments" sub="Sell products in your app and get paid on your own Stripe or Razorpay account. Buyers pay on their secure page, so you never handle card details. Try it in test mode first, then go live.">
         {ownSupabase ? (
           <Card>
             <Empty
@@ -111,7 +111,7 @@ export default function PaymentsPage() {
   const key = data?.keys.find((k) => k.provider === data.provider && k.mode === data.mode);
 
   return (
-    <Page title="Payments" sub="Sell products in your app and get paid on your own Stripe or Razorpay account.">
+    <Page title="Payments" guide="payments" sub="Sell products in your app and get paid on your own Stripe or Razorpay account. Buyers pay on their secure page, so you never handle card details. Try it in test mode first, then go live.">
       {error && <ErrorNote text={error} onRetry={reload} />}
       {!data ? (
         !error && (
@@ -413,8 +413,8 @@ function ProductDialog({ product, currencies, currency: usual, onClose, onSaved 
   return (
     <Modal open onClose={onClose} title={product ? 'Change product' : 'Add product'} sub={product ? 'A new price counts for the next checkout. Orders already placed keep theirs.' : undefined}>
       <form onSubmit={save} className="flex flex-col gap-14">
-        <Field label="Name">
-          <input className="lm-input" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <Field label="Name" hint="What people see on the page and on their receipt.">
+          <input className="lm-input" placeholder="Yoga class, 10 sessions" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </Field>
         <div className="flex gap-10">
           <div className="flex-1">
@@ -431,7 +431,7 @@ function ProductDialog({ product, currencies, currency: usual, onClose, onSaved 
           </Field>
         </div>
         <Field label="Description" optional>
-          <textarea className="lm-input !h-auto py-8" rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <textarea className="lm-input !h-auto py-8" placeholder="What is included, in one or two sentences" rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
         <Field label="Picture" optional hint="Its address, or upload one.">
           <span className="flex gap-8">
@@ -442,7 +442,7 @@ function ProductDialog({ product, currencies, currency: usual, onClose, onSaved 
           </span>
         </Field>
         <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" className="hidden" aria-label="Picture to upload" onChange={(e) => upload(e.target.files?.[0])} />
-        <SwitchRow title="Sell it in the app" on={active} onChange={setActive} />
+        <SwitchRow title="Sell it in the app" hint="Turn this off to hide the product without deleting it." on={active} onChange={setActive} />
         {error && (
           <p role="alert" className="text-[13px] text-[var(--lm-danger-ink)]">
             {error}
@@ -509,6 +509,7 @@ function Keys({ why, data, onClose, onChanged, onUse, onAdded }: { why: 'manage'
       onClose={onClose}
       width={520}
       title="Payment method"
+      guide="payments"
       sub={why === 'enable' ? 'Choose where people pay. Start with a test key: you can try everything without real money.' : why === 'live' ? `Add your live ${p.name} key to take real payments.` : 'People pay on its page, and the money goes to your own account there.'}
     >
       <div className="grid sm:grid-cols-2 gap-8" role="radiogroup" aria-label="Payment method">
@@ -551,7 +552,7 @@ function Keys({ why, data, onClose, onChanged, onUse, onAdded }: { why: 'manage'
 
       <form onSubmit={save} className="mt-16 flex flex-col gap-12">
         {provider === 'razorpay' && (
-          <Field label="Key id">
+          <Field label="Key id" tip="Like a user name for your Razorpay account. Find it in Razorpay under Account and settings, API keys. A key with rzp_test never moves real money.">
             <input className="lm-input font-mono !text-[13px]" placeholder="rzp_test_… or rzp_live_…" autoComplete="off" spellCheck={false} maxLength={100} value={keyId} onChange={(e) => setKeyId(e.target.value)} />
           </Field>
         )}

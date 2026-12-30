@@ -27,7 +27,7 @@ export default function StoragePage() {
   const state = useOwner<Answer>('buckets', gate ? null : { appId: backendId }, view);
   if (gate) {
     return (
-      <Page title="Storage" sub="Buckets hold the files your app uploads and serves.">
+      <Page title="Storage" guide="storage" sub="The pictures, PDFs and other files of your app. They are sorted into buckets, which are folders with their own rules about who may open what is inside.">
         {gate}
       </Page>
     );
@@ -48,7 +48,8 @@ function Buckets({ state }: { state: State }) {
   return (
     <Page
       title="Storage"
-      sub="Buckets hold the files your app uploads and serves."
+      guide="storage"
+      sub="The pictures, PDFs and other files of your app. They are sorted into buckets, which are folders with their own rules about who may open what is inside."
       actions={
         <>
           <button type="button" className="lm-btn lm-btn-outline" onClick={() => go('storage', 'rules')}>
@@ -194,7 +195,7 @@ function Rules({ state }: { state: State }) {
   const { go } = useMore();
   const { data, error, reload } = state;
   return (
-    <Page title="Access rules" sub="Who may open, add and delete the files in each bucket." back={{ label: 'Storage', onClick: () => go('storage') }}>
+    <Page title="Access rules" guide="access-rules" sub="Who may open, add and delete the files in each bucket. Put anything personal, such as invoices, in a private bucket. Public ones open for everyone who has the address." back={{ label: 'Storage', onClick: () => go('storage') }}>
       {error && <ErrorNote text={error} onRetry={reload} />}
       {!data && !error && (
         <Card>

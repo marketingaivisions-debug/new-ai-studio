@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -120,6 +121,7 @@ export default function FreeAiAdminCard() {
             models that write code best and rotates between them, so if one is busy the next one answers. Each person gets a daily
             limit; Super Admins have none.
           </p>
+          <LearnButton guide="admin-free-ai" className="mt-10" />
         </div>
       </div>
 

@@ -98,7 +98,8 @@ export default function SecretsPage() {
   return (
     <Page
       title="Secrets"
-      sub="Keys and tokens for your app’s server functions. Visitors’ browsers never get them."
+      guide="secrets"
+      sub="A safe place for the keys your app needs to use other services, such as email or maps. Only the server part of your app can read them. Visitors never can, so nobody can use a key at your cost."
       actions={
         ready && (
           <button type="button" className="lm-btn lm-btn-dark" onClick={() => setDrafts([{ name: '', value: '' }])} disabled={!!drafts}>
@@ -114,7 +115,7 @@ export default function SecretsPage() {
               <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-8">
                 <input
                   className="lm-input !h-36 font-mono !text-[12px] sm:flex-1"
-                  placeholder="SECRET_NAME"
+                  placeholder="WEATHER_API_KEY"
                   aria-label="Name"
                   autoComplete="off"
                   spellCheck={false}
@@ -125,7 +126,7 @@ export default function SecretsPage() {
                 />
                 <input
                   className="lm-input !h-36 font-mono !text-[12px] sm:flex-1"
-                  placeholder="Value"
+                  placeholder="Paste the key here"
                   aria-label={`Value of ${d.name || 'the secret'}`}
                   type={d.name.startsWith('VITE_') ? 'text' : 'password'}
                   autoComplete="new-password"
@@ -141,7 +142,7 @@ export default function SecretsPage() {
               </div>
             ))}
             <p className="text-[12px] leading-[18px] text-[var(--lm-ink-3)]">
-              Capital letters, numbers and _. Server functions read it as <span className="font-mono">process.env.{drafts[0]?.name || 'NAME'}</span>. A name that starts with <span className="font-mono">VITE_</span> is public: everyone can see it in the browser.
+              Use the name the service gives in its instructions, in capital letters, numbers and _. Server functions read it as <span className="font-mono">process.env.{drafts[0]?.name || 'NAME'}</span>. A name that starts with <span className="font-mono">VITE_</span> is public: everyone can see it in the browser.
             </p>
             {error && (
               <p role="alert" className="text-[13px] text-[var(--lm-danger-ink)]">
@@ -197,7 +198,7 @@ export default function SecretsPage() {
               </ul>
             ) : (
               <Empty icon={<KeyRound className="w-20 h-20" />} title="No secrets yet">
-                Does your app use a service that gives you a key? Add it here, then ask the AI to use it.
+                Secrets are for keys that other services give you. If your app uses one, press Add secret, then ask the AI to use it by its name. Without such a service, you can leave this empty.
               </Empty>
             )}
           </Card>

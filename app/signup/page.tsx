@@ -148,10 +148,10 @@ function SignupForm() {
       )}
 
       <form onSubmit={submit} className={`${googleEnabled ? "" : "mt-24"} flex flex-col gap-14`} noValidate>
-        <Field label="Full name" error={show("name")}>
+        <Field label="Full name" hint="Shown in your account, and to our team when they approve it." error={show("name")}>
           {(id, d) => <TextInput id={id} aria-describedby={d} invalid={!!show("name")} autoComplete="name" placeholder="Jane Cooper" value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={100} />}
         </Field>
-        <Field label="Email address" error={show("email")} suggestion={emailFix} onUseSuggestion={setEmail}>
+        <Field label="Email address" hint="You sign in with it, so use one you can open." error={show("email")} suggestion={emailFix} onUseSuggestion={setEmail}>
           {(id, d) => <TextInput id={id} aria-describedby={d} invalid={!!show("email")} type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />}
         </Field>
         <Field label="Password" error={show("password")}>

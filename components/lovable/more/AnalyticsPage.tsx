@@ -29,7 +29,8 @@ export default function AnalyticsPage() {
   return (
     <Page
       title="Overview"
-      sub="Visits and opt-ins on your published app."
+      sub="See how many people visit your published app, where they come from and how many send a form. Use it to find out which pages and ads work, and what to improve next."
+      guide="analytics"
       actions={
         backendId && (
           <>

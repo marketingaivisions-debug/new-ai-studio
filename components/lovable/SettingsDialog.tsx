@@ -74,7 +74,7 @@ export default function SettingsDialog({ open, onClose }: { open: boolean; onClo
             <p className="mt-20 pt-16 border-t border-[var(--lm-line)] text-[12px] text-[var(--lm-ink-3)]">
               {workspace
                 ? `No key of your own? ${brand.shortName} uses the workspace AI key your admin connected. ${workspaceUsageText(access)}`
-                : "No key? The app uses the server's own ANTHROPIC_API_KEY if the owner set one."}
+                : "No key? That is fine. The app then uses the AI your team set up, if there is one."}
             </p>
           </>
         )}

@@ -1,5 +1,7 @@
 'use client';
 
+import InfoTip from '@/components/lovable/guide/InfoTip';
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { Bot, Cpu, PauseCircle, Sparkles } from 'lucide-react';
 import { modelDisplayName } from '@/config/app.config';
@@ -71,11 +73,14 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
               <Sparkles className="w-14 h-14" /> AI
             </div>
             <h2 className="text-[26px] font-semibold tracking-tight mt-4">{access?.plan ? 'AI is included in your plan' : 'Your AI is ready'}</h2>
-            <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">You build with {modelDisplayName(model)}. There is nothing to connect and no key to add.</p>
+            <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">You build with {modelDisplayName(model)}. There is nothing to connect and no key to add. Below you see how much you can still build with it.</p>
+            <LearnButton guide="ai" className="mt-12" />
           </div>
           {pausedCard}
           <div className="lm-card p-20">
-            <div className="text-[15px] font-semibold">Your tokens</div>
+            <div className="text-[15px] font-semibold">
+              Your tokens <InfoTip about="Tokens">AI is measured in tokens: small pieces of the text it reads and writes. Small changes use few, building a whole new page uses more.</InfoTip>
+            </div>
             <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">{companyUsageText(company) || 'Loading…'}</p>
             <div className={`mt-14 flex flex-wrap gap-8 ${access?.plan ? '' : 'hidden'}`}>
               <button type="button" className="lm-btn lm-btn-dark" onClick={() => openPlanPopup('tokens')}>Add tokens</button>
@@ -110,9 +115,10 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             <h2 className="text-[26px] font-semibold tracking-tight mt-4">Your AI</h2>
             <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">
               {workspace
-                ? `Use ${brand.shortName}'s AI, the workspace AI key your admin gave you, or your own AI plan.`
-                : `Use ${brand.shortName}'s AI, or connect your own and choose the model you want.`}
+                ? `The AI writes your app for you. Use ${brand.shortName}'s AI, the workspace AI key your admin gave you, or your own AI plan.`
+                : `The AI writes your app for you. Use ${brand.shortName}'s AI and start at once, or connect one you already pay for. One is enough, and you can switch at any time.`}
             </p>
+            <LearnButton guide="ai" className="mt-12" />
           </div>
           {pausedCard}
           <CoreAiCard access={access} model={model} onModelChange={onModelChange} />
@@ -128,7 +134,9 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
           {/* Or their own API key: their own account, so the own-plan rule allows it */}
           {!workspace && (
             <div className="lm-card p-20">
-              <div className="text-[15px] font-semibold">Or use your own Anthropic API key</div>
+              <div className="text-[15px] font-semibold">
+                Or use your own Anthropic API key <InfoTip about="API key">A long password from an AI company that lets this app use its AI on your account. You pay that company for what you use.</InfoTip>
+              </div>
               <div className="text-[13px] text-[var(--lm-ink-2)] mt-2">
                 {userKey ? 'These models bill your own Anthropic API key.' : 'Add your key below, then choose one of these models.'}
               </div>
@@ -167,8 +175,9 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
           </div>
           <h2 className="text-[26px] font-semibold tracking-tight mt-4">Models and keys</h2>
           <p className="text-[14px] text-[var(--lm-ink-2)] mt-4">
-            Choose the model that builds and edits your app. Use your own AI plan or Codex subscription, or pay with an API key.
+            Choose the AI that builds and edits your app. Use {brand.shortName}&apos;s own, your AI plan or Codex subscription, or pay with an API key. One is enough, and you can switch at any time.
           </p>
+          <LearnButton guide="ai" className="mt-12" />
         </div>
 
         {pausedCard}
@@ -225,7 +234,9 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
 
         {/* API-key models */}
         <div className="lm-card p-20">
-          <div className="text-[15px] font-semibold">Or pay with an API key</div>
+          <div className="text-[15px] font-semibold">
+            Or pay with an API key <InfoTip about="API key">A long password from an AI company that lets this app use its AI on your account. You pay that company for what you use.</InfoTip>
+          </div>
           <div className="text-[13px] text-[var(--lm-ink-2)] mt-2">
             {workspace
               ? 'These models use the workspace AI key your admin connected, or your own Anthropic API key if you add one below.'

@@ -1,5 +1,6 @@
 "use client";
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -204,10 +205,10 @@ export default function HomePage() {
         setSearchResults(data.results || []);
         if (!data.results?.length) toast.message("No sites found. Try a URL instead.");
       } else {
-        toast.error("Search needs FIRECRAWL_API_KEY on the server");
+        toast.error("Searching for websites is not available right now", { description: "Paste the full address of the site instead, such as mybakery.com." });
       }
     } catch {
-      toast.error("Search failed");
+      toast.error("The search did not go through", { description: "Check your internet connection and try again, or paste the site's address." });
     } finally {
       setIsSearching(false);
     }
@@ -220,8 +221,8 @@ export default function HomePage() {
       if (!res.ok) return true;
       const data = await res.json();
       if (data?.cloud?.webScraping === false) {
-        toast.error("Cloning a website needs a Firecrawl key", {
-          description: `Add FIRECRAWL_API_KEY=... to .env.local (free key at firecrawl.dev) and restart ${brand.shortName}. Building from a prompt works without it.`,
+        toast.error("Cloning websites is not turned on yet", {
+          description: "Ask our team to turn it on. You can still describe the page you want in your own words.",
         });
         return false;
       }
@@ -327,6 +328,12 @@ export default function HomePage() {
                       <X className="w-14 h-14" /> Back to a prompt
                     </button>
                   </div>
+                  <p className="mb-10 text-[13px] leading-[19px] text-[var(--lm-ink-2)]">
+                    {brandOnly
+                      ? "Takes only the colours, fonts and tone of the site, and uses them for the new page you describe below."
+                      : "Builds a new, editable version of the site in the style you pick. Use it for sites you own or may copy."}
+                  </p>
+                  <LearnButton guide="clone" className="mb-14" />
                   <div className="flex flex-wrap items-center gap-8">
                     <button className="lm-chip" data-active={!brandOnly} onClick={() => setBrandOnly(false)}>
                       <Copy className="w-14 h-14" /> Recreate the site
@@ -348,8 +355,14 @@ export default function HomePage() {
                     className="lm-input mt-12"
                     value={instructions}
                     onChange={(e) => setInstructions(e.target.value)}
-                    placeholder={brandOnly ? `What should ${brand.shortName} build with this brand? (required)` : "Extra instructions (optional)"}
+                    placeholder={brandOnly ? `What should ${brand.shortName} build with this brand? For example: a one-page Diwali offer (required)` : "Anything to change? For example: add a booking form (optional)"}
                   />
+                </div>
+              )}
+              {mode === "build" && (
+                <div className="mt-14 flex flex-wrap items-center justify-center gap-x-12 gap-y-8 text-center text-[13px] leading-[19px] text-[var(--lm-ink-2)]">
+                  <span>Say who it is for and what it should do. You see it take shape and can change anything.</span>
+                  <LearnButton guide="start" className="bg-[var(--lm-glass)]" />
                 </div>
               )}
             </div>

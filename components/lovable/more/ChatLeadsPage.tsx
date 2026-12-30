@@ -1,5 +1,6 @@
 'use client';
 
+import InfoTip from '@/components/lovable/guide/InfoTip';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Download, Mail, MessageCircle, MessagesSquare, Phone, RotateCcw, Send, Star, Trash2, Workflow as WorkflowIcon, XCircle } from 'lucide-react';
@@ -111,7 +112,7 @@ export default function ChatLeadsPage() {
   ];
 
   return (
-    <Page title="Chat widget leads" badge={data && <Pill tone="brand">Total leads {num(data.total)}</Pill>} sub="Every chat started on your app, and the contact details visitors left.">
+    <Page title="Chat widget leads" badge={data && <Pill tone="brand">Total leads {num(data.total)}</Pill>} guide="chat-leads" sub="Every chat a visitor starts on your app lands here, with the contact details they left. Open one to read it and answer while they are still interested, or export the list to follow up later.">
       {!backendId ? (
         <TurnOnCloud what="Chats and the contact details visitors leave are kept in your app's own backend." />
       ) : (
@@ -136,8 +137,10 @@ export default function ChatLeadsPage() {
 
           <dl className="grid grid-cols-3 gap-8 md:gap-12">
             {tiles.map((t) => (
-              <div key={t.label} className="lm-card px-12 md:px-16 py-12 min-w-0" title={t.hint}>
-                <dt className="text-[13px] text-[var(--lm-ink-2)]">{t.label}</dt>
+              <div key={t.label} className="lm-card px-12 md:px-16 py-12 min-w-0">
+                <dt className="text-[13px] text-[var(--lm-ink-2)]">
+                  {t.label} <InfoTip about={t.label}>{`${t.hint}.`}</InfoTip>
+                </dt>
                 <dd className="mt-4 text-[20px] md:text-[24px] leading-[30px] font-semibold tracking-tight whitespace-nowrap">{t.value}</dd>
               </div>
             ))}
@@ -182,7 +185,7 @@ export default function ChatLeadsPage() {
                   )
                 }
               >
-                {asked ? `No chat has “${asked}” in its contact details.` : widgets.length ? 'Choose other dates or another widget.' : 'Add a chat widget to your app to start collecting leads.'}
+                {asked ? `No chat has “${asked}” in its contact details.` : widgets.length ? 'Choose other dates or another widget.' : 'When a visitor starts a chat, it shows here with their contact details. Add a chat button to your app first, then publish.'}
               </Empty>
             ) : (
               <div className={`mt-10 transition-opacity ${loading ? 'opacity-60' : ''}`}>

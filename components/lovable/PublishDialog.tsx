@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
@@ -178,7 +179,14 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
               <h2 id="lm-publish-title" className="text-[20px] font-semibold tracking-tight">Publish</h2>
               {site && <SiteStatus site={busy ? { status: 'building' } : site} />}
             </div>
-            <p className="text-[13px] text-[var(--lm-ink-2)] mt-2">Put your app online at an address of its own, then connect your own domain.</p>
+            <p className="text-[13px] leading-[19px] text-[var(--lm-ink-2)] mt-2">
+              {tab === 'domains'
+                ? 'Use an address you own, such as yourbusiness.com. It looks professional and is easier to remember than the free one.'
+                : tab === 'hosting'
+                  ? 'Hosting keeps your website online. Your team’s hosting is used unless you connect your own Vercel account, so most people can leave this as it is.'
+                  : 'Put your app online at an address of its own, so anyone with the link can open it. It takes about a minute, and you can publish again after every change.'}
+            </p>
+            <LearnButton guide={tab === 'domains' ? 'domains' : tab === 'hosting' ? 'hosting' : 'publish'} className="mt-10" />
           </div>
           <button className="lm-btn lm-btn-ghost lm-icon-btn" onClick={onClose} aria-label="Close publish dialog">
             <X className="w-16 h-16" />
@@ -267,7 +275,8 @@ export default function PublishDialog({ open, onClose, sandboxId, defaultName, b
 
               <label className="block">
                 <span className="text-[13px] font-medium">Site name</span>
-                <input className="lm-input mt-6" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} disabled={busy} />
+                <input className="lm-input mt-6" value={name} maxLength={80} placeholder="Green Leaf Yoga" onChange={(e) => setName(e.target.value)} disabled={busy} />
+                <span className="block mt-4 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">Used in your list of sites, and as the page title when your app has none.</span>
               </label>
 
               {fresh ? (
@@ -567,7 +576,7 @@ export function DomainsSection({ site, onChange }: { site: Site | null; onChange
       )}
 
       {domains.length === 0
-        ? live && <p className="text-[13px] text-[var(--lm-ink-3)]">No custom domains yet. You need to own the domain; buy one from any domain provider.</p>
+        ? live && <p className="text-[13px] text-[var(--lm-ink-3)]">No domain connected yet. Type one you own above and press Connect. If you don’t own one, you can buy it from any domain company first.</p>
         : domains.map((d) => <DomainCard key={d.id} site={site} d={d} onChange={onChange} />)}
     </div>
   );

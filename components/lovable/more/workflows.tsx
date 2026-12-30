@@ -171,11 +171,12 @@ export function WorkflowDialog({ event, forms, form: firstForm = '', workflow, o
       open
       onClose={onClose}
       title={workflow ? 'Change workflow' : 'Create workflow'}
+      guide="workflows"
       sub={event === 'chat' ? 'Runs each time a visitor starts a chat.' : 'Runs each time a form is sent, on your published app and in the preview.'}
     >
       <form className="flex flex-col gap-16" onSubmit={save}>
         {event === 'form' && (
-          <Field label="When this form is sent">
+          <Field label="When this form is sent" hint="Your forms are listed here after their first submission.">
             <select className="lm-input !h-36" value={form} onChange={(e) => setForm(e.target.value)}>
               <option value="">Any form</option>
               {[...new Set([...forms, ...(form ? [form] : [])])].map((f) => (
@@ -217,7 +218,7 @@ export function WorkflowDialog({ event, forms, form: firstForm = '', workflow, o
           </div>
         )}
         {kind === 'email' && (
-          <Field label="Send to">
+          <Field label="Send to" hint="The address that gets an email each time, for example your own.">
             <input className="lm-input !h-36" type="email" required maxLength={254} placeholder="you@example.com" value={to} onChange={(e) => setTo(e.target.value)} />
           </Field>
         )}
@@ -227,11 +228,11 @@ export function WorkflowDialog({ event, forms, form: firstForm = '', workflow, o
           </Field>
         )}
         {kind === 'webhook' && (
-          <Field label="Web address" hint="It receives the form’s answers as JSON (POST). Use an https:// address that only you know.">
+          <Field label="Web address" tip="Also called a webhook. Tools like Zapier, Make and n8n give you such an address. Paste it here, and they can pass each answer on to hundreds of other apps." hint="It receives the form’s answers as JSON (POST). Use an https:// address that only you know.">
             <input className="lm-input !h-36" type="url" required maxLength={500} placeholder="https://hooks.zapier.com/…" value={url} onChange={(e) => setUrl(e.target.value)} />
           </Field>
         )}
-        <Field label="Name" optional>
+        <Field label="Name" optional hint="Helps you tell your workflows apart. Only you see it.">
           <input className="lm-input !h-36" maxLength={80} placeholder={suggested} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         {error && (

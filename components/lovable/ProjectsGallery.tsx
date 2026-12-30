@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -21,10 +22,10 @@ const TABS: { id: Tab; label: string }[] = [
 const TEMPLATES_TAB: { id: Tab; label: string } = { id: 'templates', label: 'Templates' };
 
 const EMPTY: Record<ProjectTab, string> = {
-  mine: 'Projects you build are saved here automatically, whether or not you publish them.',
-  recent: 'Projects you open will show up here.',
-  pinned: 'Star a project from its menu to keep it here.',
-  published: 'Press Publish in the builder to put a project online.',
+  mine: 'Everything you build is saved here by itself, so you can always carry on later. Describe your first idea to begin.',
+  recent: 'Projects you open show up here, so you can quickly get back to what you were doing.',
+  pinned: 'Keep the projects you use most in one place. Open a project’s ⋯ menu and choose Star.',
+  published: 'Projects that people can visit online show here. Open one and press Publish at the top right.',
 };
 
 /**
@@ -134,7 +135,13 @@ export default function ProjectsGallery({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-12">
-        {title && <h1 className="w-full text-[24px] font-semibold tracking-[-0.02em] mb-4">{title}</h1>}
+        {title && (
+          <div className="w-full mb-4">
+            <h1 className="text-[24px] font-semibold tracking-[-0.02em]">{title}</h1>
+            <p className="mt-4 mb-12 max-w-[640px] text-[13px] leading-[19px] text-[var(--lm-ink-2)]">Every website and app you build is saved here by itself. Open one to carry on where you left off, or use its ⋯ menu to rename, star or delete it.</p>
+            <LearnButton guide="projects" />
+          </div>
+        )}
         <div ref={barRef} className="relative flex items-center gap-4 overflow-x-auto max-w-full">
           {searching ? (
             <div className="flex items-center gap-6 h-34 pl-12 pr-6 rounded-full bg-[var(--lm-tab-on)] border border-[var(--lm-line-2)]">
@@ -192,7 +199,7 @@ export default function ProjectsGallery({
         )}
       </div>
 
-      {error && <div className="mt-14 text-[13px] text-[var(--lm-danger-ink)]">Could not load your projects: {error}</div>}
+      {error && <div className="mt-14 text-[13px] text-[var(--lm-danger-ink)]">Your projects could not be loaded. They are safe: reload the page to try again. <span className="text-[var(--lm-ink-3)]">({error})</span></div>}
 
       {onTemplates && templates?.(query)}
 
@@ -212,7 +219,12 @@ export default function ProjectsGallery({
       {!onTemplates && tab !== 'templates' && projects !== null && !visible.length && (
         <div className="py-40 text-center">
           <div className="text-[15px] font-medium">{query ? 'No projects match your search' : tab === 'mine' ? 'No projects yet' : `Nothing in ${TABS.find((t) => t.id === tab)!.label} yet`}</div>
-          <div className="mt-4 text-[14px] text-[var(--lm-ink-2)]">{query ? 'Try another word.' : EMPTY[tab]}</div>
+          <div className="mt-4 mx-auto max-w-[440px] text-[14px] leading-[21px] text-[var(--lm-ink-2)]">{query ? 'Try another word, or clear the search to see everything.' : EMPTY[tab]}</div>
+          {!query && !limit && tab === 'mine' && (
+            <Link href="/" className="lm-btn lm-btn-accent mt-16">
+              Start building
+            </Link>
+          )}
         </div>
       )}
 

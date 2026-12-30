@@ -1,5 +1,6 @@
 'use client';
 
+import InfoTip from '@/components/lovable/guide/InfoTip';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { LayoutGrid, List, Lock, Plug, Plus, RefreshCw, Server, Sparkles, Trash2, Unplug } from 'lucide-react';
@@ -31,7 +32,8 @@ export default function ConnectorsPage() {
   return (
     <Page
       title="Connectors"
-      sub="Connect the services you already use. Your app can then work with them, only in the ways you allow."
+      guide="connectors"
+      sub="Connect services you already use, such as Gmail, Slack or Google Sheets, so your app can send, save and look things up in them. You sign in on their own page, and your app can do only what you allow."
       actions={
         <button type="button" className="lm-btn lm-btn-outline" onClick={() => (included('mcp') ? setAdding(true) : openPlanPopup('upgrade'))}>
           <Plus className="w-14 h-14" /> Add MCP server
@@ -507,18 +509,18 @@ function AddServer({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
     }
   };
   return (
-    <Modal open onClose={onClose} title="Add MCP server" sub="An MCP server offers a set of tools to AI and apps. Many services have one; your own works too. You choose which of its tools this app may run.">
+    <Modal open onClose={onClose} title="Add MCP server" guide="connectors" sub="An MCP server offers a set of tools to AI and apps. Many services have one; your own works too. You choose which of its tools this app may run.">
       {!backendId ? (
         <TurnOnCloud what="Tools run through this app’s Studio Cloud, so the server’s access token stays out of its code." />
       ) : (
         <form onSubmit={save} className="flex flex-col gap-14">
-          <Field label="Name">
+          <Field label="Name" hint="Any name that helps you recognise it. Only you see it.">
             <input className="lm-input" placeholder="My tools" maxLength={60} required value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </Field>
-          <Field label="Address" hint="The server’s full address, starting with https://">
+          <Field label="Address" hint="The server’s full address, starting with https://" tip="Look for “MCP” in the help pages of the service. The address often ends in /mcp or /sse.">
             <input className="lm-input font-mono !text-[13px]" inputMode="url" placeholder="https://example.com/mcp" maxLength={500} required spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} />
           </Field>
-          <Field label="Access token" optional hint="Only if the server asks for one. It is stored encrypted and never put in your app.">
+          <Field label="Access token" optional hint="Only if the server asks for one. It is stored encrypted and never put in your app." tip="A token is like a password for apps. You usually make one in the settings of the service, under API or Developer.">
             <input className="lm-input font-mono !text-[13px]" type="password" autoComplete="new-password" maxLength={2000} value={token} onChange={(e) => setToken(e.target.value)} />
           </Field>
           {error && (
@@ -581,7 +583,7 @@ function ActivityTab({ servers }: { servers: McpServer[] }) {
       <div className="flex flex-wrap items-end justify-between gap-10">
         <div>
           <h3 className="text-[14px] font-semibold">Connector activity</h3>
-          <p className="mt-2 text-[13px] text-[var(--lm-ink-2)]">Every call your app made to a connected service.</p>
+          <p className="mt-2 max-w-[600px] text-[13px] leading-[19px] text-[var(--lm-ink-2)]">Every call your app made to a connected service, and whether it worked. Look here first when an email, message or row didn’t arrive.</p>
         </div>
         <div className="flex flex-wrap items-center gap-8">
           <Select label="Connector" value={toolkit} onChange={change(setToolkit)} options={[{ value: '', label: 'All connectors' }, ...(data?.connections ?? []).map((c) => ({ value: c, label: nameOf(c) }))]} />
@@ -592,12 +594,14 @@ function ActivityTab({ servers }: { servers: McpServer[] }) {
       {error && <ErrorNote text={error} onRetry={reload} />}
       <div className="grid grid-cols-3 gap-12">
         {[
-          { label: 'Requests', value: data ? num(data.total) : '…' },
-          { label: 'Success rate', value: data ? (ran ? `${Math.round((counts!.succeeded / ran) * 100)}%` : '—') : '…', title: 'Of the calls that ran; blocked ones aren’t counted' },
-          { label: 'Median time', value: data ? took(data.medianMs) : '…' },
+          { label: 'Requests', value: data ? num(data.total) : '…', title: 'How often your app asked a connected service to do something' },
+          { label: 'Success rate', value: data ? (ran ? `${Math.round((counts!.succeeded / ran) * 100)}%` : '—') : '…', title: 'How many of the calls that ran also worked. Blocked ones aren’t counted' },
+          { label: 'Median time', value: data ? took(data.medianMs) : '…', title: 'How long a usual call takes: half are quicker, half are slower' },
         ].map((t) => (
-          <div key={t.label} className="lm-card px-14 py-12" title={t.title}>
-            <div className="text-[12px] text-[var(--lm-ink-2)]">{t.label}</div>
+          <div key={t.label} className="lm-card px-14 py-12">
+            <div className="text-[12px] text-[var(--lm-ink-2)]">
+              {t.label} <InfoTip about={t.label}>{`${t.title}.`}</InfoTip>
+            </div>
             <div className="mt-4 text-[20px] font-semibold tabular-nums">{t.value}</div>
           </div>
         ))}

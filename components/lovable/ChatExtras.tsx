@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -445,6 +446,7 @@ export function VisualEditsPanel({ onClose, picked }: { onClose: () => void; pic
             </div>
           </>
         )}
+        <LearnButton guide="visual-edits" className="mt-8" />
       </div>
     </div>
   );

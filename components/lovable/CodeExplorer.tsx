@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, File, FileCode2, Folder, FolderOpen, Loader2, Search } from 'lucide-react';
 
@@ -136,15 +137,16 @@ export default function CodeExplorer({ files, selected, onSelect, onDownload, do
 
       <nav className="flex-1 overflow-y-auto lm-scroll px-6 pb-8" aria-label="Project files">
         {shown.length === 0 ? (
-          <p className="px-8 py-12 text-[12px] text-[var(--lm-ink-3)]">{q ? `No files match “${query.trim()}”.` : 'No files yet.'}</p>
+          <p className="px-8 py-12 text-[12px] text-[var(--lm-ink-3)]">{q ? `No files match “${query.trim()}”.` : 'No files yet. They appear here while your app is built.'}</p>
         ) : (
           <ul>{sorted(tree).map((n) => renderNode(n, 0))}</ul>
         )}
       </nav>
 
       {onDownload && (
-        <div className="p-10 border-t border-[var(--lm-line)]">
-          <button type="button" className="lm-btn lm-btn-outline w-full !h-34 !text-[13px]" onClick={onDownload} disabled={downloading || files.length === 0}>
+        <div className="p-10 border-t border-[var(--lm-line)] flex flex-col gap-8">
+          <LearnButton guide="code" className="!w-full justify-center" />
+          <button type="button" title="Save all files of your app in one ZIP file" className="lm-btn lm-btn-outline w-full !h-34 !text-[13px]" onClick={onDownload} disabled={downloading || files.length === 0}>
             {downloading ? <Loader2 className="w-14 h-14 animate-spin" /> : <Download className="w-14 h-14" />} Download codebase
           </button>
         </div>

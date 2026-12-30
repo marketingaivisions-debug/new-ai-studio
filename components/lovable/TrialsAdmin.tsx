@@ -1,5 +1,6 @@
 "use client";
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarClock, Check, Gift, History, Loader2, Minus, Plus, Search, Timer, X } from "lucide-react";
@@ -713,7 +714,8 @@ export function TrialsTab({ canManage }: { canManage: boolean }) {
       <div className="mb-18 flex flex-wrap items-end justify-between gap-12">
         <div className="min-w-0">
           <h1 className="text-[22px] leading-[28px] font-semibold tracking-[-0.02em]">Free trials</h1>
-          <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">Who has free access, for how long, and how much time is left. Times count down on the server.</p>
+          <p className="mt-4 max-w-[640px] text-[13px] leading-[19px] text-[var(--lm-ink-2)]">Let someone try everything for a set time before they pay. See who has free access and how much time is left, and make it longer or shorter whenever you like.</p>
+          <LearnButton guide="admin-trials" className="mt-10" />
         </div>
         {canManage && (
           <button className="lm-btn lm-btn-accent" onClick={() => setPicking(true)}>
@@ -758,7 +760,7 @@ export function TrialsTab({ canManage }: { canManage: boolean }) {
               <Timer className="w-20 h-20" />
             </div>
             <div className="mt-10 text-[14px] font-semibold">{status || q ? "No trials match" : "No free trials yet"}</div>
-            <div className="mt-2 text-[13px] text-[var(--lm-ink-3)]">Give someone a free trial from here, or from their account details in User management.</div>
+            <div className="mt-2 text-[13px] text-[var(--lm-ink-3)]">{status || q ? "Try another search, or choose another status above." : "People with free access show here. Give someone a free trial with the button above, or from their account in User management."}</div>
           </div>
         )}
         {!!rows?.length && (

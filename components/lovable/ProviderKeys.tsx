@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useState } from 'react';
 import { ExternalLink, Loader2, Plug } from 'lucide-react';
 import { API_PROVIDERS, apiProviderSetupVar, isHiddenProvider, type ApiProvider } from '@/lib/ai/api-providers';
@@ -38,6 +39,7 @@ export default function ProviderKeys({
             Add your own API key for any of these. It is saved only in this browser and used only for your builds,
             billed to your account with that provider. Their models are then in the model menu, under Other.
           </div>
+          <LearnButton guide="api-keys" className="mt-10" />
         </div>
       </div>
       <div className="divide-y divide-[var(--lm-line)]">

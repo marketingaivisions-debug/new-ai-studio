@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { Loader2, RefreshCw, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import type { usePublishCheck } from '@/lib/cloud/publish-check';
 import type { SecurityFinding } from '@/lib/cloud/security-scan';
@@ -23,6 +24,10 @@ export default function SecurityView({ check, hasPreview, onBack, onAsk }: { che
           )
         }
       />
+      <div>
+        <p className="mb-10 text-[12px] leading-[18px] text-[var(--lm-ink-2)]">See problems before your visitors do. Fix the red ones first, then publish.</p>
+        <LearnButton guide="security" />
+      </div>
       {!hasPreview ? (
         <p className="text-[13px] leading-[19px] text-[var(--lm-ink-2)]">Open your app’s preview first. The check reads your app’s code there.</p>
       ) : error ? (

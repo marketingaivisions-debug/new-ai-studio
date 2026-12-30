@@ -1320,3 +1320,70 @@ html[data-visit] .lm-side-bar { top: 40px; }
 /* The last column of the user list ("Switch to account") stays in view when the table is wider than its card */
 .lm-pin { position: sticky; right: 0; background: var(--lm-surface); }
 th.lm-pin { background: var(--lm-bg); }
+
+/* ---------------------------------------------------------------- guidance: "Learn How It Works" and the small ⓘ */
+
+.lm-learn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--lm-r-btn);
+  border: 1px solid var(--lm-line);
+  color: var(--lm-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.lm-learn:hover {
+  color: var(--lm-ink);
+  border-color: var(--lm-line-2);
+  background: var(--lm-chip);
+}
+.lm-learn svg { color: var(--lm-accent-2); }
+
+.lm-tip-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  vertical-align: -4px;
+  border-radius: 999px;
+  color: var(--lm-ink-3);
+  cursor: help;
+}
+/* Easier to hit with a finger than it looks */
+.lm-tip-btn::after { content: ''; position: absolute; inset: -6px; }
+.lm-tip-btn:hover, .lm-tip-btn[aria-describedby] { color: var(--lm-ink); }
+
+.lm-tip {
+  position: fixed;
+  z-index: 200;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--lm-line-2);
+  background: var(--lm-raised);
+  color: var(--lm-ink);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  text-align: left;
+  white-space: normal;
+  box-shadow: var(--lm-shadow-pop);
+  pointer-events: none;
+}
+
+.lm-guide { animation: lm-guide-side 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; box-shadow: var(--lm-shadow-pop); }
+@keyframes lm-guide-side { from { opacity: 0; transform: translateX(28px); } }
+@keyframes lm-guide-up { from { opacity: 0; transform: translateY(28px); } }
+@media (max-width: 575px) { .lm-guide { animation-name: lm-guide-up; } }
+@media (prefers-reduced-motion: reduce) { .lm-guide { animation: none; } }

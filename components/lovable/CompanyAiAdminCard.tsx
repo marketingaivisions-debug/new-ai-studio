@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { Fragment, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -606,6 +607,7 @@ export default function CompanyAiAdminCard() {
           spending at a set amount each month. With plans on, customers follow their plan&apos;s limits instead (Plans &amp;
           payments); the limits here are for everyone else. People who reach a limit can go on only on pay-per-use, if you allow it.
         </p>
+        <LearnButton guide="admin-company-ai" className="mt-12" />
         <div className="mt-16 grid gap-10 grid-cols-2 sm:grid-cols-4 text-[13px]">
           {[
             ['Status', status.enabled ? 'On for everyone' : 'Off'],

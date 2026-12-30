@@ -1,5 +1,6 @@
 'use client';
 
+import InfoTip from '@/components/lovable/guide/InfoTip';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Check, Copy, ExternalLink, Globe, Image as ImageIcon, MonitorCheck, Network, PencilLine, Rocket } from 'lucide-react';
@@ -109,8 +110,8 @@ export default function SeoPage() {
     );
 
   return (
-    <Page title="SEO" sub="Optimize your site for search engines and social media." badge={hidden ? <Pill tone="warn">Hidden from search engines</Pill> : undefined}>
-      <Card title="Pre-rendering is built in" sub="Each time you publish, every page is also saved as finished HTML. Search engines and AI assistants read it without running your app.">
+    <Page title="SEO" guide="seo" sub="Help people find your site in Google and AI search, and decide how it looks when someone shares the link. A clear title and description are the best place to start." badge={hidden ? <Pill tone="warn">Hidden from search engines</Pill> : undefined}>
+      <Card title={<>Pre-rendering is built in <InfoTip about="Pre-rendering">Pre-rendering saves each page as finished text and pictures. Search engines often can’t wait for an app to start, so without this they may see an empty page.</InfoTip></>} sub="Each time you publish, every page is also saved as finished HTML. Search engines and AI assistants read it without running your app.">
         <ul className="mt-12 flex flex-col gap-8 text-[13px] leading-[19px] text-[var(--lm-ink-2)]">
           {['Crawlers see your real text, not an empty page', 'Nothing to turn on, and no extra step when you publish', 'Every page has its own address in your sitemap'].map((t) => (
             <li key={t} className="flex items-start gap-8">
@@ -184,7 +185,7 @@ export default function SeoPage() {
                 </>
               }
             >
-              {hidden ? 'Your site is hidden from search engines, so it has no sitemap now.' : 'Google finds your pages sooner when you tell it where the list is.'}
+              {hidden ? 'Your site is hidden from search engines, so it has no sitemap now.' : 'A sitemap is a list of your pages. Search Console is Google’s free tool for site owners. Google finds your pages sooner when you give it the list.'}
               {url && !hidden && (
                 <span className="mt-4 flex items-center gap-6 text-[12px] text-[var(--lm-ink-3)] min-w-0">
                   <Globe className="w-12 h-12 shrink-0" aria-hidden /> <span className="truncate">{url.replace(/^https:\/\//, '')}/sitemap.xml</span>

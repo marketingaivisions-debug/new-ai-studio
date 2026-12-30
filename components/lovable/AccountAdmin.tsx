@@ -1,5 +1,6 @@
 "use client";
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Download, ExternalLink, FolderOpen, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -198,6 +199,7 @@ export default function AccountAdmin({
         <div className="min-w-0">
           <h1 className="text-[22px] leading-[28px] font-semibold tracking-tight [overflow-wrap:anywhere]">{who}</h1>
           <p className="mt-2 text-[13px] text-[var(--lm-ink-2)] [overflow-wrap:anywhere]">{p.full_name ? p.email : ""}</p>
+          <LearnButton guide="admin-account" className="mt-10" />
         </div>
         {actions}
       </div>

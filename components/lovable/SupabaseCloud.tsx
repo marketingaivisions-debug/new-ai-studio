@@ -118,11 +118,12 @@ function ConnectForm({ initial, onConnected, onCancel }: { initial?: SupabaseCon
       <label className="flex flex-col gap-4">
         <span className="text-[13px] font-medium">Project URL</span>
         <input className="lm-input font-mono" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://abcdefghijklmnopqrst.supabase.co" spellCheck={false} />
+        <span className="text-[12px] text-[var(--lm-ink-3)]">The address of your project, on the same page as the key below.</span>
       </label>
       <label className="flex flex-col gap-4">
         <span className="text-[13px] font-medium">Anon / publishable key</span>
         <input className="lm-input font-mono" value={anonKey} onChange={(e) => setAnonKey(e.target.value)} placeholder="eyJhbGci… or sb_publishable_…" spellCheck={false} autoComplete="off" />
-        <span className="text-[12px] text-[var(--lm-ink-3)]">Supabase dashboard → Project Settings → API. This key is public and goes into your app.</span>
+        <span className="text-[12px] text-[var(--lm-ink-3)]">Supabase dashboard → Project Settings → API. This key is public and goes into your app. Never paste the service_role key here.</span>
       </label>
       <label className="flex flex-col gap-4">
         <span className="text-[13px] font-medium">
@@ -194,7 +195,7 @@ export default function SupabaseCloud({ sandboxUrl }: { sandboxUrl?: string }) {
       setSqlResult(data.success ? { ok: true, rows: data.rows, count: data.rowCount } : { ok: false, error: data.error });
       if (data.success) refresh();
     } catch {
-      setSqlResult({ ok: false, error: 'Network error' });
+      setSqlResult({ ok: false, error: 'Supabase could not be reached. Check your internet connection and try again.' });
     }
     setSqlBusy(false);
   };

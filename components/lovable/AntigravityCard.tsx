@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -178,6 +179,7 @@ export default function AntigravityCard({ model, onModelChange }: { model: strin
               Build with your own Google account: free, or more with Google AI Pro or Ultra. It can be any
               Gmail or business Google account of yours, not only the email you log in to {brand.shortName} with. Only your builds use it.
             </div>
+            <LearnButton guide="antigravity" className="mt-10" />
           </div>
         </div>
         {state && (

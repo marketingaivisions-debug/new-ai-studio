@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Sparkles } from 'lucide-react';
@@ -179,7 +180,8 @@ export default function ModelPicker({
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      // A press in the guide opened from this menu is not a press outside it
+      if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as Element).closest?.('[aria-modal="true"]')) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -412,6 +414,7 @@ export default function ModelPicker({
               </button>
             )}
             {someTurnedOff && !includedOnly && !noneHere && ' Some models are turned off by your admin.'}
+            <LearnButton guide="model" className="flex mt-6 mb-4" />
           </div>
         </div>
       )}

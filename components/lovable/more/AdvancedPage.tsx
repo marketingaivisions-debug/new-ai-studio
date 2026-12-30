@@ -1,5 +1,7 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
+import InfoTip from '@/components/lovable/guide/InfoTip';
 import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -16,12 +18,14 @@ import { Card, ErrorNote, Field, Loading, Modal, Page, Pill, Spinner } from './u
 export default function AdvancedPage() {
   const { go, backendId, ownSupabase, sandbox } = useMore();
   return (
-    <Page title="Advanced settings" sub="Sizes, the preview server and your own Supabase project." back={{ label: 'Cloud overview', onClick: () => go('overview') }}>
+    <Page title="Advanced settings" guide="advanced" sub="See how much room your app uses, restart the preview when it is stuck, or pause and remove its cloud. Most people never need to change anything here, so look around without worry: every risky step asks first." back={{ label: 'Cloud overview', onClick: () => go('overview') }}>
       {backendId && !ownSupabase && <Backend />}
       <Preview />
       <Services />
       <div>
-        <h3 className="mb-10 text-[14px] font-semibold">Use your own Supabase project instead</h3>
+        <h3 className="text-[14px] font-semibold">Use your own Supabase project instead</h3>
+        <p className="mt-2 mb-10 max-w-[600px] text-[13px] leading-[19px] text-[var(--lm-ink-2)]">Supabase is a database service of its own. Connect it only if you already use it, or want your app’s data in your own account. Otherwise your app’s cloud does the same with nothing to set up.</p>
+        <LearnButton guide="own-supabase" className="-mt-2 mb-12" />
         <SupabaseCloud sandboxUrl={sandbox.url} />
       </div>
     </Page>
@@ -77,7 +81,9 @@ function Backend() {
         <Size title="File storage" used={u.fileBytes} most={u.fileLimit} text={`${formatBytes(u.fileBytes)} of ${formatBytes(u.fileLimit)}, ${num(u.files)} ${u.files === 1 ? 'file' : 'files'}`} />
         <Size title="Accounts" used={u.users} most={u.userLimit} text={`${num(u.users)} of ${num(u.userLimit)}`} />
         <div className="py-12">
-          <div className="text-[14px] font-medium">Database location</div>
+          <div className="text-[14px] font-medium">
+            Database location <InfoTip about="Database location">Where in the world your app’s data is kept. It is chosen when the cloud is made and can’t be changed later. PostgreSQL is the kind of database.</InfoTip>
+          </div>
           <div className="mt-2 text-[12px] text-[var(--lm-ink-2)]">
             {u.region} · PostgreSQL {u.version} · Made on {dateTime(u.created_at)}
           </div>

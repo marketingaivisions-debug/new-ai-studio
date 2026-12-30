@@ -1,8 +1,11 @@
 'use client';
 
+import InfoTip from '@/components/lovable/guide/InfoTip';
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, Columns3, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { useDialogFocus } from '@/lib/a11y/useDialogFocus';
+import type { GuideId } from '@/lib/guide/guides';
 
 /** The pieces every page of the More area is built from. */
 
@@ -14,6 +17,7 @@ export function Page({
   badge,
   actions,
   back,
+  guide,
   children,
 }: {
   title: string;
@@ -21,6 +25,8 @@ export function Page({
   badge?: React.ReactNode;
   actions?: React.ReactNode;
   back?: { label: string; onClick: () => void };
+  /** The page's "Learn How It Works" */
+  guide?: GuideId;
   children: React.ReactNode;
 }) {
   return (
@@ -32,12 +38,13 @@ export function Page({
           </button>
         )}
         <div className="flex flex-wrap items-start justify-between gap-12">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1 basis-[300px]">
             <h2 className="flex items-center gap-10 text-[22px] leading-[28px] font-semibold tracking-tight">
               <span className="truncate">{title}</span>
               {badge}
             </h2>
-            {sub && <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">{sub}</p>}
+            {sub && <p className="mt-4 max-w-[600px] text-[13px] leading-[20px] text-[var(--lm-ink-2)]">{sub}</p>}
+            {guide && <LearnButton guide={guide} className="mt-10" />}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-8">{actions}</div>}
         </div>
@@ -177,11 +184,13 @@ export function Switch({ on, onChange, label, disabled }: { on: boolean; onChang
 }
 
 /** A row with a title, a hint and a switch */
-export function SwitchRow({ title, hint, on, onChange, disabled }: { title: string; hint?: React.ReactNode; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
+export function SwitchRow({ title, hint, tip, on, onChange, disabled }: { title: string; hint?: React.ReactNode; tip?: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
   return (
     <div className="flex items-center justify-between gap-16 py-12">
       <div className="min-w-0">
-        <div className="text-[14px] font-medium">{title}</div>
+        <div className="text-[14px] font-medium">
+          {title} {tip && <InfoTip about={title}>{tip}</InfoTip>}
+        </div>
         {hint && <div className="mt-2 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">{hint}</div>}
       </div>
       <Switch on={on} onChange={onChange} label={title} disabled={disabled} />
@@ -500,7 +509,7 @@ export function ColumnChooser({ columns }: { columns: ReturnType<typeof useColum
 
 // ---------------------------------------------------------------- windows
 
-export function Modal({ open, onClose, title, sub, children, width = 480, footer }: { open: boolean; onClose: () => void; title: string; sub?: React.ReactNode; children: React.ReactNode; width?: number; footer?: React.ReactNode }) {
+export function Modal({ open, onClose, title, sub, guide, children, width = 480, footer }: { open: boolean; onClose: () => void; title: string; sub?: React.ReactNode; guide?: GuideId; children: React.ReactNode; width?: number; footer?: React.ReactNode }) {
   const ref = useDialogFocus(open, onClose);
   const id = useId();
   if (!open) return null;
@@ -521,6 +530,7 @@ export function Modal({ open, onClose, title, sub, children, width = 480, footer
               {title}
             </h2>
             {sub && <div className="mt-4 text-[13px] leading-[19px] text-[var(--lm-ink-2)]">{sub}</div>}
+            {guide && <LearnButton guide={guide} className="mt-10" />}
           </div>
           <button type="button" className="lm-btn lm-btn-ghost lm-icon-btn -mr-8 -mt-6" onClick={onClose} aria-label={`Close ${title}`}>
             <X className="w-16 h-16" />
@@ -533,8 +543,9 @@ export function Modal({ open, onClose, title, sub, children, width = 480, footer
   );
 }
 
-export function Field({ label, hint, error, children, optional }: { label: string; hint?: React.ReactNode; error?: string; children: React.ReactNode; optional?: boolean }) {
-  return (
+/** `tip` explains a technical term. Its ⓘ is beside the label, not in it, so the label keeps naming the field. */
+export function Field({ label, hint, error, children, optional, tip }: { label: string; hint?: React.ReactNode; error?: string; children: React.ReactNode; optional?: boolean; tip?: string }) {
+  const field = (
     <label className="block">
       <span className="text-[13px] font-medium">
         {label} {optional && <span className="font-normal text-[var(--lm-ink-3)]">(optional)</span>}
@@ -546,5 +557,14 @@ export function Field({ label, hint, error, children, optional }: { label: strin
         <span className="block mt-4 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">{hint}</span>
       ) : null}
     </label>
+  );
+  if (!tip) return field;
+  return (
+    <div className="relative [&>label>span:first-child]:pr-24">
+      {field}
+      <InfoTip about={label} className="!absolute right-0 top-0">
+        {tip}
+      </InfoTip>
+    </div>
   );
 }

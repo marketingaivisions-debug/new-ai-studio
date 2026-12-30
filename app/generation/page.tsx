@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -878,7 +879,7 @@ function AISandboxPage() {
       } catch (error) {
         console.error('[ai-sandbox] Failed to clear old conversation:', error);
         if (isMounted) {
-          addChatMessage('Failed to clear old conversation data.', 'error');
+          addChatMessage('Your earlier chat could not be cleared. You can keep building; if something looks odd, reload the page.', 'error');
         }
       }
       
@@ -919,7 +920,7 @@ function AISandboxPage() {
       } catch (error) {
         console.error('[ai-sandbox] Failed to create or restore sandbox:', error);
         if (isMounted) {
-          addChatMessage('Failed to create or restore sandbox.', 'error');
+          addChatMessage('The preview could not be started. Your project is safe. Reload the page, or open More, Cloud, Advanced settings and start a new preview.', 'error');
         }
       } finally {
         if (isMounted) {
@@ -1139,7 +1140,7 @@ function AISandboxPage() {
     }
     
     // Vite error checking removed - handled by template setup
-    addChatMessage('Checking packages... Sandbox is ready with Vite configuration.', 'system');
+    addChatMessage('Your preview is ready. Nothing needs to be installed.', 'system');
   };
   
   const handleSurfaceError = (_errors: any[]) => {
@@ -1154,7 +1155,7 @@ function AISandboxPage() {
   
   const installPackages = async (packages: string[]) => {
     if (!sandboxData) {
-      addChatMessage('No active sandbox. Create a sandbox first!', 'system');
+      addChatMessage('The preview is not running yet. Wait until it shows your app, then try again.', 'system');
       return;
     }
     
@@ -1216,7 +1217,7 @@ function AISandboxPage() {
         }
       }
     } catch (error: any) {
-      addChatMessage(`Failed to install packages: ${error.message}`, 'system');
+      addChatMessage(`An add-on your app needs could not be installed, so part of the app may not work yet. Ask me to try again. (${error.message})`, 'system');
     }
   };
 
@@ -1329,9 +1330,9 @@ function AISandboxPage() {
         
         // Only add welcome message if not coming from home screen
         if (!fromHomeScreen) {
-          addChatMessage(`Sandbox created! ID: ${data.sandboxId}. I now have context of your sandbox and can help you build your app. Just ask me to create components and I'll automatically apply them!
+          addChatMessage(`Your preview is ready. Describe the page or app you want below, and it appears here as it is built.
 
-Tip: I automatically detect and install npm packages from your code imports (like react-router-dom, axios, etc.)`, 'system');
+Tip: say who it is for and what visitors should do on it, such as book, buy or call.`, 'system');
         }
         
         if (!forProject) setTimeout(() => {
@@ -1572,7 +1573,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
                   break;
                   
                 case 'error':
-                  addChatMessage(`Error: ${data.message || data.error || 'Unknown error'}`, 'system');
+                  addChatMessage(`Error: ${data.message || data.error || 'Something went wrong while saving your changes. Try again.'}`, 'system');
                   // Reset loading state on error
                   setLoading(false);
                   break;
@@ -1768,7 +1769,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
           
           // If there are failed packages, add a message about checking for errors
           if (results.packagesFailed?.length > 0) {
-            addChatMessage(`⚠️ Some packages failed to install. Check the error banner above for details.`, 'system');
+            addChatMessage(`⚠️ Some add-ons could not be installed, so part of your app may not work yet. Ask me to fix it.`, 'system');
           }
           
           // Fetch updated file structure
@@ -1881,7 +1882,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         }
       } else {
         // If no final data was received, still close loading
-        addChatMessage('Code application may have partially succeeded. Check the preview.', 'system');
+        addChatMessage('Not every change may have been saved. Look at the preview, and ask again for anything that is missing.', 'system');
       }
     } catch (error: any) {
       log(`Failed to apply code: ${error.message}`, 'error');
@@ -2615,7 +2616,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     if (lowerMessage === 'check packages' || lowerMessage === 'install packages' || lowerMessage === 'npm install') {
       if (!sandboxData) {
         // More helpful message - user might be trying to run this too early
-        addChatMessage('The sandbox is still being set up. Please wait for the generation to complete, then try again.', 'system');
+        addChatMessage('Your preview is still starting. Wait until your app shows, then try again.', 'system');
         return;
       }
       await checkAndInstallPackages();
@@ -3051,13 +3052,13 @@ Tip: I automatically detect and install npm packages from your code imports (lik
 
   const downloadZip = async () => {
     if (!sandboxData) {
-      addChatMessage('Please wait for the sandbox to be created before downloading.', 'system');
+      addChatMessage('Your preview is still starting. Wait until your app shows, then download it.', 'system');
       return;
     }
     
     setLoading(true);
     log('Creating zip file...');
-    addChatMessage('Creating ZIP file of your Vite app...', 'system');
+    addChatMessage('Putting your app’s files in one ZIP file…', 'system');
     
     try {
       const response = await fetch('/api/create-zip', {
@@ -3069,7 +3070,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       
       if (data.success) {
         log('Zip file created!');
-        addChatMessage('ZIP file created! Download starting...', 'system');
+        addChatMessage('Your ZIP file is ready. The download starts now.', 'system');
         
         const link = document.createElement('a');
         link.href = data.dataUrl;
@@ -3079,8 +3080,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
         document.body.removeChild(link);
         
         addChatMessage(
-          'Your Vite app has been downloaded! To run it locally:\n' +
-          '1. Unzip the file\n' +
+          'Your app’s code is downloaded. Keep it as a copy, or give it to a developer. To run it on a computer with Node.js:\n' +
+          '1. Unzip the file and open a terminal in its folder\n' +
           '2. Run: npm install\n' +
           '3. Run: npm run dev\n' +
           '4. Open http://localhost:5173',
@@ -3091,7 +3092,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       }
     } catch (error: any) {
       log(`Failed to create zip: ${error.message}`, 'error');
-      addChatMessage(`Failed to create ZIP: ${error.message}`, 'system');
+      addChatMessage(`The download could not be made. Your app is not affected. Try again in a minute. (${error.message})`, 'system');
     } finally {
       setLoading(false);
     }
@@ -3099,16 +3100,16 @@ Tip: I automatically detect and install npm packages from your code imports (lik
 
   const reapplyLastGeneration = async () => {
     if (!conversationContext.lastGeneratedCode) {
-      addChatMessage('No previous generation to re-apply', 'system');
+      addChatMessage('There is no earlier build to apply again yet.', 'system');
       return;
     }
     
     if (!sandboxData) {
-      addChatMessage('Please create a sandbox first', 'system');
+      addChatMessage('Your preview is still starting. Wait until your app shows, then try again.', 'system');
       return;
     }
     
-    addChatMessage('Re-applying last generation...', 'system');
+    addChatMessage('Applying the last build again…', 'system');
     const isEdit = conversationContext.appliedCode.length > 0;
     await applyGeneratedCode(conversationContext.lastGeneratedCode, isEdit);
   };
@@ -3472,7 +3473,7 @@ Tip: I automatically detect and install npm packages from your code imports (lik
 //       }
 //       
 //     } catch (error: any) {
-//       addChatMessage(`Failed to clone website: ${error.message}`, 'system');
+//       addChatMessage(`The website could not be cloned. ${error.message}`, 'system');
 //       setUrlStatus([]);
 //       setIsPreparingDesign(false);
 //       // Clear all states on error
@@ -3683,8 +3684,8 @@ Tip: I automatically detect and install npm packages from your code imports (lik
             const failure = await scrapeResponse.json().catch(() => null);
             const reason = String(failure?.error || '');
             throw new Error(/FIRECRAWL_API_KEY/.test(reason)
-              ? `Cloning a website needs a Firecrawl key. Add FIRECRAWL_API_KEY=... to .env.local (free key at firecrawl.dev) and restart ${brand.shortName}. Building from a prompt works without it.`
-              : reason || 'Failed to scrape website');
+              ? `Cloning websites is not turned on in ${brand.shortName} yet. Ask our team to turn it on. You can still describe the page you want in the chat.`
+              : reason || 'The website could not be read. It may block visitors like us, or need a login. Check the address, or describe the page in your own words instead.');
           }
 
           scrapeData = await scrapeResponse.json() as ScrapeData;
@@ -4184,7 +4185,7 @@ Focus on the key sections and content, making it clean and modern.`;
           setActiveTab('preview');
         }, 1000); // Show completion briefly then switch
       } catch (error: any) {
-        addChatMessage(`Failed to clone website: ${error.message}`, 'system');
+        addChatMessage(`The website could not be cloned. ${error.message}`, 'system');
         setUrlStatus([]);
         setIsPreparingDesign(false);
         setIsStartingNewGeneration(false); // Clear new generation flag on error
@@ -4776,9 +4777,11 @@ Focus on the key sections and content, making it clean and modern.`;
               </button>
               {historyOpen && (
                 <div role="dialog" aria-label="Version history" className="lm-menu absolute left-0 top-full mt-6 z-50 w-[300px] max-h-[60vh] overflow-y-auto lm-pop-in">
-                  <div className="px-10 pt-6 pb-4 text-[12px] font-semibold text-[var(--lm-ink-2)]">Version history</div>
+                  <div className="px-10 pt-6 text-[12px] font-semibold text-[var(--lm-ink-2)]">Version history</div>
+                  <p className="px-10 pt-2 pb-8 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">Go back to how your app was before a change. Restoring never loses the newer versions.</p>
+                  <LearnButton guide="history" className="ml-10 mb-8" />
                   {versions.length === 0 ? (
-                    <p className="px-10 pb-8 text-[12px] text-[var(--lm-ink-3)]">Versions appear here as you build.</p>
+                    <p className="px-10 pb-8 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">No versions yet. Each change you ask for in the chat is kept here as one.</p>
                   ) : (
                     [...versions].reverse().map((v, i) => (
                       <div key={v.at} className="flex items-center gap-8 px-10 py-6 rounded-8 hover:bg-[var(--lm-chip)]">
@@ -4882,6 +4885,7 @@ Focus on the key sections and content, making it clean and modern.`;
           <button className="lm-btn lm-btn-ghost lm-icon-btn md:!hidden" onClick={startNewProject} title="New project" aria-label="New project">
             <Plus className="w-16 h-16" />
           </button>
+          <LearnButton guide="builder" icon />
           <PublishPopover
             sandboxId={openPreviewId}
             previewUrl={sandboxData?.url}
@@ -4918,6 +4922,8 @@ Focus on the key sections and content, making it clean and modern.`;
                 <LmChevronDown className="w-14 h-14 transition-transform group-open:rotate-180" />
               </summary>
               <div className="px-14 pb-14">
+                <p className="mb-10 text-[12px] leading-[18px] text-[var(--lm-ink-2)]">Paste the address of a site you own or may use. {brand.shortName} reads it and builds a new version you can change here.</p>
+                <LearnButton guide="clone" className="mb-12" />
                 <SidebarInput
                   onSubmit={(url, style, model, instructions) => {
                     setHasInitialSubmission(true);
@@ -5332,7 +5338,8 @@ Focus on the key sections and content, making it clean and modern.`;
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center gap-8 bg-[var(--lm-bg)]">
                     <Code2 className="w-28 h-28 text-[var(--lm-ink-3)]" />
                     <div className="text-[15px] font-medium">No code yet</div>
-                    <div className="text-[13px] text-[var(--lm-ink-3)]">Files appear here as {brand.shortName} writes them.</div>
+                    <div className="max-w-[320px] text-[13px] leading-[19px] text-[var(--lm-ink-3)]">These are the files behind your app. They appear as {brand.shortName} writes them, so describe what you want in the chat to begin.</div>
+                    <LearnButton guide="code" className="mt-6" />
                   </div>
                 )
               )}

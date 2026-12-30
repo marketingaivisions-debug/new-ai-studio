@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, KeyRound, Loader2, Trash2, XCircle } from 'lucide-react';
 import {
@@ -83,6 +84,7 @@ export default function ApiKeySettings({ compact = false }: { compact?: boolean 
             Optional. Use your own key so AI usage is billed to your Anthropic account. It is saved only in this
             browser and sent only to this app&apos;s server for your requests.
           </p>
+          <LearnButton guide="api-keys" className="mt-10" />
         </div>
       </div>
 

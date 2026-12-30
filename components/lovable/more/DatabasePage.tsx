@@ -18,7 +18,7 @@ export default function DatabasePage() {
   const gate = useCloudGate('Everything your app saves goes into tables here, without any setup.');
   if (gate) {
     return (
-      <Page title="Database" sub="The tables your app keeps its data in.">
+      <Page title="Database" guide="database" sub="Everything your app saves is kept here in tables, like sheets in Excel. Look up, correct or download what people entered, without asking a developer.">
         {gate}
       </Page>
     );
@@ -44,7 +44,8 @@ function Tables() {
   return (
     <Page
       title="Database"
-      sub={info ? `${num(tables.length)} ${tables.length === 1 ? 'table' : 'tables'} in this app. Open one to see and change its rows.` : 'The tables your app keeps its data in.'}
+      guide="database"
+      sub={`Everything your app saves is kept here in tables, like sheets in Excel. Open one to look up, correct or download what people entered.${info && tables.length ? ` This app has ${num(tables.length)} ${tables.length === 1 ? 'table' : 'tables'}.` : ''}`}
       actions={
         <>
           <button type="button" className="lm-btn lm-btn-outline" onClick={() => setChecking(true)}>
@@ -206,7 +207,7 @@ function Rules() {
   const { go } = useMore();
   const { info, error, reload, tables } = useTables();
   return (
-    <Page title="Access rules" sub="Who may read and change each table. The server checks these rules on every request, whatever the page in the browser asks for." back={{ label: 'Database', onClick: () => go('database') }}>
+    <Page title="Access rules" guide="access-rules" sub="Who may read and change each table. They keep one visitor’s details away from another. The server checks these rules on every request, whatever the page in the browser asks for." back={{ label: 'Database', onClick: () => go('database') }}>
       {error && <ErrorNote text={error} onRetry={reload} />}
       {!info && !error && (
         <Card>
@@ -290,7 +291,8 @@ function Backups() {
   return (
     <Page
       title="Backups"
-      sub="A copy of your tables, accounts and products, made every night. Files and code aren’t part of it."
+      guide="backups"
+      sub="A copy of your tables, accounts and products, made every night, so you can go back if something is deleted or spoiled. Files and code aren’t part of it."
       back={{ label: 'Database', onClick: () => go('database') }}
       actions={
         <>

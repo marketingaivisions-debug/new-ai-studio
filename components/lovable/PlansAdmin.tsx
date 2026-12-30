@@ -1,5 +1,7 @@
 "use client";
 
+import type { GuideId } from '@/lib/guide/guides';
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ChevronDown, Copy, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -76,12 +78,13 @@ function useRun() {
   return { busy, run };
 }
 
-const Card = ({ title, sub, children, action }: { title: string; sub?: React.ReactNode; children?: React.ReactNode; action?: React.ReactNode }) => (
+const Card = ({ title, sub, children, action, guide }: { title: string; guide?: GuideId; sub?: React.ReactNode; children?: React.ReactNode; action?: React.ReactNode }) => (
   <section className="lm-card p-20 mt-16" aria-label={title}>
     <div className="flex flex-wrap items-start justify-between gap-12">
       <div className="min-w-0 flex-1">
         <h2 className="text-[15px] font-semibold">{title}</h2>
         {sub && <p className="mt-4 text-[13px] leading-[20px] text-[var(--lm-ink-2)]">{sub}</p>}
+        {guide && <LearnButton guide={guide} className="mt-10" />}
       </div>
       {action}
     </div>
@@ -132,7 +135,7 @@ export default function PlansAdmin() {
     <div>
       <Card
         title={data.enabled ? "Plans are on" : "Plans are off"}
-        sub={data.enabled ? "Customers follow their plan’s rules." : "Nothing changes for customers until you turn plans on."}
+        sub={data.enabled ? "Customers follow their plan’s rules: how many tokens they have, and which features they can use. Click a number to see who is on that plan." : "Nothing changes for customers until you turn plans on. Set the prices, payments and GST details below first."}
         action={
           <button type="button" className={`lm-btn ${data.enabled ? "lm-btn-outline" : "lm-btn-dark"}`} disabled={!!busy} onClick={toggle}>
             <Spin on={busy === "switch"} /> {data.enabled ? "Turn off" : "Turn on"}
@@ -209,8 +212,8 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
   const [f, setF] = useState(start);
   const [open, setOpen] = useState(false);
   const { busy, run } = useRun();
-  const text = (k: "name" | "tagline" | "month" | "quarter" | "half" | "year" | "monthly" | "window" | "extra" | "extraYear", label: string, placeholder = "") => (
-    <Field label={label}>{(id) => <TextInput id={id} value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>
+  const text = (k: "name" | "tagline" | "month" | "quarter" | "half" | "year" | "monthly" | "window" | "extra" | "extraYear", label: string, placeholder = "", tip?: string) => (
+    <Field label={label} tip={tip}>{(id) => <TextInput id={id} value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>
   );
   const tick = (k: "own_ai" | "all_connectors" | "popular", label: string) => (
     <label className="flex items-center gap-8 text-[13px]">
@@ -244,7 +247,7 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
     >
       {open && (
         <form onSubmit={save} className="mt-18 flex flex-col gap-16">
-          <div className="grid gap-14 sm:grid-cols-2">{text("name", "Name")}{text("tagline", "Short text under the name")}</div>
+          <div className="grid gap-14 sm:grid-cols-2">{text("name", "Name")}{text("tagline", "Short text under the name", "For small teams that build every week")}</div>
           {plan.for_sale && (
             <div>
               <div className="grid gap-14 grid-cols-2 sm:grid-cols-4">{text("month", "Monthly (₹)")}{text("quarter", "Quarterly (₹)")}{text("half", "Half-yearly (₹)")}{text("year", "Yearly (₹)")}</div>
@@ -252,10 +255,10 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
             </div>
           )}
           <div className="grid gap-14 sm:grid-cols-2">
-            {text("monthly", "Tokens a month", "No limit")}
-            {text("window", "Tokens a day", "No daily limit")}
-            {text("extra", "1 million extra tokens (₹)")}
-            {text("extraYear", "1 million extra tokens on yearly (₹)")}
+            {text("monthly", "Tokens a month", "No limit", "How much AI one person can use in a month. Write it like 5M or 5,000,000. A typical request uses 15,000 to 40,000 tokens.")}
+            {text("window", "Tokens a day", "No daily limit", "Keeps someone from using the whole month in one day. It starts again at midnight, India time.")}
+            {text("extra", "1 million extra tokens (₹)", "", "What people pay when they need more than their plan includes. Extra tokens don’t expire.")}
+            {text("extraYear", "1 million extra tokens on yearly (₹)", "", "The price of extra tokens for people who pay for the plan by the year.")}
           </div>
           <div className="flex flex-col gap-8">
             {tick("own_ai", "May use their own API key or AI subscription")}
@@ -399,7 +402,7 @@ function People({ plans, data, onChanged }: { plans: AdminPlan[]; data: Overview
             ))}
           </tbody>
         </table>
-        {people && !people.length && <p className="py-20 text-center text-[13px] text-[var(--lm-ink-3)]">Nobody matches.</p>}
+        {people && !people.length && <p className="py-20 text-center text-[13px] text-[var(--lm-ink-3)]">Nobody matches. Try another name or email, or choose All plans.</p>}
         {!people && !error && <p className="py-20 flex justify-center text-[var(--lm-ink-3)]"><Spin on /></p>}
       </div>
       <Dialog open={!!dialog && chosen.length > 0} onClose={() => setDialog(null)} labelledBy="people-change">
@@ -463,16 +466,16 @@ export function ChangePeople({ what, people, plans, onClose, onDone }: { what: "
           </div>
           {own && (
             <>
-              <Field label="Tokens a day">{(id) => <TextInput id={id} value={win} placeholder="No daily limit" onChange={(e) => setWin(e.target.value)} />}</Field>
-              <Field label="Tokens a month">{(id) => <TextInput id={id} value={month} placeholder="No limit" onChange={(e) => setMonth(e.target.value)} />}</Field>
+              <Field label="Tokens a day" hint="Write it like 500K. Empty means no daily limit.">{(id) => <TextInput id={id} value={win} placeholder="No daily limit" onChange={(e) => setWin(e.target.value)} />}</Field>
+              <Field label="Tokens a month" hint="Write it like 5M. Empty means no limit.">{(id) => <TextInput id={id} value={month} placeholder="No limit" onChange={(e) => setMonth(e.target.value)} />}</Field>
             </>
           )}
         </>
       )}
       {what === "tokens" && (
         <>
-          <Field label="Million tokens for each person">{(id) => <TextInput id={id} inputMode="decimal" value={millions} onChange={(e) => setMillions(e.target.value)} />}</Field>
-          <Field label="Note for the audit log (optional)">{(id) => <TextInput id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>
+          <Field label="Million tokens for each person">{(id) => <TextInput id={id} inputMode="decimal" placeholder="1" value={millions} onChange={(e) => setMillions(e.target.value)} />}</Field>
+          <Field label="Note for the audit log (optional)">{(id) => <TextInput id={id} value={note} maxLength={200} placeholder="Thank you for waiting" onChange={(e) => setNote(e.target.value)} />}</Field>
           <p className="text-[12px] leading-[18px] text-[var(--lm-ink-3)]">They don’t expire. A minus number, like -1, takes tokens back, for example after a refund.</p>
         </>
       )}
@@ -508,13 +511,14 @@ function RazorpayCard({ data, onChanged }: { data: Overview; onChanged: () => vo
   return (
     <Card
       title="Razorpay"
+      guide="admin-razorpay"
       sub={data.key_id ? `Connected with ${data.key_id}${data.test ? " (test mode)" : ""}. Money goes straight to this Razorpay account.` : "Connect your Razorpay account so customers pay you directly. Automatic payments need Subscriptions to be switched on in your Razorpay account."}
       action={data.key_id && <button type="button" className="lm-btn lm-btn-ghost" disabled={!!busy} onClick={remove}><Spin on={busy === "remove"} /> Disconnect</button>}
     >
       <form onSubmit={save} className="mt-16 grid gap-14 sm:grid-cols-2" autoComplete="off">
-        <Field label="Key ID">{(id) => <TextInput id={id} value={keyId} placeholder="rzp_live_…" spellCheck={false} onChange={(e) => setKeyId(e.target.value)} />}</Field>
-        <Field label="Key Secret">{(id) => <PasswordInput id={id} value={secret} autoComplete="new-password" onChange={(e) => setSecret(e.target.value)} />}</Field>
-        <Field label={`Webhook secret ${data.webhook ? "(saved)" : "(you choose it)"}`}>{(id) => <PasswordInput id={id} value={hook} autoComplete="new-password" onChange={(e) => setHook(e.target.value)} />}</Field>
+        <Field label="Key ID" tip="Like a user name for your Razorpay account. Find it in Razorpay under Account and settings, API keys. It starts with rzp_live, or with rzp_test for trying out.">{(id) => <TextInput id={id} value={keyId} placeholder="rzp_live_…" spellCheck={false} onChange={(e) => setKeyId(e.target.value)} />}</Field>
+        <Field label="Key Secret" tip="The password that belongs to the Key ID. Razorpay shows it only once, when you make the key. If you lost it, make a new key there.">{(id) => <PasswordInput id={id} value={secret} autoComplete="new-password" onChange={(e) => setSecret(e.target.value)} />}</Field>
+        <Field label={`Webhook secret ${data.webhook ? "(saved)" : "(you choose it)"}`} tip="A password you make up yourself. Type the same one here and in Razorpay, so messages about payments can be trusted. Without it, renewals are noticed late.">{(id) => <PasswordInput id={id} value={hook} autoComplete="new-password" onChange={(e) => setHook(e.target.value)} />}</Field>
         <div className="flex items-end">
           <button type="submit" className="lm-btn lm-btn-dark !h-42" disabled={!!busy || !keyId.trim() || !secret.trim()}><Spin on={busy === "save"} /> {data.key_id ? "Replace keys" : "Check and connect"}</button>
         </div>
@@ -536,7 +540,7 @@ function SellerCard({ seller, onSaved }: { seller: Seller | null; onSaved: () =>
   const { busy, run } = useRun();
   const gstin = f.gstin.toUpperCase().replace(/\s/g, "");
   const bad = gstin.length >= 15 && !gstinOk(gstin);
-  const box = (k: keyof typeof f, label: string, placeholder = "") => <Field label={label}>{(id) => <TextInput id={id} value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>;
+  const box = (k: keyof typeof f, label: string, placeholder = "", tip?: string) => <Field label={label} tip={tip}>{(id) => <TextInput id={id} value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>;
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!gstinOk(gstin)) return void toast.error("This GST number isn’t right. Check all 15 letters and digits.");
@@ -547,13 +551,13 @@ function SellerCard({ seller, onSaved }: { seller: Seller | null; onSaved: () =>
       <form onSubmit={save} className="mt-16 grid gap-14 sm:grid-cols-2">
         {box("name", "Business name")}
         <Field label={`GST number${gstinOk(gstin) ? ` (${GST_STATES[gstin.slice(0, 2)] ?? ""})` : ""}`} error={bad ? "This GST number isn’t right. Check all 15 letters and digits." : undefined}>
-          {(id, by) => <TextInput id={id} aria-describedby={by} invalid={bad} value={f.gstin} spellCheck={false} onChange={(e) => setF({ ...f, gstin: e.target.value })} />}
+          {(id, by) => <TextInput id={id} aria-describedby={by} invalid={bad} value={f.gstin} placeholder="15 letters and digits" spellCheck={false} onChange={(e) => setF({ ...f, gstin: e.target.value })} />}
         </Field>
         {box("address", "Business address")}
         {box("email", "Email on invoices (optional)")}
-        {box("sac", "SAC code", "4 to 8 digits")}
+        {box("sac", "SAC code", "4 to 8 digits", "The number the government uses for the kind of service you sell. It must be on GST invoices. Ask your accountant which one is yours.")}
         {box("rate", "GST rate (%)")}
-        {box("prefix", "Start of invoice numbers", "AIS")}
+        {box("prefix", "Start of invoice numbers", "AIS", "Letters in front of every invoice number, so you can tell these invoices from your others.")}
         <div className="flex items-end"><button type="submit" className="lm-btn lm-btn-dark !h-42" disabled={!!busy || bad}><Spin on={!!busy} /> Save GST details</button></div>
       </form>
     </Card>
@@ -577,7 +581,7 @@ function FreeConnectors({ names, onSaved }: { names: string[]; onSaved: () => vo
 function PaymentsList({ data }: { data: Overview }) {
   const name = (id: string | null) => data.plans.find((p) => p.id === id)?.name ?? "Plan";
   return (
-    <Card title="Latest payments" sub={data.payments.length ? undefined : "Payments show here as they come in."}>
+    <Card title="Latest payments" sub={data.payments.length ? undefined : "No payments yet. Each one shows here as soon as a customer pays, with its invoice."}>
       {data.payments.some((p) => !p.invoice_no) && <div className="mt-12"><InfoNote>Payments made before your GST details were saved have no invoice.</InfoNote></div>}
       <ul className="mt-10 divide-y divide-[var(--lm-line)]">
         {data.payments.map((p) => (

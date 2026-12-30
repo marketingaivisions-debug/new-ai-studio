@@ -1,5 +1,6 @@
 'use client';
 
+import InfoTip from '@/components/lovable/guide/InfoTip';
 import { brand } from '@/config/brand';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -18,7 +19,7 @@ export default function UsersPage() {
   const gate = useCloudGate('People can sign up to your app, and their accounts are listed here.');
   if (gate) {
     return (
-      <Page title="Users" sub="The people who signed up to your app.">
+      <Page title="Users" guide="users" sub="The people who made an account in the app you built. Help someone who can’t sign in, add a member yourself or make a colleague an admin.">
         {gate}
       </Page>
     );
@@ -77,7 +78,8 @@ function UserList() {
   return (
     <Page
       title="Users"
-      sub="The people who signed up to your app."
+      guide="users"
+      sub="The people who made an account in the app you built. Help someone who can’t sign in, add a member yourself or make a colleague an admin."
       actions={
         <>
           <button type="button" className="lm-btn lm-btn-outline" onClick={() => go('users', 'settings')}>
@@ -286,7 +288,7 @@ function AddUser({ least, onClose, onDone }: { least: number; onClose: () => voi
   return (
     <Modal open onClose={onClose} title="Add user" sub="Makes an account in your app, without the person signing up.">
       <form onSubmit={save} className="flex flex-col gap-14">
-        <Field label="Email">
+        <Field label="Email" hint="They sign in with this address.">
           <input className="lm-input" type="email" autoComplete="off" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <Field label="Name" optional>
@@ -383,7 +385,7 @@ function Auth() {
   const s = data?.settings;
 
   return (
-    <Page title="Auth settings" sub="How people sign in to your app." back={{ label: 'Users', onClick: () => go('users') }}>
+    <Page title="Auth settings" guide="auth-settings" sub="Choose how people sign in to your app and whether new people may join. Keep it open for everyone, or close registration for a private group." back={{ label: 'Users', onClick: () => go('users') }}>
       {error && <ErrorNote text={error} onRetry={reload} />}
       {!s ? (
         !error && (
@@ -501,7 +503,9 @@ function Redirects({ own, list, onSave }: { own: string[]; list: string[]; onSav
   };
   return (
     <div>
-      <div className="text-[13px] font-medium">Redirect URLs</div>
+      <div className="text-[13px] font-medium">
+        Redirect URLs <InfoTip about="Redirect URLs">Web addresses people may be sent back to after they sign in or click a link in an email. Any other address is refused, so nobody can send your visitors to a fake site.</InfoTip>
+      </div>
       <p className="mt-2 text-[12px] leading-[18px] text-[var(--lm-ink-3)]">Where people may be sent back to after a payment. An address that isn’t here is the usual reason a checkout doesn’t start. End one with /* to allow every page under it.</p>
       <div className="mt-10 rounded-12 border border-[var(--lm-line)] overflow-hidden">
         <div className="px-12 h-34 flex items-center text-[12px] text-[var(--lm-ink-2)] bg-[var(--lm-chip)]">Allowed addresses ({list.length}/50)</div>

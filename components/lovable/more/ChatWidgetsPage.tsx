@@ -84,9 +84,10 @@ export default function ChatWidgetsPage() {
   return (
     <Page
       title="Chat Widgets"
+      guide="chat-widgets"
       sub={
         <>
-          Chat widgets in this project. Open one to change its settings. Conversations and numbers are in{' '}
+          A chat button in the corner of your site, so visitors can ask a question before they leave. Add one, choose how it looks and what it asks for. Conversations and numbers are in{' '}
           <button type="button" className="underline underline-offset-2 hover:text-[var(--lm-ink)]" onClick={() => go('chat-widgets')}>
             Analytics, Chat Widgets
           </button>
@@ -301,16 +302,16 @@ function WidgetSettings({ widget, onTurn, onDelete, onSaved }: { widget: ChatWid
     >
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-16 items-start">
         <form onSubmit={save} className="flex flex-col gap-16 min-w-0">
-          <Card title="Look and words">
+          <Card title="Look and words" sub="How the chat looks to visitors. The picture shows each change before you save.">
             <div className="mt-14 flex flex-col gap-14">
-              <Field label="Title">
+              <Field label="Title" hint="The heading at the top of the chat window.">
                 <input className="lm-input" maxLength={60} placeholder={kind.title} value={s.title} onChange={(e) => set('title', e.target.value)} />
               </Field>
-              <Field label="Welcome text">
+              <Field label="Welcome text" hint="The first thing visitors read when they open the chat. Say how quickly you answer.">
                 <textarea className="lm-input !h-[72px] py-8 resize-none" maxLength={300} placeholder={kind.intro} value={s.intro} onChange={(e) => set('intro', e.target.value)} />
               </Field>
               {widget.kind === 'message' && (
-                <Field label="After sending">
+                <Field label="After sending" hint="What visitors see once their message is sent.">
                   <textarea
                     className="lm-input !h-[72px] py-8 resize-none"
                     maxLength={300}
@@ -355,7 +356,7 @@ function WidgetSettings({ widget, onTurn, onDelete, onSaved }: { widget: ChatWid
             </div>
           </Card>
 
-          <Card title="What visitors fill in">
+          <Card title="What visitors fill in" sub="Ask only what you need. Fewer fields means more people write to you.">
             <SwitchRow
               title="Ask for a phone number"
               hint={widget.kind === 'message' ? 'Then you can answer by SMS. Visitors leave an email address, a phone number, or both.' : 'Useful to call or text a visitor who has left. They can skip it.'}

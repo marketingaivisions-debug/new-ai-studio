@@ -1,5 +1,6 @@
 'use client';
 
+import InfoTip from '@/components/lovable/guide/InfoTip';
 import { useEffect, useId, useState } from 'react';
 import { Check, Eye, EyeOff, Info, Loader2, Sparkles } from 'lucide-react';
 import { brand } from '@/config/brand';
@@ -50,6 +51,8 @@ export function Field({
   label,
   error,
   aside,
+  tip,
+  hint,
   suggestion,
   onUseSuggestion,
   children,
@@ -57,6 +60,10 @@ export function Field({
   label: string;
   error?: string;
   aside?: React.ReactNode;
+  /** Explains a term or a harder choice, behind an ⓘ beside the label */
+  tip?: string;
+  /** What to write and why, always shown under the box */
+  hint?: string;
   /** A likely correction of what was typed, offered under the box as "Did you mean …?" */
   suggestion?: string | null;
   /** Makes the box offer suggestions; called with the suggestion when the person takes it */
@@ -65,15 +72,24 @@ export function Field({
 }) {
   const id = useId();
   const errId = `${id}-err`;
+  const hintId = `${id}-hint`;
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <label htmlFor={id} className="text-[13px] font-medium text-[var(--lm-ink)]">
-          {label}
-        </label>
+        <span className="inline-flex items-center gap-4">
+          <label htmlFor={id} className="text-[13px] font-medium text-[var(--lm-ink)]">
+            {label}
+          </label>
+          {tip && <InfoTip about={label}>{tip}</InfoTip>}
+        </span>
         {aside}
       </div>
-      {children(id, error ? errId : undefined)}
+      {children(id, error ? errId : hint ? hintId : undefined)}
+      {hint && !error && (
+        <span id={hintId} className="text-[12px] leading-[17px] text-[var(--lm-ink-3)]">
+          {hint}
+        </span>
+      )}
       {error && (
         <span id={errId} className="text-[12px] text-[var(--lm-danger-ink)]">
           {error}

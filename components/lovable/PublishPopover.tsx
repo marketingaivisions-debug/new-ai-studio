@@ -1,5 +1,7 @@
 'use client';
 
+import InfoTip from '@/components/lovable/guide/InfoTip';
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -357,6 +359,7 @@ export default function PublishPopover({
                     {line}
                   </p>
                 )}
+                <LearnButton guide="publish" className="mt-10" />
               </div>
 
               {confirmOff && online && (
@@ -379,7 +382,9 @@ export default function PublishPopover({
 
               <div>
                 <div className="flex items-center justify-between mb-6">
-                  <span className="text-[13px] font-medium">Website URL</span>
+                  <span className="text-[13px] font-medium">
+                    Website URL <InfoTip about="Website URL">The address people type or click to open your app. You can change it any time, or add a domain you own.</InfoTip>
+                  </span>
                   <button
                     type="button"
                     className="text-[13px] font-medium text-[var(--lm-brand)] inline-flex items-center gap-4 hover:underline disabled:opacity-50 disabled:no-underline"

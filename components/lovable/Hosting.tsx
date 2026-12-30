@@ -1,5 +1,6 @@
 'use client';
 
+import InfoTip from '@/components/lovable/guide/InfoTip';
 import { brand } from '@/config/brand';
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -304,7 +305,8 @@ export function ConnectHostingForm({
     >
       <label htmlFor={id} className="text-[13px] font-medium">
         {replacing ? 'New Vercel access token' : 'Vercel access token'}
-      </label>
+      </label>{' '}
+      <InfoTip about="Vercel access token">A long password that lets this app put websites in a Vercel account. Vercel shows it once when you make it, so copy it right away. You can delete it in Vercel at any time.</InfoTip>
       <div className="mt-6 flex flex-col sm:flex-row gap-8">
         <input
           id={id}

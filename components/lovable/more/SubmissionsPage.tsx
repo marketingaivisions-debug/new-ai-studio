@@ -114,7 +114,8 @@ export default function SubmissionsPage() {
     <Page
       title="Submissions"
       badge={data && <Pill tone="brand">Total submissions {num(data.total)}</Pill>}
-      sub="What visitors sent through the forms of this app."
+      guide="submissions"
+      sub="Every answer people send through the forms in your app lands here. Read and download them, or let a workflow email you or post to Slack the moment a new one arrives."
     >
       {!backendId ? (
         <TurnOnCloud what="Forms save what visitors send in your app's own inbox, and you read it here." />
@@ -180,7 +181,7 @@ export default function SubmissionsPage() {
                     </button>
                   }
                 >
-                  Send a test through a form on your app. The first submission turns on the form filter and Create workflow above.
+                  Everything people send with a form on your app lands here. Try it: fill in a form in your app and send it. After the first one you can also filter by form and create a workflow above.
                 </Empty>
               )
             ) : (

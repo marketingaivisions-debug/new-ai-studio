@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -64,9 +65,10 @@ export default function SitesPage() {
       <main className="relative z-10 max-w-[880px] mx-auto px-16 sm:px-20 py-32">
         <h1 className="text-[24px] leading-[30px] font-semibold tracking-[-0.02em]">My sites</h1>
         <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">
-          Apps you published with Studio Cloud, each at its own address. To publish changes or bring a site back online, open the project in the builder and
-          press Publish.
+          The apps you put online, each at its own address. Connect your own domain, change how a site looks in Google, or take it offline. To publish changes
+          or bring a site back, open the project in the builder and press Publish.
         </p>
+        <LearnButton guide="sites" className="mt-12" />
 
         {error && (
           <div className="mt-20 rounded-14 border border-[var(--lm-danger-line)] bg-[var(--lm-danger-bg)] p-14 text-[13px] text-[var(--lm-danger-ink)] flex items-center gap-8">
@@ -84,7 +86,7 @@ export default function SitesPage() {
           <div className="lm-card p-32 mt-20 text-center">
             <Rocket className="w-28 h-28 mx-auto text-[var(--lm-ink-3)]" />
             <div className="text-[15px] font-semibold mt-10">No published sites yet</div>
-            <p className="text-[13px] text-[var(--lm-ink-2)] mt-4">Build an app, then press Publish in the builder to put it online.</p>
+            <p className="text-[13px] text-[var(--lm-ink-2)] mt-4">When you publish an app, it shows here with its address and settings. Build one first, then press Publish at the top right of the builder.</p>
             <Link href="/" className="lm-btn lm-btn-accent mt-16 inline-flex">
               Start building
             </Link>

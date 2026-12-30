@@ -270,7 +270,7 @@ export function AllowDialog({ toolkit, name, list, allowed, onClose }: { toolkit
               ))}
             </div>
           </fieldset>
-          <Field label="Most runs an hour">
+          <Field label="Most runs an hour" hint="From 1 to 1000. Extra runs are blocked until the next hour." tip="A safety limit. If someone presses a button again and again, or a mistake makes your app repeat itself, it stops here instead of sending thousands of messages.">
             <input type="number" min={1} max={1000} className="lm-input !w-[120px]" value={limit} onChange={(e) => setLimit(e.target.value)} />
           </Field>
           {props.length > 0 && (

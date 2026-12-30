@@ -1,5 +1,6 @@
 'use client';
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { brand } from '@/config/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, Loader2, LogOut, RefreshCw, Terminal } from 'lucide-react';
@@ -431,6 +432,7 @@ export default function SubscriptionSettings({
                   ? `${brand.shortName} builds with your own AI plan. It runs the official AI program on this computer, signed in with your own account.`
                   : `No API key needed. ${brand.shortName} runs the official program for your AI plan or Codex on this computer, signed in with your own plan.`}
             </div>
+            <LearnButton guide="ai-plan" className="mt-10" />
           </div>
         </div>
         <button

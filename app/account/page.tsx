@@ -1,5 +1,6 @@
 "use client";
 
+import LearnButton from '@/components/lovable/guide/LearnButton';
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -110,7 +111,8 @@ export default function AccountPage() {
 
       <main className="relative z-10 max-w-[760px] mx-auto px-16 sm:px-20 py-32">
         <h1 className="text-[24px] leading-[30px] font-semibold tracking-[-0.02em]">Account & security</h1>
-        <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">Your profile, the device you&apos;re signed in on, and your sign-in history.</p>
+        <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">Your profile, your password and where you are signed in. Look here now and then, to be sure that nobody else uses your account.</p>
+        <LearnButton guide="account" className="mt-12" />
 
         {/* Profile */}
         <section className="lm-card p-20 mt-20">
@@ -120,7 +122,7 @@ export default function AccountPage() {
           ) : (
             <form onSubmit={saveName} className="mt-14 grid grid-cols-1 sm:grid-cols-2 gap-14">
               <Field label="Full name">{(id) => <TextInput id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoComplete="name" />}</Field>
-              <Field label="Email address">{(id) => <TextInput id={id} value={profile.email} disabled className="!bg-[var(--lm-bg)] !text-[var(--lm-ink-2)]" />}</Field>
+              <Field label="Email address" tip="You sign in with this address, so it can’t be changed here. Ask our team if you need another one.">{(id) => <TextInput id={id} value={profile.email} disabled className="!bg-[var(--lm-bg)] !text-[var(--lm-ink-2)]" />}</Field>
               <div className="text-[13px]">
                 <div className="text-[12px] text-[var(--lm-ink-3)]">Role</div>
                 <div className="mt-2">{ROLE_LABEL[profile.role]}</div>
@@ -188,6 +190,7 @@ export default function AccountPage() {
         {/* Password */}
         {!visiting && <section className="lm-card p-20 mt-14">
           <h2 className="text-[15px] font-semibold">Change password</h2>
+          <p className="mt-2 text-[13px] leading-[19px] text-[var(--lm-ink-2)]">Choose one you use nowhere else. A few unrelated words are easy to remember and hard to guess.</p>
           <form onSubmit={changePassword} className="mt-14 flex flex-col gap-14" noValidate>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-14">
               <Field label="New password" error={weak}>
@@ -210,10 +213,11 @@ export default function AccountPage() {
         {/* History */}
         <section className="lm-card p-20 mt-14">
           <h2 className="text-[15px] font-semibold">Sign-in history</h2>
+          <p className="mt-2 text-[13px] leading-[19px] text-[var(--lm-ink-2)]">When and where your account was used. If you see something you don&apos;t recognise, change your password and sign out of all devices.</p>
           {history === null ? (
             <div className="mt-12 h-80 rounded-10 bg-[var(--lm-chip)] animate-pulse" />
           ) : history.length === 0 ? (
-            <p className="mt-8 text-[13px] text-[var(--lm-ink-3)]">No sign-ins yet.</p>
+            <p className="mt-8 text-[13px] text-[var(--lm-ink-3)]">Nothing here yet. Each time you sign in, it is added to this list.</p>
           ) : (
             <ul className="mt-12 divide-y divide-[var(--lm-line)] border border-[var(--lm-line)] rounded-12">
               {history.map((h, i) => (

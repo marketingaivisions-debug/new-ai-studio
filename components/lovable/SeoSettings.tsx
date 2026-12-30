@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import type { SiteSeo } from '@/lib/cloud/seo';
+import { Field } from './more/ui';
 import { hostOf, primaryUrl, saveSeo, type Site } from '@/lib/cloud/sites-client';
 
 /** How a site appears in search and when it is shared. Used in More, SEO and on the Sites page. */
@@ -66,11 +67,13 @@ export function SeoFields({ draft, own, name }: { draft: ReturnType<typeof useSe
     >
       <label className="block">
         <span className="text-[13px] font-medium">Page title</span>
+        <span className="block mt-2 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">The blue line people click in Google, and the name on the browser tab. Say what you offer and where.</span>
         <input className="lm-input mt-6" maxLength={70} value={seo.title ?? ''} onChange={(e) => set('title', e.target.value)} placeholder={own?.title || name} />
         <span className="text-[11px] text-[var(--lm-ink-3)]">{(seo.title ?? '').length}/60 recommended</span>
       </label>
       <label className="block">
         <span className="text-[13px] font-medium">Description</span>
+        <span className="block mt-2 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">The short text under the title in Google. Give people a reason to click.</span>
         <textarea
           className="lm-input mt-6 !h-[84px] py-8 resize-none"
           maxLength={300}
@@ -81,18 +84,15 @@ export function SeoFields({ draft, own, name }: { draft: ReturnType<typeof useSe
         <span className="text-[11px] text-[var(--lm-ink-3)]">{(seo.description ?? '').length}/160 recommended</span>
       </label>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-12">
-        <label className="block">
-          <span className="text-[13px] font-medium">Share image URL</span>
-          <input className="lm-input mt-6" value={seo.image ?? ''} onChange={(e) => set('image', e.target.value)} placeholder={own?.image || 'https://… (1200×630)'} />
-        </label>
-        <label className="block">
-          <span className="text-[13px] font-medium">Favicon</span>
-          <input className="lm-input mt-6" value={seo.favicon ?? ''} onChange={(e) => set('favicon', e.target.value)} placeholder={own?.favicon?.startsWith('data:') ? 'From your app' : own?.favicon || '/favicon.png or https://…'} />
-        </label>
-        <label className="block">
-          <span className="text-[13px] font-medium">Language</span>
-          <input className="lm-input mt-6" value={seo.language ?? ''} onChange={(e) => set('language', e.target.value)} placeholder={own?.language || 'en'} maxLength={5} />
-        </label>
+        <Field label="Share image URL" tip="The picture shown when someone shares your link on WhatsApp, Facebook or LinkedIn. Use a wide one, 1200 by 630 pixels, and paste its web address.">
+          <input className="lm-input" value={seo.image ?? ''} onChange={(e) => set('image', e.target.value)} placeholder={own?.image || 'https://… (1200×630)'} />
+        </Field>
+        <Field label="Favicon" tip="The tiny picture on the browser tab, usually your logo. Give a square picture’s address, or ask the AI to make one.">
+          <input className="lm-input" value={seo.favicon ?? ''} onChange={(e) => set('favicon', e.target.value)} placeholder={own?.favicon?.startsWith('data:') ? 'From your app' : own?.favicon || '/favicon.png or https://…'} />
+        </Field>
+        <Field label="Language" tip="The short code of the language your site is written in: en for English, hi for Hindi, gu for Gujarati. It helps Google show your site to the right people.">
+          <input className="lm-input" value={seo.language ?? ''} onChange={(e) => set('language', e.target.value)} placeholder={own?.language || 'en'} maxLength={5} />
+        </Field>
         <label className="flex items-center gap-8 sm:mt-24 text-[13px]">
           <input type="checkbox" className="accent-[var(--brand-main)]" checked={seo.noindex ?? !!own?.noindex} onChange={(e) => set('noindex', e.target.checked)} />
           Hide from search engines

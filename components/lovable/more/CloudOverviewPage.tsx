@@ -27,7 +27,7 @@ export default function CloudOverviewPage() {
   const u = usage.data;
 
   return (
-    <Page title="Cloud" sub="The database, sign-in and file storage behind this app." actions={on && <RefreshButton loading={loading || usage.loading} onClick={refresh} />}>
+    <Page title="Cloud" guide="cloud" sub="The part of your app that visitors don’t see. It remembers what people enter, lets them sign in and keeps their files. The AI sets it up when your app needs it, and you can look inside here." actions={on && <RefreshButton loading={loading || usage.loading} onClick={refresh} />}>
       {gate ?? (
         <>
           {(error || usage.error) && <ErrorNote text={error || usage.error} onRetry={refresh} />}
@@ -92,7 +92,7 @@ export default function CloudOverviewPage() {
         </>
       )}
       <div className="sm:w-1/2">
-        <LinkCard title="Advanced settings" onClick={() => go('advanced')} />
+        <LinkCard title="Advanced settings" sub="Sizes and limits, the preview server, pausing or removing the cloud" onClick={() => go('advanced')} />
       </div>
     </Page>
   );
