@@ -11,7 +11,7 @@ interface SidebarInputProps {
 
 export default function SidebarInput({ onSubmit, disabled = false }: SidebarInputProps) {
   const [url, setUrl] = useState<string>("");
-  const [selectedStyle, setSelectedStyle] = useState<string>("1");
+  const [selectedStyle, setSelectedStyle] = useState<string>("");
   const [selectedModel, setSelectedModel] = useState<string>(appConfig.ai.defaultModel);
   const [additionalInstructions, setAdditionalInstructions] = useState<string>("");
   const [isValidUrl, setIsValidUrl] = useState<boolean>(false);
@@ -43,7 +43,9 @@ export default function SidebarInput({ onSubmit, disabled = false }: SidebarInpu
     if (e) e.preventDefault();
     if (!url.trim() || disabled) return;
 
-    onSubmit(url.trim(), selectedStyle, selectedModel, additionalInstructions || undefined);
+    // The chosen style goes along in words, in front of what they typed
+    const style = styles.find((s) => s.id === selectedStyle);
+    onSubmit(url.trim(), "", selectedModel, [style && `${style.name} style design`, additionalInstructions.trim()].filter(Boolean).join(". ") || undefined);
 
     // Reset form
     setUrl("");

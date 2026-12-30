@@ -144,7 +144,7 @@ export default function HomePage() {
     const fitted = fitModelToAccess(aiAccess, selectedModel);
     if (fitted !== selectedModel) setSelectedModel(fitted);
   }, [aiAccess, selectedModel]);
-  const [selectedStyle, setSelectedStyle] = useState<string>("4");
+  const [selectedStyle, setSelectedStyle] = useState<string>("");
   const [brandOnly, setBrandOnly] = useState(false);
   const [instructions, setInstructions] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
@@ -184,7 +184,9 @@ export default function HomePage() {
       sessionStorage.setItem("brandExtensionMode", "true");
       sessionStorage.setItem("brandExtensionPrompt", instructions);
     } else {
-      sessionStorage.setItem("selectedStyle", selectedStyle);
+      // Only a style they picked: without one, the copy keeps the look of the original
+      if (selectedStyle) sessionStorage.setItem("selectedStyle", selectedStyle);
+      else sessionStorage.removeItem("selectedStyle");
       if (instructions.trim()) sessionStorage.setItem("additionalInstructions", instructions.trim());
       if (markdown) sessionStorage.setItem("siteMarkdown", markdown);
     }
@@ -345,7 +347,7 @@ export default function HomePage() {
                   {!brandOnly && (
                     <div className="mt-12 flex flex-wrap gap-6">
                       {STYLES.map((s) => (
-                        <button key={s.id} className="lm-chip !h-28 !text-[12px]" data-active={selectedStyle === s.id} onClick={() => setSelectedStyle(s.id)}>
+                        <button key={s.id} className="lm-chip !h-28 !text-[12px]" data-active={selectedStyle === s.id} aria-pressed={selectedStyle === s.id} onClick={() => setSelectedStyle(selectedStyle === s.id ? "" : s.id)}>
                           {s.name}
                         </button>
                       ))}

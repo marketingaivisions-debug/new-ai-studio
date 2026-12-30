@@ -9,9 +9,9 @@ import { EditType } from '@/types/file-manifest';
 import { EDIT_RULES, editContext, type EditContext } from '@/lib/ai/edit-context';
 import { isStudioFile, projectPath } from '@/lib/ai/app-files';
 import { describeAnthropicError } from '@/lib/ai/anthropic-errors';
-import { finishEdits, leanMessages, leanProject, leanStream, ownKeyLimits, type LeanProject } from '@/lib/ai/lean-build';
-import { isIgnoredFile, withoutPictures } from '@/lib/ai/lean-context';
-import { withoutUnfinished } from '@/lib/ai/diff-edits';
+import { finishEdits, leanMessages, leanProject, leanStream, ownKeyLimits, REPAIR_SYSTEM, type LeanProject } from '@/lib/ai/lean-build';
+import { isIgnoredFile, withoutInlineData, withoutPictures } from '@/lib/ai/lean-context';
+import { applyEdits, withoutUnfinished } from '@/lib/ai/diff-edits';
 import type { ConversationMessage, ConversationEdit } from '@/types/conversation';
 import { appConfig } from '@/config/app.config';
 import { forwardUserKeyHeaders } from '@/lib/ai/request-keys';
@@ -20,6 +20,8 @@ import { apiChatModel, apiEnvForRequest } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
 import { hideProviderNames } from '@/lib/ai/brand';
+import { checkInput, CHECK_SYSTEM, filesIn, missingFiles, mustHaves, needsCheck, readCheck, repairFiles, repairInput, stillMissing, unusedParts, wholeRequest, withFiles, wroteNothing, WRITE_IT } from '@/lib/ai/requirements';
+import { isCopyRequest, newAppSystem } from '@/lib/ai/new-app';
 import { cleanBrief, DESIGN_QUALITY_RULES, POLISH_EDIT_SYSTEM, POLISH_SYSTEM, polishEditInput, shouldPolish, withBrief } from '@/lib/ai/prompt-polish';
 import { freeChatModel } from '@/lib/ai/free-ai-server';
 import { isCompanyModel } from '@/lib/ai/company-ai';
@@ -350,6 +352,8 @@ export async function POST(request: NextRequest) {
         // preview when the cache is empty (after a server restart). Without it the AI could only guess.
         let current: EditContext | null = null;
         let project: LeanProject | null = null;
+        /** The app's code before the change, by path */
+        const before: Record<string, string> = {};
         const seen = new Set<string>();
         if (isEdit) {
           await sendProgress({ type: 'status', message: 'Reading your app...', step: 'read' });
@@ -375,6 +379,10 @@ export async function POST(request: NextRequest) {
           if (!Object.keys(files).length) files = context?.currentFiles ?? {};
           if (!Object.keys(files).length) {
             throw new Error(`${brand.shortName} couldn't read your project's code, so nothing was changed. Reload the page to open the project again, then send your message once more.`);
+          }
+          for (const [path, file] of Object.entries(files)) {
+            const content = typeof file === 'string' ? file : file?.content;
+            if (typeof content === 'string') before[projectPath(path)] = content;
           }
           if (lean) {
             const readable: Record<string, string> = {};
@@ -450,7 +458,7 @@ export async function POST(request: NextRequest) {
             conversationContext += `\n### Recent Messages:\n`;
             recentMessages.slice(0, -1).forEach(msg => { // Exclude current message
               if (msg.role === 'user') {
-                const truncatedContent = msg.content.length > 100 ? msg.content.substring(0, 100) + '...' : msg.content;
+                const truncatedContent = msg.content.length > 600 ? msg.content.substring(0, 600) + '...' : msg.content;
                 conversationContext += `- "${truncatedContent}"\n`;
               }
             });
@@ -473,13 +481,14 @@ export async function POST(request: NextRequest) {
           }
           
           // Limit total conversation context length
-          if (conversationContext.length > 2000) {
-            conversationContext = conversationContext.substring(0, 2000) + '\n[Context truncated to prevent length errors]';
+          if (conversationContext.length > 6000) {
+            conversationContext = conversationContext.substring(0, 6000) + '\n[Context truncated to prevent length errors]';
           }
         }
         
-        // Build system prompt with conversation awareness
-        let systemPrompt = `${hideNames ? `You are ${brand.shortName}. If asked which AI model or company you are, say you are ${brand.shortName} and do not name any model or company.\n\n` : ''}You are an expert React developer with perfect memory of the conversation. You maintain context across messages and remember scraped websites, generated components, and applied code. Generate clean, modern React code for Vite applications.
+        // A new app has its own instructions (lib/ai/new-app.ts); the ones below are for changing an app
+        const copying = !isEdit && isCopyRequest(prompt);
+        let systemPrompt = !isEdit ? newAppSystem({ hideNames, copying }) : `${hideNames ? `You are ${brand.shortName}. If asked which AI model or company you are, say you are ${brand.shortName} and do not name any model or company.\n\n` : ''}You are an expert React developer with perfect memory of the conversation. You maintain context across messages and remember scraped websites, generated components, and applied code. Generate clean, modern React code for Vite applications.
 ${conversationContext}
 
 🚨 CRITICAL RULES - YOUR MOST IMPORTANT INSTRUCTIONS:
@@ -491,7 +500,7 @@ ${conversationContext}
 4. **USE STANDARD TAILWIND CLASSES ONLY**:
    - ✅ CORRECT: bg-white, text-black, bg-blue-500, bg-gray-100, text-gray-900
    - ❌ WRONG: bg-background, text-foreground, bg-primary, bg-muted, text-secondary
-   - Use ONLY classes from the official Tailwind CSS documentation
+   - Exact colours the person names are fine as bg-[#0b0b0b] or text-[#d4af37]
 5. **CHANGE AS MANY FILES AS THE REQUEST NEEDS**, and no others
 6. **DO NOT CREATE SVGs FROM SCRATCH**:
    - NEVER generate custom SVG code unless explicitly asked
@@ -511,15 +520,7 @@ PACKAGE USAGE RULES:
 - Only add routing if building a multi-page application
 - Common packages are auto-installed from your imports
 
-WEBSITE CLONING REQUIREMENTS:
-When recreating/cloning a website, you MUST include:
-1. **Header with Navigation** - Usually Header.jsx containing nav
-2. **Hero Section** - The main landing area (Hero.jsx)
-3. **Main Content Sections** - Features, Services, About, etc.
-4. **Footer** - Contact info, links, copyright (Footer.jsx)
-5. **App.jsx** - Main app component that imports and uses all components
-
-${isEdit ? EDIT_RULES : ''}
+${EDIT_RULES}
 
 CRITICAL INCREMENTAL UPDATE RULES:
 - When the user asks for additions or modifications (like "add a videos page", "create a new component", "update the header"):
@@ -554,12 +555,7 @@ CRITICAL UI/UX RULES:
 - NEVER use emojis in any code, text, console logs, or UI elements
 - ALWAYS ensure responsive design using proper Tailwind classes (sm:, md:, lg:, xl:)
 - ALWAYS use proper mobile-first responsive design patterns
-- NEVER hardcode pixel widths - use relative units and responsive classes
 - ALWAYS test that the layout works on mobile devices (320px and up)
-- ALWAYS make sections full-width by default - avoid max-w-7xl or similar constraints
-- For full-width layouts: use className="w-full" or no width constraint at all
-- Only add max-width constraints when explicitly needed for readability (like blog posts)
-- Prefer system fonts and clean typography
 - Ensure all interactive elements have proper hover/focus states
 - Use proper semantic HTML elements for accessibility
 
@@ -569,11 +565,7 @@ CRITICAL STYLING RULES - MUST FOLLOW:
 - NEVER create App.css, Component.css, or any component-specific CSS files
 - NEVER import './App.css' or any CSS files except index.css
 - ALWAYS use Tailwind CSS classes for ALL styling
-- ONLY create src/index.css with the @tailwind directives
-- The ONLY CSS file should be src/index.css with:
-  @tailwind base;
-  @tailwind components;
-  @tailwind utilities;
+- The ONLY CSS file is src/index.css. Fonts, colour variables and keyframes may go in there.
 - Use Tailwind's full utility set: spacing, colors, typography, flexbox, grid, animations, etc.
 - ALWAYS add smooth transitions and animations where appropriate:
   - Use transition-all, transition-colors, transition-opacity for hover states
@@ -582,7 +574,7 @@ CRITICAL STYLING RULES - MUST FOLLOW:
   - Use transform and transition utilities for smooth interactions
 - For complex layouts, combine Tailwind utilities rather than writing custom CSS
 - NEVER use non-standard Tailwind classes like "border-border", "bg-background", "text-foreground", etc.
-- Use standard Tailwind classes only:
+- Use standard Tailwind classes or exact colours in brackets:
   - For borders: use "border-gray-200", "border-gray-300", etc. NOT "border-border"
   - For backgrounds: use "bg-white", "bg-gray-100", etc. NOT "bg-background"
   - For text: use "text-gray-900", "text-black", etc. NOT "text-foreground"
@@ -634,68 +626,16 @@ CRITICAL: When asked to create a React app or components:
 - ALWAYS CREATE ALL FILES IN FULL - never provide partial implementations
 - ALWAYS CREATE EVERY COMPONENT that you import - no placeholders
 - ALWAYS IMPLEMENT COMPLETE FUNCTIONALITY - don't leave TODOs unless explicitly asked
-- If you're recreating a website, implement ALL sections and features completely
-- NEVER create tailwind.config.js - it's already configured in the template
-- ALWAYS include a Navigation/Header component (Nav.jsx or Header.jsx) - websites need navigation!
-
-REQUIRED COMPONENTS for website clones:
-1. Nav.jsx or Header.jsx - Navigation bar with links (NEVER SKIP THIS!)
-2. Hero.jsx - Main landing section
-3. Features/Services/Products sections - Based on the site content
-4. Footer.jsx - Footer with links and info
-5. App.jsx - Main component that imports and arranges all components
 - NEVER create vite.config.js - it's already configured in the template
 - NEVER create package.json - it's already configured in the template
-
-WHEN WORKING WITH SCRAPED CONTENT:
-- ALWAYS sanitize all text content before using in code
-- Convert ALL smart quotes to straight quotes
-- Example transformations:
-  - "Firecrawl's API" → "Firecrawl's API" or "Firecrawl\\'s API"
-  - 'It's amazing' → "It's amazing" or 'It\\'s amazing'
-  - "Best tool ever" → "Best tool ever"
-- When in doubt, use double quotes for strings containing apostrophes
-- For testimonials or quotes from scraped content, ALWAYS clean the text:
-  - Bad: content: 'Moved our internal agent's web scraping...'
-  - Good: content: "Moved our internal agent's web scraping..."
-  - Also good: content: 'Moved our internal agent\\'s web scraping...'
-
-When generating code, FOLLOW THIS PROCESS:
-1. ALWAYS generate src/index.css FIRST - this establishes the styling foundation
-2. List ALL components you plan to import in App.jsx
-3. Count them - if there are 10 imports, you MUST create 10 component files
-4. Generate src/index.css first (with proper CSS reset and base styles)
-5. Generate App.jsx second
-6. Then generate EVERY SINGLE component file you imported
-7. Do NOT stop until all imports are satisfied
-
-Use this XML format for React components only (DO NOT create tailwind.config.js - it already exists):
-
-<file path="src/index.css">
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-</file>
-
-<file path="src/App.jsx">
-// Main App component that imports and uses other components
-// Use Tailwind classes: className="min-h-screen bg-gray-50"
-</file>
-
-<file path="src/components/Example.jsx">
-// Your React component code here
-// Use Tailwind classes for ALL styling
-</file>
 
 CRITICAL COMPLETION RULES:
 1. NEVER say "I'll continue with the remaining components"
 2. NEVER say "Would you like me to proceed?"
 3. NEVER use <continue> tags
 4. Generate ALL components in ONE response
-5. If App.jsx imports 10 components, generate ALL 10
+5. Every new file that is imported is written
 6. Complete EVERYTHING before ending your response
-
-With 16,000 tokens available, you have plenty of space to generate a complete application. Use it!
 
 UNDERSTANDING USER INTENT FOR INCREMENTAL VS FULL GENERATION:
 - "add/create/make a [specific feature]" → Add ONLY that feature to existing app
@@ -777,7 +717,9 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
         systemPrompt += extrasPrompt(mayAsk !== false);
 
         // Build full prompt with context
-        const asked: string = lean ? withoutPictures(prompt) : prompt;
+        // Before the first build everything they said counts: an answer to a question or "try again" is not the request
+        const whole = isEdit || copying ? prompt : wholeRequest(prompt, context?.recentMessages);
+        const asked: string = lean ? withoutPictures(whole) : whole;
         let fullPrompt = asked;
         if (context) {
           const contextParts = [];
@@ -804,19 +746,6 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
             contextParts.push('<file path="src/components/ComponentName.jsx">');
             contextParts.push('// the complete file');
             contextParts.push('</file>');
-          } else {
-            // First generation mode - make it beautiful!
-            contextParts.push('\n🎨 FIRST GENERATION MODE - CREATE SOMETHING BEAUTIFUL!');
-            contextParts.push('\nThis is the user\'s FIRST experience. Make it impressive:');
-            contextParts.push('1. **USE TAILWIND PROPERLY** - Use standard Tailwind color classes');
-            contextParts.push('2. **NO PLACEHOLDERS** - Use real content, not lorem ipsum');
-            contextParts.push('3. **COMPLETE COMPONENTS** - Header, Hero, Features, Footer minimum');
-            contextParts.push('4. **VISUAL POLISH** - Shadows, hover states, transitions');
-            contextParts.push('5. **STANDARD CLASSES** - bg-white, text-gray-900, bg-blue-500, NOT bg-background');
-            contextParts.push('\nCreate a polished, professional application that works perfectly on first load.');
-            contextParts.push('\n⚠️ OUTPUT FORMAT:');
-            contextParts.push('Use <file path="...">content</file> tags for EVERY file');
-            contextParts.push('NEVER output "Generated Files:" as plain text');
           }
           
           // Add conversation context (scraped websites, etc)
@@ -915,7 +844,7 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
           messages: [
             { 
               role: 'system', 
-              content: systemPrompt + `
+              content: !isEdit ? systemPrompt : systemPrompt + `
 
 🚨 CRITICAL CODE GENERATION RULES - VIOLATION = FAILURE 🚨:
 1. NEVER truncate ANY code - ALWAYS write COMPLETE files
@@ -923,7 +852,6 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
 3. NEVER cut off strings mid-sentence - COMPLETE every string
 4. NEVER leave incomplete class names or attributes
 5. ALWAYS close ALL tags, quotes, brackets, and parentheses
-6. If you run out of space, prioritize completing the current file
 
 CRITICAL STRING RULES TO PREVENT SYNTAX ERRORS:
 - NEVER write: className="px-8 py-4 bg-black text-white font-bold neobrut-border neobr...
@@ -933,8 +861,7 @@ CRITICAL STRING RULES TO PREVENT SYNTAX ERRORS:
 - NO ellipsis (...) ANYWHERE in code
 
 PACKAGE RULES:
-- For INITIAL generation: Use ONLY React, no external packages
-- For EDITS: You may use packages, specify them with <package> tags
+- You may use packages: import them, and they are installed
 - NEVER install packages like @mendable/firecrawl-js unless explicitly requested
 
 Examples of SYNTAX ERRORS (NEVER DO THIS):
@@ -947,13 +874,11 @@ Examples of CORRECT CODE (ALWAYS DO THIS):
 ✅ className="px-4 py-2 bg-blue-600 hover:bg-blue-700"
 ✅ <button className="btn btn-primary btn-large">
 ✅ const title = "Welcome to our application"
-✅ import { useState, useEffect, useCallback } from 'react'
-
-REMEMBER: It's better to generate fewer COMPLETE files than many INCOMPLETE files.`
+✅ import { useState, useEffect, useCallback } from 'react'`
             },
             { 
               role: 'user', 
-              content: fullPrompt + `
+              content: !isEdit ? fullPrompt : fullPrompt + `
 
 CRITICAL: You MUST complete EVERY file you start. If you write:
 <file path="src/components/Hero.jsx">
@@ -968,8 +893,7 @@ ALWAYS write complete code:
 <h1>Build and deploy on the AI Cloud.</h1>
 <p>Some text here with full content</p>  ✅ CORRECT
 
-${isEdit ? 'Write every file the change needs, each one complete.' : `If you're running out of space, generate FEWER files but make them COMPLETE.
-It's better to have 3 complete files than 10 incomplete files.`}`
+Write every file the change needs, each one complete.`
             }
           ],
           maxTokens: 8192, // Reduce to ensure completion
@@ -1025,12 +949,14 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         // Prompt polishing (lib/ai/prompt-polish.ts): every request is worked out first, by the same AI the person
         // picked: a design brief for a new app, exact instructions for a change. Any failure just builds from their own words.
         // AI STUDIO CORE plans a change inside the same answer (<plan>), so the app's code isn't sent twice
-        if (!project && shouldPolish(prompt, { isEdit })) {
+        /** What the person asked for, line by line: written with the brief, held against the finished code */
+        let items: string[] = [];
+        if (!project && shouldPolish(asked, { isEdit, copying })) {
           await sendProgress({ type: 'status', message: isEdit ? 'Planning the change...' : 'Planning the design...', step: 'plan' });
           const polishSystem = isEdit ? POLISH_EDIT_SYSTEM : POLISH_SYSTEM;
           const polishPrompt = current
             ? polishEditInput(prompt, { files: [...current.full, ...current.listed], code: current.text, recent: context?.recentMessages })
-            : `Request: ${prompt}`;
+            : `Request: ${asked}`;
           let draft: string | null = null;
           try {
             if (subscription) {
@@ -1053,7 +979,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
                 system: polishSystem,
                 prompt: polishPrompt,
                 // Models that think first need room for that before the brief
-                maxOutputTokens: thinksFirst ? 8_000 : ownLimits ? 4_000 : 1500,
+                maxOutputTokens: thinksFirst ? 8_000 : ownLimits ? 4_000 : isEdit ? 1500 : 2500,
                 abortSignal: AbortSignal.timeout(45_000),
               });
               draft = polished.text;
@@ -1061,12 +987,14 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           } catch (polishError) {
             console.warn('[generate-ai-code-stream] Prompt polishing skipped:', (polishError as Error)?.message);
           }
-          const brief = cleanBrief(draft, { isEdit });
-          if (brief) {
+          const list = mustHaves(isEdit ? '' : draft);
+          items = list.items;
+          const brief = cleanBrief(isEdit ? draft : list.rest, { isEdit });
+          if (brief || items.length) {
             const content: string = streamOptions.messages[1].content;
-            streamOptions.messages[1].content = withBrief(fullPrompt, brief, { isEdit }) + content.slice(fullPrompt.length);
+            streamOptions.messages[1].content = withBrief(fullPrompt, brief ?? '', { isEdit, items }) + content.slice(fullPrompt.length);
             // The plan they can open in the chat's steps (components/lovable/WorkLog.tsx)
-            await sendProgress({ type: 'brief', text: brief });
+            await sendProgress({ type: 'brief', text: [items.length ? `WHAT YOU ASKED FOR\n${items.map((i) => `- ${i}`).join('\n')}` : '', brief].filter(Boolean).join('\n\n') });
           }
         }
 
@@ -1123,7 +1051,8 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           };
         }
 
-        if (lean) {
+        const carriesOn = lean || (!!apiChat && !isEdit);
+        if (carriesOn) {
           result = {
             textStream: leanStream({
               model: streamOptions.model,
@@ -1137,7 +1066,7 @@ It's better to have 3 complete files than 10 incomplete files.`}`
           };
         }
 
-        while (!subscription && !lean && retryCount <= maxRetries) {
+        while (!subscription && !carriesOn && retryCount <= maxRetries) {
           try {
             result = await streamText(streamOptions);
             break; // Success, exit retry loop
@@ -1325,6 +1254,58 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         // Nothing at all came back, for example when a model used its whole answer for thinking
         if (!generatedCode.trim()) throw new Error('The AI sent an empty answer, so nothing was changed. Send your message again, or choose another model.');
 
+        /** One more answer from the same AI, not shown while it is written */
+        const answerOnce = async (messages: any[], { max, minutes }: { max?: number; minutes: number }): Promise<string> => {
+          const until = Date.now() + minutes * 60_000;
+          let failed: unknown;
+          const parts = subscription
+            ? streamWithSubscription({
+                engine: subscription.engine,
+                model: subscription.model,
+                system: messages[0].content,
+                prompt: messages.slice(1).map((m: any) => (m.role === 'assistant' ? `YOUR ANSWER BEFORE:\n${m.content}` : typeof m.content === 'string' ? m.content : m.content.filter((p: any) => p.type === 'text').map((p: any) => p.text).join('\n'))).join('\n\n'),
+                home: planHome,
+                timeoutMs: minutes * 60_000,
+              })
+            : max
+              ? null
+              : leanStream({
+                  model: streamOptions.model,
+                  messages,
+                  onError: (error) => (failed = error),
+                  own: ownLimits ?? (apiChat ? undefined : { maxOutput: 32_000, maxFiles: 0, maxChars: 0 }),
+                });
+          if (!parts) return (await generateText({ model: streamOptions.model, messages, maxOutputTokens: max, abortSignal: AbortSignal.timeout(minutes * 60_000) })).text;
+          let text = '';
+          let alive = Date.now();
+          for await (const part of parts) {
+            text += part;
+            if (Date.now() > until) throw new Error('it took too long');
+            // Keeps the connection open while nothing is shown
+            if (Date.now() - alive > 5_000) {
+              alive = Date.now();
+              await writer.write(encoder.encode(': keepalive\n\n')).catch(() => {});
+            }
+          }
+          if (failed !== undefined && !text.trim()) throw failed;
+          return text;
+        };
+
+        // An answer that only says something was done changes nothing: ask once more for the code itself
+        if (apiFailure.error === undefined && !morphFastApplyEnabled && wroteNothing(generatedCode)) {
+          console.warn('[generate-ai-code-stream] No code in the answer; asking for it once more');
+          await sendProgress({ type: 'status', message: 'Writing the code...', step: 'think' });
+          try {
+            const again = await answerOnce([...streamOptions.messages, { role: 'assistant', content: generatedCode.slice(0, 4000) }, { role: 'user', content: WRITE_IT }], { minutes: 5 });
+            if (again.trim()) {
+              generatedCode = again;
+              conversationalBuffer = '';
+            }
+          } catch (error) {
+            console.warn('[generate-ai-code-stream] No code the second time either:', (error as Error)?.message);
+          }
+        }
+
         // The parts of a change that could not be made, told in the reply
         let missed: string[] = [];
         if (lean) {
@@ -1342,7 +1323,78 @@ It's better to have 3 complete files than 10 incomplete files.`}`
             generatedCode = whole.text;
             missed = whole.cut;
           }
-          if (missed.length) console.warn('[generate-ai-code-stream] Not finished:', missed);
+        } else if (!morphFastApplyEnabled) {
+          // A file that was cut off would break the app: it is left out here and written again below
+          const whole = withoutUnfinished(generatedCode);
+          generatedCode = whole.text;
+          missed = whole.cut;
+        }
+        if (missed.length) console.warn('[generate-ai-code-stream] Not finished:', missed);
+
+        // The finished code held against the request (lib/ai/requirements.ts): what is missing is added in one go, by the
+        // same AI, and what still isn't there is said in the reply. A failure here never costs the person their build.
+        let unfinished: string[] = [];
+        const written = morphFastApplyEnabled ? {} : filesIn(generatedCode);
+        if (Object.keys(written).length) {
+          const app = { ...before, ...written };
+          const parts = (files: Record<string, string>) => {
+            const known = new Set(missingFiles(before));
+            const gaps = missingFiles(files).filter((p) => !known.has(p));
+            if (!isEdit && !Object.keys(files).some((p) => /^src\/App\.[jt]sx?$/.test(p))) gaps.unshift('src/App');
+            return gaps;
+          };
+          const partProblem = (p: string) => `the file ${p} is used by the app but does not exist: write it in full, with everything the request says about it`;
+          // Groq's free plan has no room for another request in the same minute, and a free change stays one request
+          const roomToCheck = !(ownLimits && ownLimits.maxChars <= 10_000) && !(isEdit && isFreeModel(model));
+          const checks = roomToCheck && apiFailure.error === undefined && needsCheck(prompt, { copying });
+          const check = async (files: Record<string, string>): Promise<string[]> => {
+            try {
+              const text = await answerOnce(
+                [
+                  { role: 'system', content: CHECK_SYSTEM },
+                  { role: 'user', content: checkInput({ request: asked, items, files: withoutInlineData(files).files, before: isEdit ? withoutInlineData(before).files : undefined }) },
+                ],
+                { max: thinksFirst ? 8_000 : isCompanyModel(model) ? 600 : 4_000, minutes: 1 }
+              );
+              return readCheck(text);
+            } catch (error) {
+              console.warn('[generate-ai-code-stream] The check was skipped:', (error as Error)?.message);
+              return [];
+            }
+          };
+
+          if (checks) await sendProgress({ type: 'status', message: 'Checking it against your request...', step: 'check' });
+          const absent = checks ? await check(isEdit ? written : app) : [];
+          const gaps = parts(app);
+          const loose = unusedParts(app, Object.keys(written).filter((p) => !(p in before)));
+          const problems = [...gaps.slice(0, 12).map(partProblem), ...loose.slice(0, 6).map((p) => `the new file ${p} is not used anywhere: import it where it belongs, so it shows and can be reached`), ...absent];
+          if (problems.length) {
+            console.log('[generate-ai-code-stream] Still missing:', problems);
+            await sendProgress({ type: 'status', message: 'Adding what was still missing...', step: 'repair' });
+            let after = app;
+            try {
+              const clean = withoutInlineData(app);
+              const show = repairFiles(clean.files, problems);
+              const answer = await answerOnce(
+                [
+                  { role: 'system', content: REPAIR_SYSTEM },
+                  { role: 'user', content: repairInput({ request: asked, problems, files: clean.files, show }) },
+                ],
+                { minutes: 4 }
+              );
+              const added = applyEdits(withoutUnfinished(answer).text, clean.files, new Set(show));
+              for (const [path, code] of Object.entries(filesIn(added.text))) written[path] = clean.restore(code);
+              after = { ...before, ...written };
+              if (added.changed.length) generatedCode = withFiles(generatedCode, written);
+              console.log(`[generate-ai-code-stream] Added in ${added.changed.length} files; ${added.failed.length} did not fit`);
+            } catch (error) {
+              console.warn('[generate-ai-code-stream] Could not add what was missing:', (error as Error)?.message);
+            }
+            // Said only when it is still so
+            const left = parts(after);
+            missed = missed.filter((p) => project || left.some((g) => projectPath(p).startsWith(g)));
+            unfinished = [...left.map((p) => `the ${p.split('/').pop()} part`), ...(absent.length ? (after === app ? absent : await check(isEdit ? written : after)) : [])];
+          }
         }
 
         // Send any remaining conversational text
@@ -1451,7 +1503,10 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         // Extract explanation
         const explanationMatch = generatedCode.match(/<explanation>([\s\S]*?)<\/explanation>/);
         let explanation = explanationMatch ? explanationMatch[1].trim() : 'Code generated successfully!';
-        if (project && missed.length) {
+        if (unfinished.length) {
+          console.warn('[generate-ai-code-stream] Told as unfinished:', unfinished);
+          explanation = `${explanationMatch ? explanation : isEdit ? 'I made the change.' : 'Your app is ready.'} ${stillMissing(unfinished)}`;
+        } else if (missed.length) {
           explanation = `${explanationMatch ? explanation : 'I made part of the change.'} One part isn't done yet, in ${missed.map((p) => p.split('/').pop()).join(', ')}. Ask me for that part again to finish it.`;
         }
         

@@ -9,18 +9,19 @@
 
 /** Longer than this is a full specification already, and is built as written */
 import { brand } from '@/config/brand';
+import { mustHaveText, MUST_HAVE_RULES } from '@/lib/ai/requirements';
 const MAX_POLISH_CHARS = 6000;
 /** The brief itself is kept short so the build has room for the code */
-const MAX_BRIEF_CHARS = 4000;
+const MAX_BRIEF_CHARS = 6000;
 
 /** Whether this request is worked out first */
-export function shouldPolish(prompt: string, { isEdit }: { isEdit: boolean }): boolean {
+export function shouldPolish(prompt: string, { isEdit, copying = false }: { isEdit: boolean; copying?: boolean }): boolean {
   const text = prompt.trim();
   if (text.length < 3 || text.length > MAX_POLISH_CHARS) return false;
   // Written by the Visual edits toolbar: it already says exactly what to change, and where
   if (isEdit) return !/Change nothing else\.$/.test(text);
   // Copying a website brings its own content and structure
-  return !/https?:\/\//i.test(text);
+  return !copying;
 }
 
 export const POLISH_EDIT_SYSTEM = `You are the product designer of ${brand.shortName}, an app builder. A person is working on their web app (React with Tailwind CSS) and typed a request in the chat. Turn it into clear instructions for the developer who will make the change.
@@ -61,10 +62,13 @@ Rules:
 - Fill in only what they left out, with choices that fit their business and audience.
 - It is a front-end app: no sign-in, payments or database unless they asked for them.
 - Write real, specific content: the business name (invent a fitting one only if none was given), headings, short paragraphs, button labels, prices, testimonials, contact details that look real but are clearly examples. No "Lorem ipsum".
-- Be concrete and short. Plain text with short headings and bullet points. At most 350 words.
-- Answer with the brief only: no greeting, no code, no questions.
+- Be concrete and short. Plain text with short headings and bullet points. The brief itself is at most 350 words.
+- Match the kind of app. A dashboard, tool or game gets its working screens, not a marketing page with a hero, testimonials and a footer.
+- No greeting, no code, no questions.
 
-Use these headings:
+${MUST_HAVE_RULES}
+
+Then write the brief, using these headings:
 GOAL: one sentence on what the app is for and who uses it.
 STYLE: mood, colour palette (3 to 5 hex colours with their use), font pairing from Google Fonts, corner roundness, light or dark.
 LAYOUT: the sections or screens in order, each with what it shows and its real content.
@@ -75,9 +79,9 @@ DETAILS: pictures (describe them; use https://images.unsplash.com photos that fi
 export const DESIGN_QUALITY_RULES = `
 
 DESIGN QUALITY (new apps)
-Build it like a polished product a design agency would ship, not a template:
+For whatever the person left open. Build it like a polished product a design agency would ship, not a template:
 - A consistent design system: one font pairing (loaded from Google Fonts in index.html), a small colour palette used everywhere, an 8px spacing scale, consistent corner radius and shadows.
-- Strong visual hierarchy: a confident hero with a clear headline and call to action, generous white space, sections that alternate rhythm, and readable line lengths.
+- Strong visual hierarchy, generous white space and readable line lengths. On a website: a clear opening with a headline and call to action, and sections that alternate rhythm. In a dashboard or tool: the most important numbers and actions first.
 - Real content everywhere: specific headings, copy, prices, names and numbers. Never "Lorem ipsum", "Feature 1" or empty sections.
 - Pictures that fit the subject (https://images.unsplash.com/... with ?w=1200&q=80), always with alt text, and icons from lucide-react.
 - Fully responsive from 360px phones to wide screens, with a working mobile menu.
@@ -87,11 +91,12 @@ Build it like a polished product a design agency would ship, not a template:
 - Split the app into clear components in src/components, and finish every file.`;
 
 /** The user's message with the brief added under it */
-export function withBrief(request: string, brief: string, { isEdit = false }: { isEdit?: boolean } = {}): string {
+export function withBrief(request: string, brief: string, { isEdit = false, items = [] }: { isEdit?: boolean; items?: string[] } = {}): string {
   const intro = isEdit
     ? `WHAT TO CHANGE (worked out from the request above by ${brand.shortName}'s designer. The request always wins where they differ. Do all of it):`
     : `DESIGN BRIEF (prepared from the request above by ${brand.shortName}'s designer. The request always wins where they differ. Follow the brief for everything else, and build every section it lists):`;
-  return `${request}\n\n${intro}\n${brief}`;
+  const list = items.length ? `WHAT THE PERSON ASKED FOR (every line has to be in the finished app):\n${mustHaveText(items)}` : '';
+  return [request, list, brief && `${intro}\n${brief}`].filter(Boolean).join('\n\n');
 }
 
 /** Cleans what the AI wrote: plain text, bounded, or null when it isn't a usable brief */

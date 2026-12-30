@@ -28,6 +28,10 @@ function words(s: WorkStep, edit: boolean): { now: string; done: string; detail?
       const detail = `${s.path!.split('/').pop()}${s.lines ? ` · ${plural(s.lines, 'line')}` : ''}`;
       return { now: `${edit ? 'Changing' : 'Building'} the ${part}`, done: `${edit ? 'Changed' : 'Built'} the ${part}`, detail };
     }
+    case 'check':
+      return { now: 'Checking it against your request', done: 'Checked it against your request' };
+    case 'repair':
+      return { now: 'Adding what was still missing', done: 'Added what was still missing', detail: s.names?.join(', ') };
     case 'ready':
       return { now: 'Starting your live preview', done: 'Started your live preview' };
     case 'install':

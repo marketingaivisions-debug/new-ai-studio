@@ -4,7 +4,7 @@
  * something that really happened; nothing here is on a timer. Plain functions, so they can be tested.
  */
 
-export type WorkKind = 'start' | 'read' | 'plan' | 'think' | 'write' | 'ready' | 'install' | 'apply';
+export type WorkKind = 'start' | 'read' | 'plan' | 'think' | 'write' | 'check' | 'repair' | 'ready' | 'install' | 'apply';
 
 export interface WorkStep {
   /** One step per key: the kind, or the file being written */

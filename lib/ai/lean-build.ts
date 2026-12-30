@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { brand } from '@/config/brand';
 import { projectPath } from '@/lib/ai/app-files';
 import { applyEdits, withoutUnfinished, type AppliedEdits } from '@/lib/ai/diff-edits';
+import { colourMap, LOOK_REQUEST } from '@/lib/ai/requirements';
 import { chatHistory, fileText, filesText, relevantFiles, structureText, withoutInlineData } from '@/lib/ai/lean-context';
 
 export const MAX_OUTPUT_TOKENS = 8192;
@@ -74,6 +75,9 @@ Then change existing files ONLY with search and replace. Never write an existing
 DOING THE WORK
 - Work out what the person really means from the conversation. "Try again", "yes" or "it's not working" refer to the earlier messages.
 - Make the whole change, in every place it applies. A change of theme, prices or wording has to reach every place that shows it.
+- When you get COLOURS IN USE, a new colour for the app covers every file in that list that uses the old one, also files you were not given: change those with <search all="true"> on the exact class names or hex values in the list. Leave the other colours as they are.
+- Texts, colours and names the person gives are used exactly as they wrote them.
+- Only the <edit> and <file> blocks change the app. Never say something is done without writing its block.
 - Match the size of the request. A small change stays small. For a broad one, such as "make it more professional", choose concrete colours, fonts, sections and real content yourself.
 - Keep everything the request does not touch. Do not redesign or rebuild unless asked to.
 - Change the real code now. Never answer with instructions, or say that you cannot see a file.
@@ -92,6 +96,8 @@ export const OWN_KEY_EDIT_SYSTEM = LEAN_EDIT_SYSTEM.replace(
   READ_TOOL,
   'answer with only <read>src/components/Header.jsx, src/data/menu.js</read>, naming every file you need, and nothing else. You then get those files and write the change. You can do this once.',
 );
+/** For putting right what an answer left out: it gets the files it needs and can't open more */
+export const REPAIR_SYSTEM = LEAN_EDIT_SYSTEM.replace(READ_TOOL, 'leave that file alone, except for a colour class you replace with <search all="true">.');
 const READ_REQUEST_STARTED = /<read>/;
 const READ_REQUEST = /<read>([\s\S]*?)<\/read>/;
 
@@ -130,7 +136,7 @@ export function leanMessages(project: LeanProject, { services, recent, request, 
   return [
     { role: 'system', content: own ? OWN_KEY_EDIT_SYSTEM : LEAN_EDIT_SYSTEM },
     { role: 'user', content: `${structureText(project.files)}\n\n${services.trim()}` },
-    { role: 'user', content: filesText(project.files, project.shown) },
+    { role: 'user', content: [filesText(project.files, project.shown), LOOK_REQUEST.test(request) ? colourMap(project.files) : ''].filter(Boolean).join('\n\n') },
     ...chatHistory(recent, request),
     { role: 'user', content: `${request}${notes ? `\n\n${notes}` : ''}` },
   ];

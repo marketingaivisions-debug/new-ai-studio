@@ -12,6 +12,7 @@ import { LogoMark } from '@/components/lovable/Logo';
 import PromptComposer from '@/components/lovable/PromptComposer';
 import { openPlanPopup } from '@/lib/billing-client';
 import { planProblem } from '@/lib/plans';
+import { lineReader } from '@/lib/ai/sse';
 import { MAX_AUTO_FIX_RETRIES, chatErrorFixPrompt, errorKind, isConnectionError, previewFixPrompt, shortError } from '@/lib/ai/error-fix';
 import { ConnectCard, MessageActions, PromptActions, PublishedCard, QuestionCard, QueueList, SuggestionChips, VisualEditsPanel, type QueuedPrompt } from '@/components/lovable/ChatExtras';
 import type { ChatConnect, ChatExtras, ChatQuestion } from '@/lib/ai/chat-extras';
@@ -1171,16 +1172,13 @@ function AISandboxPage() {
       }
       
       const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
+      const readLines = lineReader();
       
       while (reader) {
         const { done, value } = await reader.read();
         if (done) break;
         
-        const chunk = decoder.decode(value);
-        const lines = chunk.split('\n');
-        
-        for (const line of lines) {
+        for (const line of readLines(value)) {
           if (line.startsWith('data: ')) {
             try {
               const data = JSON.parse(line.slice(6));
@@ -1480,17 +1478,14 @@ Tip: say who it is for and what visitors should do on it, such as book, buy or c
       
       // Handle streaming response
       const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
+      const readLines = lineReader();
       let finalData: any = null;
       
       while (reader) {
         const { done, value } = await reader.read();
         if (done) break;
         
-        const chunk = decoder.decode(value);
-        const lines = chunk.split('\n');
-        
-        for (const line of lines) {
+        for (const line of readLines(value)) {
           if (line.startsWith('data: ')) {
             try {
               const data = JSON.parse(line.slice(6));
@@ -2601,12 +2596,14 @@ Tip: say who it is for and what visitors should do on it, such as book, buy or c
       return;
     }
 
-    const images = chatImages;
+    // The answer to a question before the first build: the pictures sent with the request still count
+    const answering = conversationContext.appliedCode.length === 0 && chatMessages.slice(-3).some((m) => m.metadata?.question);
+    const images = chatImages.length || !answering ? chatImages : [...chatMessages].reverse().find((m) => m.type === 'user' && m.metadata?.images?.length)?.metadata?.images ?? [];
     const isFix = fixNextRef.current;
     fixNextRef.current = false;
     if (!isFix) autoFixCountRef.current = 0;
     promptedRef.current = true;
-    addChatMessage(message, 'user', images.length || isFix ? { ...(images.length ? { images } : {}), ...(isFix ? { autoFix: true } : {}) } : undefined);
+    addChatMessage(message, 'user', chatImages.length || isFix ? { ...(chatImages.length ? { images: chatImages } : {}), ...(isFix ? { autoFix: true } : {}) } : undefined);
     setAiChatInput('');
     setChatImages([]);
     sendingRef.current = null;
@@ -2924,8 +2921,14 @@ Tip: say who it is for and what visitors should do on it, such as book, buy or c
                     isGenerating: false,
                     isStreaming: false,
                     isEdit: prev.isEdit,
-                    // Keep the files that were already parsed during streaming
-                    files: prev.files.length > 0 ? prev.files : parsedFiles
+                    // The finished code: a part may have been written again or added after it was streamed
+                    files: [
+                      ...prev.files.map((f) => {
+                        const now = parsedFiles.find((p) => p.path === f.path);
+                        return now ? { ...f, ...now } : f;
+                      }),
+                      ...parsedFiles.filter((p) => !prev.files.some((f) => f.path === p.path)),
+                    ]
                   }));
                 } else if (data.type === 'error') {
                   // Show the server's error in chat (it used to be thrown into the parse-error catch and lost)
@@ -3860,37 +3863,8 @@ Focus on building something NEW, minimal, and functional that perfectly matches 
             currentProject: `${url} Clone`
           }));
 
-          // Filter out style-related context when using screenshot/URL-based generation
-          // Only keep user's explicit instructions, not inherited styles
-          let filteredContext = homeContextInput;
-          if (homeUrlInput && homeContextInput) {
-            // Check if the context contains default style names that shouldn't be inherited
-            const stylePatterns = [
-              'Glassmorphism style design',
-              'Neumorphism style design',
-              'Brutalism style design',
-              'Minimalist style design',
-              'Dark Mode style design',
-              'Gradient Rich style design',
-              '3D Depth style design',
-              'Retro Wave style design',
-              'Modern clean and minimalist style design',
-              'Fun colorful and playful style design',
-              'Corporate professional and sleek style design',
-              'Creative artistic and unique style design'
-            ];
-
-            // If the context exactly matches or starts with a style pattern, filter it out
-            const startsWithStyle = stylePatterns.some(pattern =>
-              homeContextInput.trim().startsWith(pattern)
-            );
-
-            if (startsWithStyle) {
-              // Extract only the additional instructions part after the style
-              const additionalMatch = homeContextInput.match(/\. (.+)$/);
-              filteredContext = additionalMatch ? additionalMatch[1] : '';
-            }
-          }
+          // The style they picked and everything they typed: a style only arrives here when they chose one
+          const filteredContext = homeContextInput.trim();
 
           prompt = `I want to recreate the ${url} website as a complete React application based on the scraped content below.
 
@@ -3957,18 +3931,16 @@ Focus on the key sections and content, making it clean and modern.`;
         }
         
         const reader = aiResponse.body.getReader();
-        const decoder = new TextDecoder();
+        const readLines = lineReader();
         let generatedCode = '';
         let explanation = '';
+        let failure = '';
         
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
           
-          const chunk = decoder.decode(value);
-          const lines = chunk.split('\n');
-          
-          for (const line of lines) {
+          for (const line of readLines(value)) {
             if (line.startsWith('data: ')) {
               try {
                 const data = JSON.parse(line.slice(6));
@@ -4106,6 +4078,8 @@ Focus on the key sections and content, making it clean and modern.`;
                     ...prev,
                     lastGeneratedCode: generatedCode
                   }));
+                } else if (data.type === 'error') {
+                  failure = String(data.error || data.message || '');
                 }
               } catch (e) {
                 console.error('Failed to parse SSE data:', e);
@@ -4155,7 +4129,7 @@ Focus on the key sections and content, making it clean and modern.`;
             }]
           }));
         } else {
-          throw new Error('Failed to generate recreation');
+          throw new Error(failure || 'The AI did not finish the website. Nothing was built. Please try again.');
         }
         
         setUrlInput('');

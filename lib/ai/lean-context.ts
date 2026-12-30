@@ -114,20 +114,26 @@ export interface Turn {
   content: string;
 }
 
-/** Code in an old answer becomes one line, so files written long ago are not sent again and again */
+/** An old answer without its code, so files written long ago are not sent again and again */
 export function withoutCode(text: string): string {
   return text
-    .replace(/<(file|edit) path="([^"]+)">[\s\S]*?(?:<\/\1>|$)/g, (_, _tag, path) => `[Updated ${path}]`)
-    .replace(/```[^\n]*\n([\s\S]*?)(?:```|$)/g, (all, code: string) => {
-      if (code.length < 300) return all;
-      const path = code.match(/(?:^|\s|\/\/\s*)((?:src|public|api)\/[\w./-]+\.\w+)/)?.[1];
-      return path ? `[Updated ${path}]` : '[Code left out]';
-    })
-    .replace(/(\[Updated [^\]]+\])(?:\s*\1)+/g, '$1')
+    .replace(/<(file|edit) path="[^"]+">[\s\S]*?(?:<\/\1>|$)/g, '')
+    .replace(/```[^\n]*\n([\s\S]*?)(?:```|$)/g, (all, code: string) => (code.length < 300 ? all : ''))
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
-/** The last few turns of the chat, without the message being sent now, the app's own notes, and old code */
+/** Paths of the code in an answer */
+const pathsIn = (text: string) => [...text.matchAll(/<(?:file|edit) path="([^"]+)"/g)].map((m) => m[1]);
+
+/** A note such as "[Updated src/App.jsx]" that an earlier answer ended with; the AI copied those instead of writing code */
+const OLD_NOTE = /^\s*\[(?:Created|Updated|Added|Changed|Deleted|Removed)\b[^\]]*\.(?:jsx?|tsx?|css|html|json|svg)\b[^\]]*\]\s*$/gim;
+
+/**
+ * The last few turns of the chat, without the message being sent now, the app's own notes, and old code.
+ * Which files an answer changed is told in the person's next turn, never in the AI's own words: when its answers
+ * ended with "[Updated src/App.jsx]", it learned to write just that note and no code at all.
+ */
 export function chatHistory(recent: unknown, request: string): Turn[] {
   const said = (Array.isArray(recent) ? recent : []).filter(
     (m) => (m?.type === 'user' || m?.type === 'ai') && typeof m.content === 'string' && m.content.trim(),
@@ -136,11 +142,18 @@ export function chatHistory(recent: unknown, request: string): Turn[] {
   if (last?.type === 'user' && last.content.trim() === request.trim()) said.pop();
 
   const turns: Turn[] = [];
+  let changed: string[] = [];
   said.forEach((m, i) => {
     const role = m.type === 'user' ? 'user' : 'assistant';
     let content: string = i === said.length - 1 && role === 'assistant' ? m.content : role === 'assistant' ? withoutCode(m.content) : m.content;
-    const changed = role === 'assistant' && Array.isArray(m.metadata?.appliedFiles) ? m.metadata.appliedFiles.filter((f: unknown) => typeof f === 'string').slice(0, 12) : [];
-    if (changed.length) content += `\n[Updated ${changed.join(', ')}]`;
+    if (role === 'assistant') {
+      changed.push(...(Array.isArray(m.metadata?.appliedFiles) ? m.metadata.appliedFiles.filter((f: unknown) => typeof f === 'string') : pathsIn(m.content)));
+      content = content.replace(OLD_NOTE, '').trim();
+      if (!content) return;
+    } else if (changed.length) {
+      content = `(Files changed by the answer above: ${[...new Set(changed)].slice(0, 12).join(', ')})\n\n${content}`;
+      changed = [];
+    }
     content = content.slice(0, 6000);
     const before = turns[turns.length - 1];
     if (before?.role === role) before.content += `\n${content}`;

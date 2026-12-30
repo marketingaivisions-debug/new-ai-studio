@@ -36,6 +36,7 @@ export const GUIDES = {
     example: '“A landing page for my yoga studio in Pune with class times, prices, photos of the teachers and a form to book a free trial class.”',
     tips: [
       'Say what a visitor should do on the page, such as book, buy or call. The result gets much better.',
+      `Name the sections, colours and exact texts you want. ${S} checks the finished page against your message and adds what is missing.`,
       'Not sure what to write? Open Templates, press one, and change the words it puts in the box.',
       'Nothing is sent until you press the send button, so take your time.',
     ],
