@@ -130,7 +130,8 @@ export function describeApiError(error: unknown, provider: ApiProvider, settings
 // Chat clients
 // ---------------------------------------------------------------------------
 
-const OUTPUT_LIMIT = /max_(?:completion_)?tokens/i;
+// Google calls it max_output_tokens or maxOutputTokens
+const OUTPUT_LIMIT = /max_?(?:completion_?|output_?)?tokens/i;
 
 /** The same request without an output-token limit, or null when it had none */
 function withoutOutputLimit(body: string): string | null {
@@ -159,6 +160,28 @@ function forProvider(provider: ApiProvider, body: string): string {
 }
 
 /**
+ * A provider's refusal in the form the AI SDK reads, { error: { message } }, with the reason in the server's log.
+ * Google sends it inside a list, [{ error }], which the AI SDK can't read: people then saw only "error 400".
+ */
+function readableRefusal(provider: ApiProvider, settings: ApiProviderSettings, res: Response, text: string): Response {
+  let body = text;
+  try {
+    const json = JSON.parse(text);
+    const first = Array.isArray(json) ? json[0] : json;
+    if (first?.error && typeof first.error === 'object') {
+      if (Array.isArray(json)) body = JSON.stringify(first);
+      const { status, message } = first.error;
+      console.warn(`[ai-providers] ${provider.id} answered ${res.status}${typeof status === 'string' ? ` ${status}` : ''}: ${redactSecrets(String(message ?? ''), settings.apiKey).replace(/\s+/g, ' ').slice(0, 400)}`);
+    }
+  } catch {}
+  const headers = new Headers(res.headers);
+  // The text is already unpacked, and may be shorter now
+  headers.delete('content-encoding');
+  headers.delete('content-length');
+  return new Response(body, { status: res.status, statusText: res.statusText, headers });
+}
+
+/**
  * fetch for one provider's requests: never follows a redirect, sends no Authorization header when the provider
  * has no key, and when the provider refuses the output-token limit, sends that request once more without one.
  */
@@ -172,12 +195,13 @@ function providerFetch(provider: ApiProvider, settings: ApiProviderSettings): ty
     if (typeof init?.body !== 'string') return send(input, init, init?.body);
     const body = forProvider(provider, init.body);
     const res = await send(input, init, body);
-    if (res.status !== 400 && res.status !== 422) return res;
+    if (res.ok) return res;
     const text = await res.text();
-    const again = OUTPUT_LIMIT.test(text) ? withoutOutputLimit(body) : null;
-    if (!again) return new Response(text, { status: res.status, statusText: res.statusText, headers: res.headers });
+    const again = (res.status === 400 || res.status === 422) && OUTPUT_LIMIT.test(text) ? withoutOutputLimit(body) : null;
+    if (!again) return readableRefusal(provider, settings, res, text);
     console.warn(`[ai-providers] ${provider.id} refused the output-token limit; sending the request once more without one`);
-    return send(input, init, again);
+    const second = await send(input, init, again);
+    return second.ok ? second : readableRefusal(provider, settings, second, await second.text());
   }) as typeof fetch;
 }
 

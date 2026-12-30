@@ -22,6 +22,24 @@ const MAX_FILES_READ = 6;
 /** DeepSeek writes a tool request as this when it wants a tool it doesn't have. Never code, never for people to see */
 const TOOL_TEXT = /<[|｜\s]*(?:DSML|tool[▁_ ]calls?)/i;
 
+/** Such tags inside the answer: a closing one is always left over; an opening one in a change starts a tool request */
+const LEFT_OVER_TAG = /<\/｜[^<>\n]*>/g;
+const ANY_TOOL_TAG = /<\/?｜[^<>\n]*>/g;
+/** The end of a piece that may still become such a tag */
+const TAG_STARTED = /<(?:\/?(?:｜[^<>\n]*)?)?$/;
+
+/** The answer without left-over tool tags, also when one arrives in pieces: they break the file they land in */
+export async function* withoutToolTags(stream: AsyncIterable<string>, tags = ANY_TOOL_TAG): AsyncGenerator<string> {
+  let wait = '';
+  for await (const text of stream) {
+    wait = (wait + text).replace(tags, '');
+    const from = wait.match(TAG_STARTED)?.index ?? wait.length;
+    if (from > 0) yield wait.slice(0, from);
+    wait = wait.slice(from);
+  }
+  if (wait) yield wait;
+}
+
 /** The same for every change by everyone: no names, dates, ids or settings in here, or the cache is lost */
 export const LEAN_EDIT_SYSTEM = `You are ${brand.shortName}, an expert React developer who changes existing web apps (React, Vite, Tailwind CSS). If asked which AI model or company you are, say you are ${brand.shortName} and do not name any model or company.
 
@@ -147,7 +165,7 @@ export async function* leanStream({ model, messages, project, seen = new Set(pro
     // For a change: held back until it starts writing it, as "let me look at..." before reading is not the answer
     let held = project && !continues ? '' : null;
     let toolText = false;
-    for await (const text of result.textStream) {
+    for await (const text of withoutToolTags(result.textStream, project ? LEFT_OVER_TAG : ANY_TOOL_TAG)) {
       part += text;
       if (held === null) {
         // The wide bar only appears in a tool request written as text: nothing from there on is the answer
@@ -240,7 +258,7 @@ export async function finishEdits(answer: string, project: LeanProject, seen: Re
             },
           ],
         });
-        const second = applyEdits(withoutUnfinished(again.text).text, current, new Set(paths));
+        const second = applyEdits(withoutUnfinished(again.text.replace(ANY_TOOL_TAG, '')).text, current, new Set(paths));
         const files = new Map<string, string>();
         for (const text of [result.text, second.text]) {
           for (const m of text.matchAll(/<file path="([^"]+)">\n([\s\S]*?)\n<\/file>/g)) files.set(m[1], m[0]);

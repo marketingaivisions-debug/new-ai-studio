@@ -163,6 +163,17 @@ assert.ok(got.text.startsWith('<plan>a</plan>') && got.text.endsWith('<plan>ok</
 got = await play([{ text: 'Your site has 12 sections.' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project, onError: fail })) }));
 assert.equal(got.text, 'Your site has 12 sections.');
 
+// A left-over tag inside a file broke a new website (seen live on 2026-12-29), whole or in pieces; real code stays
+const kept = '<file path="src/a.jsx">\nif (a < b) return <div>x</div>;\n';
+for (const piece of [['</｜｜DSML｜｜ parameter>\n</file>'], ['<', '/', '｜｜DS', 'ML｜｜ param', 'eter>\n</file>']]) {
+  for (const p of [undefined, project]) {
+    got = await play([{ text: [kept, ...piece] }], async (model) => ({ text: await collect(t.leanStream({ model, messages, project: p, onError: fail })) }));
+    assert.equal(got.text, `${kept}\n</file>`);
+  }
+}
+got = await play([{ text: 'a <' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, onError: fail })) }));
+assert.equal(got.text, 'a <');
+
 // A new website longer than one answer carries on, and stops after four answers
 got = await play([{ text: '<file path="src/App.jsx">one ', end: 'length' }, { text: 'two</file>' }], async (model) => ({ text: await collect(t.leanStream({ model, messages, onError: fail })) }));
 assert.equal(got.text, '<file path="src/App.jsx">one two</file>');

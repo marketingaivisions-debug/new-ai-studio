@@ -1001,6 +1001,8 @@ It's better to have 3 complete files than 10 incomplete files.`}`
         const thinksFirst = apiChat?.ref.provider.id === 'gemini';
         if (apiChat) {
           delete streamOptions.temperature;
+          // An empty list says nothing, and not every provider accepts one
+          delete streamOptions.stopSequences;
           // A change writes whole files again, so it needs more room than the usual limit
           streamOptions.maxOutputTokens = thinksFirst ? 65_536 : isEdit ? 32_000 : streamOptions.maxTokens;
           streamOptions.onError = ({ error }: { error: unknown }) => {
