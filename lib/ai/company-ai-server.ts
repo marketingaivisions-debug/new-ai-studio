@@ -9,7 +9,7 @@
  * provider's own usage report, or estimated from the text (4 characters a token) when there is none. Tokens the
  * provider had cached count for a tenth (lib/ai/token-meter.ts). The cost to the
  * company is worked out here from the price table (main) or OpenRouter's live price (backup). A build is refused once
- * the person's daily or monthly tokens are used up (use_company_ai), unless pay-per-use applies to them.
+ * the person's tokens for 5 hours, the week or the month are used up (use_company_ai), unless pay-per-use applies to them.
  */
 import { brand } from '@/config/brand';
 import type { NextRequest } from 'next/server';
@@ -54,7 +54,10 @@ export function pickBackupModel(models: BackupModel[]): BackupModel | undefined 
 type UseResult = {
   ok: boolean;
   reason?: string;
-  period?: 'window' | 'month';
+  period?: 'window' | 'week' | 'month';
+  /** Hours in the usage window, and when the window or week that is used up ends */
+  hours?: number;
+  resets_at?: string | null;
   used?: number;
   limit?: number | null;
   cap?: number | null;
@@ -116,7 +119,7 @@ function recorder(sb: Supabase, payg: boolean, credit: boolean, prices: { main: 
     ).then(
       ({ data, error }) => {
         if (error) return console.error('[company-ai] Could not count tokens:', error.message);
-        const now = (data ?? {}) as { weighted?: number; left_today?: number | null; left_month?: number | null };
+        const now = (data ?? {}) as { weighted?: number; left_today?: number | null; left_week?: number | null; left_month?: number | null };
         console.log(
           '[company-ai] Tokens:',
           JSON.stringify({
@@ -124,7 +127,8 @@ function recorder(sb: Supabase, payg: boolean, credit: boolean, prices: { main: 
             cacheMissTokens: metered.cacheMissTokens,
             outputTokens: metered.outputTokens,
             weightedTokensDeducted: now.weighted ?? metered.weightedTokens,
-            remainingDaily: now.left_today ?? 'no limit',
+            remainingWindow: now.left_today ?? 'no limit',
+            remainingWeekly: now.left_week ?? 'no limit',
             remainingMonthly: now.left_month ?? 'no limit',
           }),
         );
@@ -224,7 +228,7 @@ export async function companyChatModel(
       return {
         ok: false,
         status: 429,
-        error: companyLimitMessage(result.period === 'month' ? 'month' : 'window', name, result.limit, result.plan, result.month_ends),
+        error: companyLimitMessage(result.period ?? 'window', name, result.limit, result.plan, result.month_ends, { hours: result.hours, resetsAt: result.resets_at }),
         reason: 'company_ai_limit',
       };
     }
@@ -291,11 +295,16 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
   const none: CompanyAiStatus = {
     available: false,
     windowTokens: null,
-    windowHours: 24,
+    windowHours: 5,
+    weeklyTokens: null,
+    windowEnds: null,
+    weekEnds: null,
+    planLimits: null,
     monthlyTokens: null,
     monthEnds: null,
     extraTokens: 0,
     usedWindow: 0,
+    usedWeek: 0,
     usedMonth: 0,
     paygAllowed: false,
     paygPricePerMillion: 0,
@@ -309,8 +318,16 @@ export async function myCompanyAi(request: NextRequest): Promise<CompanyAiStatus
   if (error || !data) return none;
   const d = data as Record<string, unknown>;
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  const when = (v: unknown) => (typeof v === 'string' ? v : null);
   return {
     available: d.available === true,
+    weeklyTokens: num(d.weekly_tokens),
+    usedWeek: Number(d.used_week) || 0,
+    windowEnds: when(d.window_ends),
+    weekEnds: when(d.week_ends),
+    planLimits: Array.isArray(d.plan_limits)
+      ? (d.plan_limits as Record<string, unknown>[]).map((p) => ({ id: String(p.id), name: String(p.name), windowTokens: num(p.window_tokens), windowHours: Number(p.window_hours) || 5, weeklyTokens: num(p.weekly_tokens), monthlyTokens: num(p.monthly_tokens) }))
+      : null,
     windowTokens: num(d.window_tokens),
     windowHours: Number(d.window_hours) || 24,
     monthEnds: typeof d.month_ends === 'string' ? d.month_ends : null,

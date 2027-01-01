@@ -142,7 +142,7 @@ export default function ModelPicker({
       const dir = preferred >= 360 || preferred >= other ? direction : direction === 'up' ? 'down' : 'up';
       const space = dir === 'up' ? above : below;
       // Room left for the list after the tabs, the note and the padding
-      const chrome = (showTabs ? 96 : 56) + (limitsShown ? 120 : 0);
+      const chrome = (showTabs ? 96 : 56) + (limitsShown ? 180 : 0);
       // On a phone the menu (300px, or the screen minus a margin) can be wider than the room beside
       // its button: slide it back by however much would run past the edge
       const screen = document.documentElement.clientWidth;

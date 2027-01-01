@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import LearnButton from './guide/LearnButton';
-import { COMPANY_MODEL_ID, companyModelName, formatTokens, isCompanyModel, type CompanyAiStatus } from '@/lib/ai/company-ai';
+import { COMPANY_MODEL_ID, companyModelName, formatTokens, isCompanyModel, type CompanyAiStatus, type PlanLimit } from '@/lib/ai/company-ai';
 import { limitBars, tightest, type LimitBar, type Usage } from '@/lib/ai/usage-limits';
 import { openPlanPopup } from '@/lib/billing-client';
 import { AI_CONNECTION_EVENT } from './aiConnection';
@@ -48,18 +48,40 @@ export function LimitBars({ usage, className = 'flex flex-col gap-14' }: { usage
 export function CompanyLimits({ company }: { company: CompanyAiStatus }) {
   const bars = limitBars(company);
   const extras = companyExtrasText(company);
+  const noLimit = company.windowTokens === null && company.weeklyTokens === null && company.monthlyTokens === null;
+  if (noLimit && company.planLimits?.length) return <PlanPreview company={company} plans={company.planLimits} />;
   return (
     <div>
       {bars.length > 0 ? (
         <LimitBars usage={company} />
       ) : (
         <p className="text-[13px] leading-[19px] text-[var(--lm-ink-2)]">
-          {company.windowTokens === null && company.monthlyTokens === null
-            ? `No token limit on your account. You used ${formatTokens(company.usedWindow)} tokens today and ${formatTokens(company.usedMonth)} this month.`
+          {noLimit
+            ? `No token limit on your account. You used ${formatTokens(company.usedWeek)} tokens this week and ${formatTokens(company.usedMonth)} this month.`
             : 'You have no tokens right now.'}
         </p>
       )}
       {extras && <p className="mt-10 text-[12px] leading-[17px] text-[var(--lm-ink-2)]">{extras}</p>}
+    </div>
+  );
+}
+
+/** For Super Admins, who have no limit: what clients on a plan see, with the admin's own use measured against it */
+function PlanPreview({ company, plans }: { company: CompanyAiStatus; plans: PlanLimit[] }) {
+  const [id, setId] = useState(plans[0].id);
+  const plan = plans.find((p) => p.id === id) ?? plans[0];
+  return (
+    <div>
+      <p className="mb-10 text-[12px] leading-[17px] text-[var(--lm-ink-2)]">Your admin account has no limit. This is what clients see on each plan, filled with your own use.</p>
+      <div className="lm-seg w-full mb-14" role="group" aria-label="Plan">
+        {plans.map((p) => (
+          <button key={p.id} type="button" className="flex-1 min-w-0 justify-center text-center" data-active={p.id === plan.id} aria-pressed={p.id === plan.id} title={p.name} onClick={() => setId(p.id)}>
+            <span className="truncate">{p.name.split(' ')[0]}</span>
+          </button>
+        ))}
+      </div>
+      <LimitBars usage={{ ...company, windowTokens: plan.windowTokens, windowHours: plan.windowHours, weeklyTokens: plan.weeklyTokens, monthlyTokens: plan.monthlyTokens }} />
+      {!plan.windowTokens && !plan.weeklyTokens && <p className="mt-10 text-[12px] leading-[17px] text-[var(--lm-ink-3)]">This plan has no hourly or weekly limit.</p>}
     </div>
   );
 }
@@ -102,7 +124,7 @@ export default function UsageButton({ model, busy }: { model: string; busy: bool
       const screen = document.documentElement.clientWidth;
       const edge = Math.min(screen, triggerRef.current!.closest('aside')?.getBoundingClientRect().right ?? screen);
       const width = Math.min(300, screen - 24);
-      setPlace({ up: r.top > 300 || r.top > window.innerHeight - r.bottom, left: Math.min(0, edge - 12 - width - r.left) });
+      setPlace({ up: r.top > 380 || r.top > window.innerHeight - r.bottom, left: Math.min(0, edge - 12 - width - r.left) });
     };
     measure();
     window.addEventListener('resize', measure);

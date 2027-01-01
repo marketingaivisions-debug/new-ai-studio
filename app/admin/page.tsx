@@ -1589,7 +1589,7 @@ function auditDetails(a: AuditRow) {
     const t = (v: unknown) => (typeof v === "number" ? v.toLocaleString() : "no limit");
     if ("enabled" in d) parts.push(d.enabled ? "On" : "Off");
     if ("custom" in d && !d.custom) parts.push("Back to everyone's limits");
-    else parts.push(`${t(d.window_tokens)} tokens a day, ${t(d.monthly_tokens)} a month`);
+    else parts.push(`${t(d.window_tokens)} tokens in one usage window, ${"weekly_tokens" in d ? `${t(d.weekly_tokens)} a week, ` : ""}${t(d.monthly_tokens)} a month`);
   } else if (a.action === "settings.plans") {
     parts.push(d.on ? "On" : "Off");
   } else if (a.action === "settings.plan") {

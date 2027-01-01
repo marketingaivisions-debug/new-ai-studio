@@ -1,29 +1,27 @@
 import { formatTokens, type CompanyAiStatus } from './company-ai';
 
 /**
- * The limit bars people see: how much of today's and this month's tokens is used, and when they start again.
+ * The limit bars people see: how much of the tokens for these hours, this week and this month is used, and when they start again.
  * The numbers come from the same counts the server refuses a build with (my_company_ai).
  */
 export interface LimitBar {
-  id: 'today' | 'month';
+  id: 'window' | 'week' | 'month';
   label: string;
   /** 0 to 100. Never 100 before the limit is really reached, and never 0 once something was used */
   percent: number;
   detail: string;
-  /** "Resets at 12:00 AM", or '' when it isn't known */
+  /** "Resets at 4:00 PM", "Resets Tue 2:30 AM", or '' when it isn't known */
   resets: string;
   /** Close to the limit, and at it */
   level: 'ok' | 'near' | 'full';
 }
 
-export type Usage = Pick<CompanyAiStatus, 'windowTokens' | 'monthlyTokens' | 'usedWindow' | 'usedMonth' | 'monthEnds'>;
+export type Usage = Pick<
+  CompanyAiStatus,
+  'windowTokens' | 'windowHours' | 'weeklyTokens' | 'monthlyTokens' | 'usedWindow' | 'usedWeek' | 'usedMonth' | 'windowEnds' | 'weekEnds' | 'monthEnds'
+>;
 
 const INDIA = 'Asia/Kolkata';
-const INDIA_MS = 5.5 * 3_600_000;
-const DAY_MS = 86_400_000;
-
-/** Daily tokens start again at midnight in India (company_ai_day_start) */
-export const nextDayStart = (now: number) => new Date((Math.floor((now + INDIA_MS) / DAY_MS) + 1) * DAY_MS - INDIA_MS);
 
 export function percentUsed(used: number, limit: number): number {
   if (used >= limit) return 100;
@@ -42,8 +40,12 @@ export function limitBars(u: Usage, now = Date.now(), zone?: string): LimitBar[]
     const percent = percentUsed(used, limit);
     bars.push({ id, label, percent, detail: `${formatTokens(used)} of ${formatTokens(limit)} tokens used`, resets, level: level(percent) });
   };
-  const time = nextDayStart(now).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone });
-  add('today', 'Daily limit', u.usedWindow, u.windowTokens, `Resets at ${time}`);
+  // The hours and the week begin with the first build in them, and there is nothing to reset before that
+  const resets = (at: string | null, text: (d: Date) => string) => (at && Date.parse(at) > now ? text(new Date(at)) : 'Starts with your next build');
+  const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone });
+  const over = (at: string | null) => !at || Date.parse(at) <= now;
+  add('window', `${u.windowHours}-hour limit`, over(u.windowEnds) ? 0 : u.usedWindow, u.windowTokens, resets(u.windowEnds, (d) => `Resets at ${time(d)}`));
+  add('week', 'Weekly limit', over(u.weekEnds) ? 0 : u.usedWeek, u.weeklyTokens, resets(u.weekEnds, (d) => `Resets ${d.toLocaleDateString('en-US', { weekday: 'short', timeZone: zone })} ${time(d)}`));
   const ends = u.monthEnds ? new Date(u.monthEnds) : null;
   add(
     'month',

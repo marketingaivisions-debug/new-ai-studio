@@ -274,11 +274,12 @@ export function useCompanyAi(fresh = false) {
   return { company, reload };
 }
 
-/** "120K of 500K tokens left today · 1.2M of 5M left this month", or that there's no limit */
+/** "120K of 1M tokens left in these 5 hours · 2M of 2.5M left this week · 1.2M of 5M left this month", or that there's no limit */
 export function companyUsageText(c: CompanyAiStatus | null): string {
   if (!c) return '';
   const parts: string[] = [];
-  if (c.windowTokens != null) parts.push(`${formatTokens(Math.max(0, c.windowTokens - c.usedWindow))} of ${formatTokens(c.windowTokens)} tokens left today`);
+  if (c.windowTokens != null) parts.push(`${formatTokens(Math.max(0, c.windowTokens - c.usedWindow))} of ${formatTokens(c.windowTokens)} tokens left in these ${c.windowHours} hours`);
+  if (c.weeklyTokens != null) parts.push(`${formatTokens(Math.max(0, c.weeklyTokens - c.usedWeek))} of ${formatTokens(c.weeklyTokens)} left this week`);
   if (c.monthlyTokens != null) parts.push(`${formatTokens(Math.max(0, c.monthlyTokens - c.usedMonth))} of ${formatTokens(c.monthlyTokens)} left this month`);
   const extras = companyExtrasText(c);
   if (extras) parts.push(extras.replace(/\.$/, ''));

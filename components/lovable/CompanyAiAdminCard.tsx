@@ -42,6 +42,7 @@ type Person = {
   custom: boolean;
   payg_allowed: boolean;
   payg_cap_usd?: number | null;
+  window_hours?: number;
 };
 
 type TierUse = { tier: 'core' | 'pro' | 'unknown'; requests: number; input: number; output: number; cost: number };
@@ -221,21 +222,21 @@ const TEAM_MONTH_PRESETS: [label: string, value: string][] = [
   ['No limit', ''],
 ];
 
-/** Round numbers the daily suggestion is picked from */
+/** Round numbers the 5-hour suggestion is picked from */
 const NICE_TOKENS = [1e4, 2e4, 2.5e4, 5e4, 1e5, 2e5, 2.5e5, 5e5, 1e6, 1.5e6, 2e6, 2.5e6, 5e6, 1e7, 2e7, 2.5e7, 5e7, 1e8, 2e8, 2.5e8, 5e8, 1e9, 2e9, 5e9];
 
-/** A sensible daily limit for a monthly one: about a third of the month, as a round number */
+/** A sensible 5-hour limit for a monthly one: about a fifth of the month, as a round number */
 function suggestWindow(month: number): number {
   let best = NICE_TOKENS[0];
-  for (const x of NICE_TOKENS) if (x <= month * 0.3) best = x;
+  for (const x of NICE_TOKENS) if (x <= month * 0.2) best = x;
   return best;
 }
 
 /**
- * Under a daily box: what the monthly limit means per day, a suggested daily limit with a button to use it, and a
- * warning when the daily limit is as big as the month (then it does nothing).
+ * Under a 5-hour box: what the monthly limit means per day, a suggested 5-hour limit with a button to use it, and a
+ * warning when the 5-hour limit is as big as the month (then it does nothing).
  */
-function WindowAdvice({ windowValue, monthValue, onUse, disabled }: { windowValue: string; monthValue: string; onUse: (v: string) => void; disabled?: boolean }) {
+function WindowAdvice({ windowValue, monthValue, onUse, disabled, every = '5-hour' }: { every?: '5-hour' | 'daily'; windowValue: string; monthValue: string; onUse: (v: string) => void; disabled?: boolean }) {
   const m = monthValue.trim() ? amount(monthValue) : null;
   if (!m) return null;
   const w = windowValue.trim() ? amount(windowValue) : null;
@@ -244,15 +245,15 @@ function WindowAdvice({ windowValue, monthValue, onUse, disabled }: { windowValu
   return (
     <div className="rounded-[8px] border border-[var(--lm-line)] px-10 py-8 text-[11px] leading-[16px] text-[var(--lm-ink-3)] space-y-4">
       <div>
-        A month has about 30 days, so {toInput(m)} a month is about {formatTokens(even)} a day if used evenly. Suggested daily limit: <span className="font-semibold text-[var(--lm-ink)]">{toInput(suggested)}</span> (about
-        a third of the month), so nobody uses the whole month in one day.
+        A month has about 30 days, so {toInput(m)} a month is about {formatTokens(even)} a day if used evenly. Suggested {every} limit: <span className="font-semibold text-[var(--lm-ink)]">{toInput(suggested)}</span> (about
+        a fifth of the month), so nobody uses the whole month at once.
       </div>
       {w !== null && w >= m ? (
         <div className="text-[var(--lm-danger-ink,#b91c1c)]">
-          {w > m ? 'The daily limit is bigger than the month, which isn’t allowed.' : 'The daily limit equals the month, so it does nothing.'}
+          {w > m ? `The ${every} limit is bigger than the month, which isn’t allowed.` : `The ${every} limit equals the month, so it does nothing.`}
         </div>
       ) : w === null ? (
-        <div>With no daily limit, a person can use the whole month at once.</div>
+        <div>With no {every} limit, a person can use the whole month at once.</div>
       ) : null}
       {w !== suggested && (
         <button
@@ -425,7 +426,7 @@ export default function CompanyAiAdminCard() {
       return false;
     }
     if (w !== null && m !== null && w > m) {
-      toast.error(`The daily limit (${toInput(w)}) can't be bigger than the monthly limit (${toInput(m)}). Try ${toInput(suggestWindow(m))}.`);
+      toast.error(`The 5-hour limit (${toInput(w)}) can't be bigger than the monthly limit (${toInput(m)}). Try ${toInput(suggestWindow(m))}.`);
       return false;
     }
     return [w, m];
@@ -517,8 +518,8 @@ export default function CompanyAiAdminCard() {
   const downloadCsv = () => {
     if (!status) return;
     const header = [
-      'Email', 'Name', 'Role', 'Access', 'Tokens today', 'Tokens this month (included)', 'Pay-per-use tokens this month',
-      'Billed this month ($)', 'Cost to company this month ($)', 'Owes ($)', 'Builds this month', 'daily limit', 'Monthly limit',
+      'Email', 'Name', 'Role', 'Access', 'Tokens in the current window', 'Tokens this month (included)', 'Pay-per-use tokens this month',
+      'Billed this month ($)', 'Cost to company this month ($)', 'Owes ($)', 'Builds this month', '5-hour limit', 'Monthly limit',
       'Own limits', 'Pay-per-use allowed', 'Credit limit ($)', 'Last used',
     ];
     const rows = status.people.map((p) => [
@@ -717,12 +718,12 @@ export default function CompanyAiAdminCard() {
         <p className={note}>
           Every person gets these, unless you give them their own under People. Tokens are the pieces of text the AI reads
           and writes; 1 million is roughly a long book, and a typical request uses 15K–40K. What the AI had read
-          just before counts for a tenth. The daily limit starts again at midnight (India time). The monthly limit resets on the 1st (UTC). Super Admins have
+          just before counts for a tenth. The 5-hour limit starts with a person’s first build and starts again when the hours are over. People on a plan have the limits of that plan instead. The monthly limit resets on the 1st (UTC). Super Admins have
           no limit. A build that starts within the limit is allowed to finish.
         </p>
         <div className="grid gap-18 md:grid-cols-2">
           <div className="space-y-8">
-            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="window-limit">Each day, per person</label>
+            <label className="text-[13px] font-medium text-[var(--lm-ink)]" htmlFor="window-limit">Every 5 hours, per person</label>
             <input id="window-limit" value={windowInput} onChange={(e) => setWindowInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
             <LimitHint value={windowInput} saved={status.window_tokens} />
             <Presets presets={DAY_PRESETS} value={windowInput} onPick={setWindowInput} />
@@ -765,7 +766,7 @@ export default function CompanyAiAdminCard() {
             <input id="team-window" value={teamWindowInput} onChange={(e) => setTeamWindowInput(e.target.value)} placeholder="No limit" className={`${field} w-full`} />
             <LimitHint value={teamWindowInput} saved={status.team_window_tokens ?? null} />
             <Presets presets={TEAM_WINDOW_PRESETS} value={teamWindowInput} onPick={setTeamWindowInput} />
-            <WindowAdvice windowValue={teamWindowInput} monthValue={teamMonthInput} onUse={setTeamWindowInput} />
+            <WindowAdvice every="daily" windowValue={teamWindowInput} monthValue={teamMonthInput} onUse={setTeamWindowInput} />
             <Meter used={n(status.tokens_window)} limit={status.team_window_tokens} />
             <div className="text-[11px] text-[var(--lm-ink-3)]">
               Used now: {formatTokens(n(status.tokens_window))}
@@ -1032,7 +1033,7 @@ export default function CompanyAiAdminCard() {
                 <tr>
                   <th className="py-8 pr-12 font-medium">Person</th>
                   <th className="py-8 pr-12 font-medium">{COMPANY_AI_NAME}</th>
-                  <th className="py-8 pr-12 font-medium">Today</th>
+                  <th className="py-8 pr-12 font-medium">Now (5 hours)</th>
                   <th className="py-8 pr-12 font-medium">This month</th>
                   <th className="py-8 pr-12 font-medium">Cost to you</th>
                   {showPayg && <th className="py-8 pr-12 font-medium">Pay-per-use</th>}
@@ -1101,13 +1102,13 @@ export default function CompanyAiAdminCard() {
                             )}
                             {!editCustom && (
                               <div className="text-[12px] text-[var(--lm-ink-3)]">
-                                Uses the limits for each person. Pick a number or type one below to give this person their own.
+                                Uses the limits for each person. Pick a number or type one below to give this person their own, in place of their plan’s 5-hour, weekly and monthly limits. To set a weekly limit as well, open their account.
                               </div>
                             )}
                             <div className="grid gap-12 md:grid-cols-2">
                               <div className="space-y-6">
-                                <div className="text-[12px] text-[var(--lm-ink-3)]">Each day (empty = no limit)</div>
-                                <input value={editWindow} onChange={(e) => { setEditWindow(e.target.value); setEditCustom(true); }} className={`${field} w-full`} aria-label="Limit for each day" />
+                                <div className="text-[12px] text-[var(--lm-ink-3)]">Every {p.window_hours ?? 5} hours (empty = no limit)</div>
+                                <input value={editWindow} onChange={(e) => { setEditWindow(e.target.value); setEditCustom(true); }} className={`${field} w-full`} aria-label="Limit for one usage window" />
                                 {editCustom && <LimitHint value={editWindow} saved={p.custom ? p.window_tokens : undefined} />}
                                 <Presets presets={DAY_PRESETS} value={editWindow} onPick={(v) => { setEditWindow(v); setEditCustom(true); }} />
                                 {editCustom && <WindowAdvice windowValue={editWindow} monthValue={editMonth} onUse={(v) => { setEditWindow(v); setEditCustom(true); }} />}

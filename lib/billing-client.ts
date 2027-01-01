@@ -40,6 +40,10 @@ export interface MyPlan {
     window_hours: number;
     monthly_tokens: number | null;
     used_window: number;
+    weekly_tokens: number | null;
+    used_week: number;
+    window_ends: string | null;
+    week_ends: string | null;
     used_month: number;
     month_ends: string;
     extra_tokens: number;

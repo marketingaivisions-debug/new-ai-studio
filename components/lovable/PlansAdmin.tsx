@@ -50,6 +50,8 @@ interface Person {
   window_hours: number;
   custom: boolean;
   used_window: number;
+  weekly_tokens: number | null;
+  used_week: number;
   used_month: number;
   extra_tokens: number;
 }
@@ -205,14 +207,14 @@ const tokenText = (n: number | null) => (n === null ? "" : n.toLocaleString("en-
 function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void }) {
   const start = () => ({
     name: plan.name, tagline: plan.tagline, month: rupeeText(plan.price_month), quarter: rupeeText(plan.price_quarter), half: rupeeText(plan.price_half), year: rupeeText(plan.price_year),
-    monthly: tokenText(plan.monthly_tokens), window: tokenText(plan.window_tokens),
+    monthly: tokenText(plan.monthly_tokens), weekly: tokenText(plan.weekly_tokens), window: tokenText(plan.window_tokens), hours: String(plan.window_hours),
     extra: rupeeText(plan.extra_month), extraYear: rupeeText(plan.extra_year), own_ai: plan.own_ai, all_connectors: plan.all_connectors,
     popular: plan.popular, perks: plan.year_perks.join("\n"),
   });
   const [f, setF] = useState(start);
   const [open, setOpen] = useState(false);
   const { busy, run } = useRun();
-  const text = (k: "name" | "tagline" | "month" | "quarter" | "half" | "year" | "monthly" | "window" | "extra" | "extraYear", label: string, placeholder = "", tip?: string) => (
+  const text = (k: "name" | "tagline" | "month" | "quarter" | "half" | "year" | "monthly" | "weekly" | "window" | "hours" | "extra" | "extraYear", label: string, placeholder = "", tip?: string) => (
     <Field label={label} tip={tip}>{(id) => <TextInput id={id} value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>
   );
   const tick = (k: "own_ai" | "all_connectors" | "popular", label: string) => (
@@ -224,12 +226,15 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
     e.preventDefault();
     const monthly = tokens(f.monthly);
     const win = tokens(f.window);
+    const week = tokens(f.weekly);
+    const hours = Number(f.hours);
     const prices = [f.month, f.quarter, f.half, f.year, f.extra, f.extraYear].map(paise);
-    if (monthly === undefined || win === undefined) return void toast.error("Write tokens as a number, like 5,000,000 or 5M.");
+    if (!Number.isInteger(hours) || hours < 1 || hours > 168) return void toast.error("Write the hours as a whole number from 1 to 168, like 5 or 8.");
+    if (monthly === undefined || win === undefined || week === undefined) return void toast.error("Write tokens as a number, like 5,000,000 or 5M.");
     if (prices.some((x) => !Number.isFinite(x))) return void toast.error("Write prices as a number, like 1000.");
     const ok = await run("save", () => rpc("admin_save_plan", {
       p_plan: {
-        id: plan.id, name: f.name, tagline: f.tagline, price_month: prices[0], price_quarter: prices[1], price_half: prices[2], price_year: prices[3], monthly_tokens: monthly, window_tokens: win,
+        id: plan.id, name: f.name, tagline: f.tagline, price_month: prices[0], price_quarter: prices[1], price_half: prices[2], price_year: prices[3], monthly_tokens: monthly, weekly_tokens: week, window_tokens: win, window_hours: hours, window_hours_year: hours,
         extra_month: prices[4], extra_year: prices[5], own_ai: f.own_ai, all_connectors: f.all_connectors,
         tiers: plan.tiers, popular: f.popular, year_perks: f.perks.split("\n").map((x) => x.trim()).filter(Boolean),
       },
@@ -240,7 +245,7 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
   return (
     <Card
       title={plan.name}
-      sub={`${prices.join(" · ") || "Free, given by an admin"} · ${plan.monthly_tokens ? formatTokens(plan.monthly_tokens) : "Unlimited"} tokens a month · ${plan.window_tokens ? `${formatTokens(plan.window_tokens)} a day` : "no daily limit"}`}
+      sub={`${prices.join(" · ") || "Free, given by an admin"} · ${plan.monthly_tokens ? formatTokens(plan.monthly_tokens) : "Unlimited"} tokens a month · ${plan.weekly_tokens ? `${formatTokens(plan.weekly_tokens)} a week` : "no weekly limit"} · ${plan.window_tokens ? `${formatTokens(plan.window_tokens)} per ${plan.window_hours} hours` : "no hourly limit"}`}
       action={
         <button type="button" className="lm-btn lm-btn-outline" aria-expanded={open} onClick={() => (setF(start()), setOpen(!open))}>{open ? "Close" : "Edit"}</button>
       }
@@ -256,7 +261,9 @@ function PlanEditor({ plan, onSaved }: { plan: AdminPlan; onSaved: () => void })
           )}
           <div className="grid gap-14 sm:grid-cols-2">
             {text("monthly", "Tokens a month", "No limit", "How much AI one person can use in a month. Write it like 5M or 5,000,000. A typical request uses 15,000 to 40,000 tokens.")}
-            {text("window", "Tokens a day", "No daily limit", "Keeps someone from using the whole month in one day. It starts again at midnight, India time.")}
+            {text("weekly", "Tokens a week", "No weekly limit", "Keeps someone from using the whole month in a few days. Their week starts with their first build and lasts 7 days.")}
+            {text("window", "Tokens in one usage window", "No hourly limit", "The short limit, like 1M for every 5 hours. It starts with their first build and starts again when the hours are over.")}
+            {text("hours", "Hours in one usage window", "5", "How long the short limit lasts, for example 5 or 8 hours.")}
             {text("extra", "1 million extra tokens (₹)", "", "What people pay when they need more than their plan includes. Extra tokens don’t expire.")}
             {text("extraYear", "1 million extra tokens on yearly (₹)", "", "The price of extra tokens for people who pay for the plan by the year.")}
           </div>
@@ -377,7 +384,8 @@ function People({ plans, data, onChanged }: { plans: AdminPlan[]; data: Overview
               <th className="py-8 pr-10 w-24"><input type="checkbox" aria-label="Choose everyone shown" checked={all} onChange={() => setPicked(all ? new Set() : new Set(people!.map((p) => p.id)))} /></th>
               <th className="py-8 pr-12 font-medium">Customer</th>
               <th className="py-8 pr-12 font-medium">Plan</th>
-              <th className="py-8 pr-12 font-medium">Today</th>
+              <th className="py-8 pr-12 font-medium">Now</th>
+              <th className="py-8 pr-12 font-medium">This week</th>
               <th className="py-8 pr-12 font-medium">This month</th>
               <th className="py-8 font-medium">Extra tokens</th>
             </tr>
@@ -395,7 +403,8 @@ function People({ plans, data, onChanged }: { plans: AdminPlan[]; data: Overview
                     {untilText(p)}
                   </div>
                 </td>
-                <td className="py-10 pr-12 tabular-nums">{p.window_tokens ? `${formatTokens(p.used_window)} of ${formatTokens(p.window_tokens)}` : "No limit"}<div className="text-[12px] text-[var(--lm-ink-3)]">{p.custom ? "Own limits" : ""}</div></td>
+                <td className="py-10 pr-12 tabular-nums">{p.window_tokens ? `${formatTokens(p.used_window)} of ${formatTokens(p.window_tokens)}` : "No limit"}<div className="text-[12px] text-[var(--lm-ink-3)]">{[p.window_tokens ? `per ${p.window_hours} hours` : "", p.custom ? "own limits" : ""].filter(Boolean).join(", ")}</div></td>
+                <td className="py-10 pr-12 tabular-nums">{p.weekly_tokens ? `${formatTokens(p.used_week)} of ${formatTokens(p.weekly_tokens)}` : "No limit"}</td>
                 <td className="py-10 pr-12 tabular-nums">{p.monthly_tokens ? `${formatTokens(p.used_month)} of ${formatTokens(p.monthly_tokens)}` : formatTokens(p.used_month)}</td>
                 <td className="py-10 tabular-nums">{p.extra_tokens ? formatTokens(p.extra_tokens) : "None"}</td>
               </tr>
@@ -412,12 +421,13 @@ function People({ plans, data, onChanged }: { plans: AdminPlan[]; data: Overview
   );
 }
 
-export function ChangePeople({ what, people, plans, onClose, onDone }: { what: "plan" | "limits" | "tokens"; people: Pick<Person, "id" | "email" | "full_name" | "plan_id" | "window_tokens" | "window_hours" | "monthly_tokens">[]; plans: Pick<Plan, "id" | "name">[]; onClose: () => void; onDone: () => void }) {
+export function ChangePeople({ what, people, plans, onClose, onDone }: { what: "plan" | "limits" | "tokens"; people: Pick<Person, "id" | "email" | "full_name" | "plan_id" | "window_tokens" | "window_hours" | "weekly_tokens" | "monthly_tokens">[]; plans: Pick<Plan, "id" | "name">[]; onClose: () => void; onDone: () => void }) {
   const first = people[0];
   const [plan, setPlan] = useState(first.plan_id ?? plans[0].id);
   const [until, setUntil] = useState("");
   const [own, setOwn] = useState(true);
   const [win, setWin] = useState(tokenText(first.window_tokens));
+  const [week, setWeek] = useState(tokenText(first.weekly_tokens));
   const [month, setMonth] = useState(tokenText(first.monthly_tokens));
   const [millions, setMillions] = useState("1");
   const [note, setNote] = useState("");
@@ -431,9 +441,10 @@ export function ChangePeople({ what, people, plans, onClose, onDone }: { what: "
       ok = await run("save", () => rpc("admin_set_people_plan", { p_users: ids, p_plan: plan || null, p_period: "month", p_until: until ? new Date(`${until}T23:59:59+05:30`).toISOString() : null }), `Plan changed for ${who}.`);
     } else if (what === "limits") {
       const w = tokens(win);
+      const k = tokens(week);
       const m = tokens(month);
-      if (own && (w === undefined || m === undefined)) return void toast.error("Write tokens as a number, like 500,000 or 500K.");
-      ok = await run("save", () => rpc("admin_set_people_limits", own ? { p_users: ids, p_custom: true, p_window_tokens: w, p_monthly_tokens: m } : { p_users: ids, p_custom: false }), `Token limits changed for ${who}.`);
+      if (own && (w === undefined || k === undefined || m === undefined)) return void toast.error("Write tokens as a number, like 500,000 or 500K.");
+      ok = await run("save", () => rpc("admin_set_people_limits", own ? { p_users: ids, p_custom: true, p_window_tokens: w, p_weekly_tokens: k, p_monthly_tokens: m } : { p_users: ids, p_custom: false }), `Token limits changed for ${who}.`);
     } else {
       const n = Math.round(Number(millions) * 1_000_000);
       if (!Number.isFinite(n) || !n) return void toast.error("Write how many million tokens, like 1 or 0.5.");
@@ -466,7 +477,8 @@ export function ChangePeople({ what, people, plans, onClose, onDone }: { what: "
           </div>
           {own && (
             <>
-              <Field label="Tokens a day" hint="Write it like 500K. Empty means no daily limit.">{(id) => <TextInput id={id} value={win} placeholder="No daily limit" onChange={(e) => setWin(e.target.value)} />}</Field>
+              <Field label={people.length === 1 ? `Tokens for every ${first.window_hours} hours` : "Tokens in one usage window"} hint="Write it like 500K. Empty means no hourly limit. The hours are those of their plan.">{(id) => <TextInput id={id} value={win} placeholder="No hourly limit" onChange={(e) => setWin(e.target.value)} />}</Field>
+              <Field label="Tokens a week" hint="Write it like 2.5M. Empty means no weekly limit.">{(id) => <TextInput id={id} value={week} placeholder="No weekly limit" onChange={(e) => setWeek(e.target.value)} />}</Field>
               <Field label="Tokens a month" hint="Write it like 5M. Empty means no limit.">{(id) => <TextInput id={id} value={month} placeholder="No limit" onChange={(e) => setMonth(e.target.value)} />}</Field>
             </>
           )}

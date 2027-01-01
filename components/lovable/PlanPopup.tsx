@@ -84,6 +84,7 @@ function limitText(mine: MyPlan | null) {
   if (!mine) return 'You have used the tokens in your plan.';
   const u = mine.usage;
   if (u.monthly_tokens !== null && u.used_month >= u.monthly_tokens) return 'You have used all of this month’s tokens. Add more now, or wait until your next month starts.';
-  if (u.window_tokens !== null && u.used_window >= u.window_tokens) return 'You have used today’s tokens. Add more now, or carry on tomorrow: they start again at midnight (India time).';
+  if (u.weekly_tokens != null && u.used_week >= u.weekly_tokens) return 'You have used this week’s tokens. Add more now, or wait until your week starts again. Plan & billing shows when.';
+  if (u.window_tokens !== null && u.used_window >= u.window_tokens) return `You have used your tokens for these ${u.window_hours} hours. Add more now, or wait until they start again. Plan & billing shows when.`;
   return 'Extra tokens are used once your plan’s own tokens run out.';
 }

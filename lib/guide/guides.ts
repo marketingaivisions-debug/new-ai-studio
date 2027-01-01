@@ -556,7 +556,7 @@ export const GUIDES = {
     overview: 'Your plan, how many tokens you have used, and all payments with their GST invoices.',
     purpose: 'Know what you pay for, never stop in the middle of a project and have every invoice ready for your accountant.',
     steps: [
-      'Look at the bars to see what you used today and this month.',
+      'Look at the bars to see what you have used and when it starts again.',
       'To change plan, choose how often you pay and press Get.',
       'Pay on Razorpay’s own page. The plan starts right after.',
       'Add your GST number before you pay, so that it is on the invoice.',
@@ -566,25 +566,26 @@ export const GUIDES = {
   }),
   limits: guide({
     title: 'Usage limits',
-    overview: 'How much of your tokens you have used today and this month, and when they start again.',
+    overview: 'How much of your tokens you have used in these hours, this week and this month, and when they start again.',
     purpose: 'See it coming before you reach a limit, so that you can plan your work or add tokens in time.',
     steps: ['Look at the small ring beside the model name: it shows the limit you are closest to.', 'Press it to see every limit as a bar.', 'If a bar is nearly full, add tokens or wait until it resets.'],
-    example: 'The ring says 92%. You finish the contact page now and leave the big new section for tomorrow.',
+    example: 'The 5-hour bar says 92% and resets at 4:00 PM. You finish the contact page now and add the big new section after four.',
     tips: [
       'Blue means there is enough, amber means three quarters is used, and red means almost everything is.',
+      'The hours and the week start with your first build, not at a fixed time.',
       'The numbers are brought up to date after every build.',
       'Builds with your own AI don’t use these tokens. Your provider shows its own limits.',
     ],
   }),
   tokens: guide({
     title: 'Tokens',
-    overview: 'AI is measured in tokens: small pieces of text the AI reads and writes. Your plan gives you a number of them each day and each month.',
+    overview: 'AI is measured in tokens: small pieces of text the AI reads and writes. Your plan gives you a number of them each month, and some plans also for every few hours and each week.',
     purpose: 'Extra tokens let you keep building after your plan’s own are used up.',
     steps: ['Check how many you have left under your plan.', 'Choose how many million to add.', 'Pay on Razorpay’s page. They are added right after.'],
     example: 'It is the 25th and your month is used up. Add 1 million tokens and carry on today.',
     tips: [
       'Your plan’s own tokens are always used first. Extra ones don’t expire.',
-      'Daily tokens start again at midnight, India time.',
+      'The bars under your plan show when each limit starts again.',
       'Clear, small requests use fewer tokens than big, vague ones.',
       'Builds with your own AI don’t use your tokens.',
     ],
@@ -669,7 +670,7 @@ export const GUIDES = {
       'Turn on Free AI if you want to offer free builds as well.',
       'Under Models by role, untick models people shouldn’t use.',
     ],
-    example: 'A small agency keeps company AI on with a daily limit, and leaves the rest as it is.',
+    example: 'A small agency keeps company AI on with a 5-hour limit, and leaves the rest as it is.',
     tips: ['What each customer gets is decided by their plan, under Plans & payments.', 'Changes count from the next build.'],
   }),
   'admin-company-ai': guide({
@@ -678,11 +679,11 @@ export const GUIDES = {
     purpose: 'Give customers an AI that just works, with limits that keep your costs safe.',
     steps: [
       'Save your main key, and a backup key if you have one.',
-      'Set the limits for each person, per day and per month.',
+      'Set the limits for each person, for every 5 hours and per month.',
       'Set a monthly spend stop for the whole company.',
       'Turn it on, and watch use and cost under People.',
     ],
-    example: 'With 1.5M tokens a day and 5M a month for each person, one busy customer can’t spend everyone’s share.',
+    example: 'With 1M tokens for every 5 hours and 5M a month for each person, one busy customer can’t spend everyone’s share.',
     tips: [
       'The spend stop is your safety net: when it is reached, company AI stops for everyone until next month.',
       'Give one person more under People, instead of raising the limit for all.',

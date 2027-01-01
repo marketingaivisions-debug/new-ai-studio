@@ -33,19 +33,36 @@ export const COMPANY_AI_CAN = [
 export const isCompanyModel = (id: unknown): id is 'company/core' | 'company/pro' | 'company/deepseek' =>
   id === COMPANY_MODEL_ID || id === 'company/pro' || id === 'company/deepseek';
 
+/** One plan's limits, as people on it have them */
+export interface PlanLimit {
+  id: string;
+  name: string;
+  windowTokens: number | null;
+  windowHours: number;
+  weeklyTokens: number | null;
+  monthlyTokens: number | null;
+}
+
 /** What the signed-in person sees (GET /api/company-ai) */
 export interface CompanyAiStatus {
   available: boolean;
-  /** Tokens in a day (from midnight to midnight in India), and in a month, or null for no limit */
+  /** Tokens in one usage window (windowHours, from the first build in it), in a week and in a month, or null for no limit */
   windowTokens: number | null;
   windowHours: number;
+  weeklyTokens: number | null;
+  /** When the running window and week end; null when none is running: the next build starts one */
+  windowEnds: string | null;
+  weekEnds: string | null;
+  /** For Super Admins, who have no limit: the limits of each plan */
+  planLimits: PlanLimit[] | null;
   monthlyTokens: number | null;
   /** When this month of tokens ends and a new one begins */
   monthEnds: string | null;
   /** Extra tokens paid up front, used once a limit is reached; they don't expire */
   extraTokens: number;
-  /** Tokens used today and this month, not counting pay-per-use and extra tokens */
+  /** Tokens used in this window, this week and this month, not counting pay-per-use and extra tokens */
   usedWindow: number;
+  usedWeek: number;
   usedMonth: number;
   /** Whether this person may go past their limits and pay per use, and the price per million extra tokens */
   paygAllowed: boolean;
@@ -67,14 +84,19 @@ export function formatTokens(n: number): string {
   return String(Math.round(n));
 }
 
+const shortPeriod = (period: 'window' | 'week', hours?: number) => (period === 'week' ? 'this week' : `these ${hours ?? 5} hours`);
+/** "wait until Tue, 5 Jan, 4:00 pm (India time)" */
+const resetText = (at: string | null | undefined, words: string) =>
+  at ? `${words} ${new Date(at).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })} (India time)` : '';
+
 /** `plan`: the person's plan, whose limit it is; they can add tokens themselves */
-export const companyLimitMessage = (period: 'window' | 'month', name: string, limit: number | null | undefined, plan?: string | null, monthEnds?: string | null) =>
+export const companyLimitMessage = (period: 'window' | 'week' | 'month', name: string, limit: number | null | undefined, plan?: string | null, monthEnds?: string | null, short: { hours?: number; resetsAt?: string | null } = {}) =>
   plan
-    ? period === 'window'
-      ? `Token limit reached. You've used your ${limit ? formatTokens(limit) + ' ' : ''}tokens for today. Add tokens to keep building now, or carry on tomorrow: your daily tokens start again at midnight (India time).`
+    ? period !== 'month'
+      ? `Token limit reached. You've used your ${limit ? formatTokens(limit) + ' ' : ''}tokens for ${shortPeriod(period, short.hours)}. Add tokens to keep building now, or ${resetText(short.resetsAt, 'wait until') || 'try again later'}.`
       : `Token limit reached. You've used your ${limit ? formatTokens(limit) + ' ' : ''}tokens for this month. Add tokens to keep building now${monthEnds ? `, or wait until ${new Date(monthEnds).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}` : ''}.`
-  : period === 'window'
-    ? `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for today. They start again at midnight (India time). To keep building now, use your own AI, or ask your admin about pay-per-use or a higher limit.`
+  : period !== 'month'
+    ? `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for ${shortPeriod(period, short.hours)}. ${short.resetsAt ? `They ${resetText(short.resetsAt, 'start again')}. ` : ''}To keep building now, use your own AI, or ask your admin about pay-per-use or a higher limit.`
     : `You've used all ${limit ? formatTokens(limit) : 'your'} ${name} tokens for this month. They reset on the 1st (UTC). To keep building now, use your own AI, or ask your admin about pay-per-use or a higher limit.`;
 
 /** When the tokens everyone shares are used up: the company's daily or monthly pool */

@@ -40,8 +40,10 @@ export interface Plan {
   price_year: number;
   monthly_tokens: number | null;
   window_tokens: number | null;
+  /** In one usage window of window_hours, and in a week */
   window_hours: number;
   window_hours_year: number;
+  weekly_tokens: number | null;
   extra_month: number;
   extra_year: number;
   own_ai: boolean;
@@ -63,7 +65,7 @@ export function plansFor(plans: Plan[], now: PlanInfo | null): Plan[] {
   const free = now && !planOver(now) ? plans.find((p) => p.id === now.id && !p.for_sale) : undefined;
   if (!free) return sale;
   const adds = (p: Plan) =>
-    !atLeast(free.monthly_tokens, p.monthly_tokens) || !atLeast(free.window_tokens, p.window_tokens) || (p.own_ai && !free.own_ai) || (p.all_connectors && !free.all_connectors);
+    !atLeast(free.monthly_tokens, p.monthly_tokens) || !atLeast(free.window_tokens, p.window_tokens) || !atLeast(free.weekly_tokens, p.weekly_tokens) || (p.own_ai && !free.own_ai) || (p.all_connectors && !free.all_connectors);
   return [free, ...sale.filter(adds)];
 }
 

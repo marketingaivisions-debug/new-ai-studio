@@ -168,10 +168,21 @@ function Current({ mine }: { mine: MyPlan }) {
       {plan.state !== "none" && plan.state !== "ended" && (
         <div className="mt-18">
           <LimitBars
-            className="grid gap-16 sm:grid-cols-2"
-            usage={{ windowTokens: mine.usage.window_tokens, monthlyTokens: mine.usage.monthly_tokens, usedWindow: mine.usage.used_window, usedMonth: mine.usage.used_month, monthEnds: mine.usage.month_ends }}
+            className="grid gap-16 sm:grid-cols-[repeat(auto-fit,minmax(240px,1fr))]"
+            usage={{
+              windowTokens: mine.usage.window_tokens,
+              windowHours: mine.usage.window_hours,
+              weeklyTokens: mine.usage.weekly_tokens ?? null,
+              monthlyTokens: mine.usage.monthly_tokens,
+              usedWindow: mine.usage.used_window,
+              usedWeek: mine.usage.used_week ?? 0,
+              usedMonth: mine.usage.used_month,
+              windowEnds: mine.usage.window_ends ?? null,
+              weekEnds: mine.usage.week_ends ?? null,
+              monthEnds: mine.usage.month_ends,
+            }}
           />
-          {!mine.usage.window_tokens && <p className="mt-10 text-[12px] text-[var(--lm-ink-3)]">Your plan has no daily limit.</p>}
+          {!mine.usage.window_tokens && !mine.usage.weekly_tokens && <p className="mt-10 text-[12px] text-[var(--lm-ink-3)]">Your plan has no hourly or weekly limit.</p>}
         </div>
       )}
     </section>

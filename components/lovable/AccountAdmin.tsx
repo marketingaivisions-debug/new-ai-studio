@@ -46,7 +46,7 @@ interface Account {
   /** Null while plans are off */
   plan: PlanInfo | null;
   member: { plan_id: string; name: string; period: Period | null; until: string | null; source: "admin" | "razorpay"; cancel_at_end: boolean; renews: boolean } | null;
-  usage: { window_tokens: number | null; monthly_tokens: number | null; custom: boolean; window_hours: number; used_window: number; used_month: number; month_ends: string; extra_tokens: number };
+  usage: { window_tokens: number | null; monthly_tokens: number | null; custom: boolean; window_hours: number; used_window: number; weekly_tokens: number | null; used_week: number; window_ends: string | null; week_ends: string | null; used_month: number; month_ends: string; extra_tokens: number };
   /** Only what an admin changed */
   changes: Partial<Record<Feature, boolean>>;
   caps: Partial<Record<Cap, number>>;
@@ -73,6 +73,9 @@ const Box = ({ title, sub, action, children }: { title: string; sub?: React.Reac
     {children}
   </section>
 );
+
+/** "Tue, 5 Jan, 4:00 pm" in India */
+const moment = (iso: string) => new Date(iso).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
 function Use({ label, used, limit, note }: { label: string; used: number; limit: number | null; note?: string }) {
   const share = limit ? Math.min(100, (used / limit) * 100) : 0;
@@ -185,8 +188,9 @@ export default function AccountAdmin({
   ];
 
   const usage = (
-    <div className="mt-16 grid gap-18 sm:grid-cols-2">
-      <Use label="Today" used={a.usage.used_window} limit={a.usage.window_tokens} note="Starts again at midnight (India time)" />
+    <div className="mt-16 grid gap-18 sm:grid-cols-3">
+      <Use label={`These ${a.usage.window_hours} hours`} used={a.usage.used_window} limit={a.usage.window_tokens} note={a.usage.window_ends ? `Starts again ${moment(a.usage.window_ends)}` : 'Starts with their next build'} />
+      <Use label="This week" used={a.usage.used_week} limit={a.usage.weekly_tokens} note={a.usage.week_ends ? `Starts again ${moment(a.usage.week_ends)}` : 'Starts with their next build'} />
       <Use label="This month" used={a.usage.used_month} limit={a.usage.monthly_tokens} note={`A new month starts ${day(a.usage.month_ends)}`} />
     </div>
   );
@@ -363,7 +367,7 @@ export default function AccountAdmin({
         {dialog && (
           <ChangePeople
             what={dialog}
-            people={[{ id, email: p.email, full_name: p.full_name, plan_id: a.member?.plan_id ?? null, window_tokens: a.usage.window_tokens, window_hours: a.usage.window_hours, monthly_tokens: a.usage.monthly_tokens }]}
+            people={[{ id, email: p.email, full_name: p.full_name, plan_id: a.member?.plan_id ?? null, window_tokens: a.usage.window_tokens, window_hours: a.usage.window_hours, weekly_tokens: a.usage.weekly_tokens, monthly_tokens: a.usage.monthly_tokens }]}
             plans={plans}
             onClose={() => setDialog(null)}
             onDone={() => {
