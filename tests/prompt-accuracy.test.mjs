@@ -124,4 +124,13 @@ assert.deepEqual(await t.withoutDeadPhotos({ 'a.jsx': photo('1-dead') }), {}, 'n
 globalThis.fetch = web;
 assert.ok(/no website in this project yet/.test(t.newAppSystem({ hideNames: false, copying: false })));
 
+// ---------- what the live test of 2027-01-01 showed: "The change is made." and nothing had changed
+const noCode = (a, q) => t.answerWithoutCode(a, q);
+assert.equal(noCode('<plan>Green charts and icon.</plan>', 'make the charts green'), '');
+assert.equal(noCode('<explanation>The charts are now green.</explanation>', 'make the charts green'), '');
+assert.equal(noCode('I updated the icon.', 'make the icon green'), '');
+assert.equal(noCode('<explanation>You are welcome!</explanation>', 'thank you'), 'You are welcome!');
+assert.equal(noCode('Your site has 12 sections.', 'how many sections does it have?'), 'Your site has 12 sections.');
+assert.ok(t.colourMap({ 'public/favicon.svg': '<svg><rect fill="#4F46E5"/></svg>' }).includes('public/favicon.svg: '), 'the tab icon gets the new colour too');
+
 console.log('prompt accuracy: ok');

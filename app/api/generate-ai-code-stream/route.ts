@@ -10,7 +10,7 @@ import { EDIT_RULES, editContext, type EditContext } from '@/lib/ai/edit-context
 import { isStudioFile, projectPath } from '@/lib/ai/app-files';
 import { describeAnthropicError } from '@/lib/ai/anthropic-errors';
 import { finishEdits, leanMessages, leanProject, leanStream, ownKeyLimits, REPAIR_SYSTEM, type LeanProject } from '@/lib/ai/lean-build';
-import { isIgnoredFile, withoutInlineData, withoutPictures } from '@/lib/ai/lean-context';
+import { filesText, isIgnoredFile, TAB_ICON, withoutInlineData, withoutPictures } from '@/lib/ai/lean-context';
 import { codeMistakes, withoutDeadPhotos } from '@/lib/ai/code-check';
 import { applyEdits, withoutUnfinished } from '@/lib/ai/diff-edits';
 import type { ConversationMessage, ConversationEdit } from '@/types/conversation';
@@ -21,7 +21,7 @@ import { apiChatModel, apiEnvForRequest } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
 import { hideProviderNames } from '@/lib/ai/brand';
-import { checkInput, CHECK_SYSTEM, filesIn, missingFiles, mustHaves, needsCheck, readCheck, repairFiles, repairInput, stillMissing, unusedParts, wholeRequest, withFiles, wroteNothing, WRITE_IT } from '@/lib/ai/requirements';
+import { answerWithoutCode, checkInput, CHECK_SYSTEM, filesIn, missingFiles, mustHaves, needsCheck, OPEN_FIRST, readCheck, repairFiles, repairInput, stillMissing, unusedParts, wholeRequest, withFiles, wroteNothing, WRITE_IT } from '@/lib/ai/requirements';
 import { isCopyRequest, newAppSystem } from '@/lib/ai/new-app';
 import { cleanBrief, DESIGN_QUALITY_RULES, POLISH_EDIT_SYSTEM, POLISH_SYSTEM, polishEditInput, shouldPolish, withBrief } from '@/lib/ai/prompt-polish';
 import { freeChatModel } from '@/lib/ai/free-ai-server';
@@ -392,12 +392,12 @@ export async function POST(request: NextRequest) {
               const content = typeof file === 'string' ? file : file?.content;
               if (typeof content === 'string' && !isIgnoredFile(p) && !isStudioFile(p)) readable[p] = content;
             }
-            // These two are not in the file cache
+            // These are not in the file cache
             const provider = me.sandboxId && me.sandboxId === context?.sandboxId ? sandboxManager.getProvider(who.owner) : null;
-            for (const p of ['index.html', 'package.json']) {
+            for (const p of ['index.html', 'package.json', TAB_ICON]) {
               if (readable[p] === undefined && provider) {
                 const content = await provider.readFile(p).catch(() => '');
-                if (content) readable[p] = content;
+                if (content && (p !== TAB_ICON || content.length < 8_000)) readable[p] = content;
               }
             }
             // The files changed last, newest first
@@ -1256,7 +1256,7 @@ Write every file the change needs, each one complete.`
         if (!generatedCode.trim()) throw new Error('The AI sent an empty answer, so nothing was changed. Send your message again, or choose another model.');
 
         /** One more answer from the same AI, not shown while it is written */
-        const answerOnce = async (messages: any[], { max, minutes }: { max?: number; minutes: number }): Promise<string> => {
+        const answerOnce = async (messages: any[], { max, minutes, open }: { max?: number; minutes: number; open?: LeanProject }): Promise<string> => {
           const until = Date.now() + minutes * 60_000;
           let failed: unknown;
           const parts = subscription
@@ -1273,6 +1273,7 @@ Write every file the change needs, each one complete.`
               : leanStream({
                   model: streamOptions.model,
                   messages,
+                  ...(open ? { project: open, seen } : {}),
                   onError: (error) => (failed = error),
                   own: ownLimits ?? (apiChat ? undefined : { maxOutput: 32_000, maxFiles: 0, maxChars: 0 }),
                 });
@@ -1294,16 +1295,27 @@ Write every file the change needs, each one complete.`
 
         // An answer that only says something was done changes nothing: ask once more for the code itself
         if (apiFailure.error === undefined && !morphFastApplyEnabled && wroteNothing(generatedCode)) {
-          console.warn('[generate-ai-code-stream] No code in the answer; asking for it once more');
+          console.warn('[generate-ai-code-stream] No code in the answer; asking for it once more. It said:', generatedCode.slice(0, 300));
           await sendProgress({ type: 'status', message: 'Writing the code...', step: 'think' });
           try {
-            const again = await answerOnce([...streamOptions.messages, { role: 'assistant', content: generatedCode.slice(0, 4000) }, { role: 'user', content: WRITE_IT }], { minutes: 5 });
+            // It keeps the files it opened the first time, and can open more: without that it can't write the change
+            const opened = project ? [...seen].filter((p) => !project!.shown.includes(p) && p in project!.files) : [];
+            const all = streamOptions.messages;
+            const asked = opened.length ? [...all.slice(0, -1), { role: 'user', content: filesText(project!.files, opened) }, all[all.length - 1]] : all;
+            const again = await answerOnce([...asked, { role: 'assistant', content: generatedCode.slice(0, 4000) }, { role: 'user', content: WRITE_IT + (project && !ownLimits ? OPEN_FIRST : '') }], { minutes: 5, open: project ?? undefined });
             if (again.trim()) {
               generatedCode = again;
               conversationalBuffer = '';
             }
           } catch (error) {
             console.warn('[generate-ai-code-stream] No code the second time either:', (error as Error)?.message);
+          }
+          // Never "The change is made" when nothing changed
+          if (isEdit && wroteNothing(generatedCode)) {
+            const said = answerWithoutCode(generatedCode, prompt);
+            console.warn('[generate-ai-code-stream] Nothing was changed. It said:', generatedCode.slice(0, 300));
+            if (!said) throw new Error('Nothing was changed this time: the AI did not write the change. Your app is as it was. Send your message again, and name the part you mean, for example the chart or the header.');
+            generatedCode = `<explanation>${said}</explanation>`;
           }
         }
 

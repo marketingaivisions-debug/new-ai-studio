@@ -37,7 +37,7 @@ const raw = {
   ...Object.fromEntries(['Pricing', 'Footer', 'Header', 'Gallery', 'Team', 'Faq', 'Contact', 'Blog', 'Services', 'Reviews'].map((n) => [`src/components/${n}.jsx`, big(n)])),
 };
 for (const p of ['package-lock.json', 'bun.lockb', 'yarn.lock', 'pnpm-lock.yaml', 'node_modules/x/y.js', '.git/HEAD', 'dist/a.js', 'build/a.js', '.next/x', 'a.svg', 'a.PNG', 'a.jpeg', 'a.webp', 'a.ico', 'f.woff2', 'f.ttf']) assert.ok(t.isIgnoredFile(p), p);
-for (const p of ['src/App.jsx', 'src/builder/x.js', 'package.json']) assert.ok(!t.isIgnoredFile(p), p);
+for (const p of ['src/App.jsx', 'src/builder/x.js', 'package.json', 'public/favicon.svg']) assert.ok(!t.isIgnoredFile(p), p);
 const files = Object.fromEntries(Object.entries(raw).filter(([p]) => !t.isIgnoredFile(p)));
 
 const pick = (q, recent = []) => t.leanProject(files, q, recent).shown;

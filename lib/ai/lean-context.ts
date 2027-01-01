@@ -9,7 +9,9 @@
 /** Never sent: lock files, installed packages, built files, pictures and fonts */
 const IGNORED_DIR = /(^|\/)(node_modules|\.git|dist|build|\.next)\//;
 const IGNORED_FILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$|\.(svg|png|jpe?g|webp|gif|avif|ico|woff2?|ttf|otf|eot|mp[34]|webm|pdf|zip)$/i;
-export const isIgnoredFile = (path: string) => IGNORED_DIR.test(path) || IGNORED_FILE.test(path);
+/** The browser tab icon the AI draws itself: a few lines of text with the app's colour in it */
+export const TAB_ICON = 'public/favicon.svg';
+export const isIgnoredFile = (path: string) => path !== TAB_ICON && (IGNORED_DIR.test(path) || IGNORED_FILE.test(path));
 
 export const MAX_RELEVANT_FILES = 5;
 const MIN_RELEVANT_FILES = 2;

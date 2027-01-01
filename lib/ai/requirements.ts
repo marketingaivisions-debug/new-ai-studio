@@ -155,7 +155,7 @@ export const LOOK_REQUEST = /\bcolou?rs?\b|\btheme|\bpalette|\bdark mode|\blight
 /** Where each colour is used, so a new colour reaches every file and not only those that were read */
 export function colourMap(files: Files): string {
   const lines = Object.entries(files)
-    .filter(([p]) => /\.(jsx?|tsx?|css|html)$/.test(p))
+    .filter(([p]) => /\.(jsx?|tsx?|css|html|svg)$/.test(p))
     .map(([p, code]) => [p, coloursOf(code)])
     .filter(([, c]) => c)
     .map(([p, c]) => `${p}: ${c}`);
@@ -286,6 +286,21 @@ export function repairFiles(files: Files, problems: string[], maxChars = 60_000)
 
 /** An answer to a change that holds no change at all, though it wasn't a question either */
 export const wroteNothing = (answer: string) => !/<(file|edit|package|packages|question|connect)\b/.test(answer);
+
+/** Added to WRITE_IT for a change, where files can still be opened */
+export const OPEN_FIRST = ' If you need a file you were not given, open it first.';
+
+/**
+ * What to tell the person when a change came back without any code, also the second time; '' when it may not be passed
+ * off as an answer. Seen live on 2027-01-01: "The change is made." while nothing had changed.
+ */
+export function answerWithoutCode(answer: string, request: string): string {
+  const said = (answer.match(/<explanation>([\s\S]*?)(?:<\/explanation>|$)/)?.[1] ?? answer.replace(/<plan>[\s\S]*?(?:<\/plan>|$)/g, '').replace(/<[^>]*>/g, '')).trim();
+  if (/[?？]/.test(request)) return said;
+  // Without a question, only what the AI put there as its answer counts, and never a claim that it changed something
+  const claims = /\b(changed|updated|added|made|replaced|removed|fixed|applied|created|switched|done|now)\b/i;
+  return /<explanation>/.test(answer) && !claims.test(said) ? said : '';
+}
 
 /** What the reply says when something could not be put right */
 export function stillMissing(problems: string[]): string {
