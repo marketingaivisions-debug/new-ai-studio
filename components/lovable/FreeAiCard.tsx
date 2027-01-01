@@ -3,7 +3,8 @@
 import { Check, Gift } from 'lucide-react';
 import { FREE_MODEL_ID } from '@/lib/ai/free-ai';
 import { COMPANY_AI_BY, COMPANY_AI_CAN, COMPANY_MODEL_ID, COMPANY_PRO_MODEL_ID, companyModelName, isCompanyModel } from '@/lib/ai/company-ai';
-import { companyUsageText, freeUsageText, modelAllowed, useCompanyAi, useFreeAi, type AiAccessInfo } from './useAiConfig';
+import { CompanyLimits } from './UsageLimits';
+import { freeUsageText, modelAllowed, useCompanyAi, useFreeAi, type AiAccessInfo } from './useAiConfig';
 
 /**
  * Free AI on the AI page: free builds every day with free models on the company's OpenRouter key, when an
@@ -68,7 +69,9 @@ export function CoreAiCard({ access, model, onModelChange }: { access: AiAccessI
             ))}
           </ul>
           <div className="text-[13px] text-[var(--lm-ink-2)]">{planName ? `Included in your ${planName} plan.` : 'Free to use.'} No account or key needed.</div>
-          <div className="text-[13px] text-[var(--lm-ink-3)] mt-6">{companyUsageText(company)}</div>
+          <div className="mt-14 max-w-[360px]">
+            <CompanyLimits company={company} />
+          </div>
         </div>
       </div>
       <button type="button" onClick={() => onModelChange(COMPANY_MODEL_ID)} disabled={chosen} className={`lm-btn ${chosen ? 'lm-btn-ghost' : 'lm-btn-dark'} !h-30 !px-12 !text-[13px] shrink-0`}>

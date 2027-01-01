@@ -564,6 +564,18 @@ export const GUIDES = {
     example: 'You are on Core and need your own AI and every connector. Choose Pro, pay, and both are open a moment later.',
     tips: ['Plans renew by themselves. You can cancel here at any time and keep the plan until it ends.', 'Paying yearly costs less per month.', 'Your projects stay safe, also without a plan.'],
   }),
+  limits: guide({
+    title: 'Usage limits',
+    overview: 'How much of your tokens you have used today and this month, and when they start again.',
+    purpose: 'See it coming before you reach a limit, so that you can plan your work or add tokens in time.',
+    steps: ['Look at the small ring beside the model name: it shows the limit you are closest to.', 'Press it to see every limit as a bar.', 'If a bar is nearly full, add tokens or wait until it resets.'],
+    example: 'The ring says 92%. You finish the contact page now and leave the big new section for tomorrow.',
+    tips: [
+      'Blue means there is enough, amber means three quarters is used, and red means almost everything is.',
+      'The numbers are brought up to date after every build.',
+      'Builds with your own AI don’t use these tokens. Your provider shows its own limits.',
+    ],
+  }),
   tokens: guide({
     title: 'Tokens',
     overview: 'AI is measured in tokens: small pieces of text the AI reads and writes. Your plan gives you a number of them each day and each month.',

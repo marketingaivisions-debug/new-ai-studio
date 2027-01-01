@@ -6,6 +6,7 @@ import { ArrowUp, ChevronRight, ImagePlus, Images, Link2, ListPlus, Loader2, Mou
 import { toast } from 'sonner';
 import { imageDataUrl, IMAGE_TYPES, MAX_PROMPT_IMAGES, shrinkImage, type PromptImage } from '@/lib/ai/prompt-images';
 import ModelPicker from './ModelPicker';
+import UsageButton from './UsageLimits';
 
 type Recognition = { start: () => void; stop: () => void; abort: () => void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; lang: string; continuous: boolean; interimResults: boolean };
 const speechApi = (): (new () => Recognition) | null =>
@@ -400,6 +401,7 @@ export default function PromptComposer({
             </div>
           )}
           {model && onModelChange && <ModelPicker value={model} onChange={onModelChange} />}
+          {model && <UsageButton model={model} busy={busy} />}
           {visual && (
             <button
               type="button"

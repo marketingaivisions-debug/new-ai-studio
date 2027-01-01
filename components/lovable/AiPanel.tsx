@@ -18,7 +18,8 @@ import SubscriptionSettings from './SubscriptionSettings';
 import WorkspaceAiCard from './WorkspaceAiCard';
 import PlanAccountActions, { planKindOf } from './PlanAccountActions';
 import { openPlanPopup } from '@/lib/billing-client';
-import { claudeCodeOnly, companyUsageText, ownAiOff, pausedMessage, planAiOnly, useCompanyAi, useAiAccess, useAiConfig, workspaceAiReady, workspaceBuildsLeft } from './useAiConfig';
+import { CompanyLimits } from './UsageLimits';
+import { claudeCodeOnly, ownAiOff, pausedMessage, planAiOnly, useCompanyAi, useAiAccess, useAiConfig, workspaceAiReady, workspaceBuildsLeft } from './useAiConfig';
 
 const PROVIDERS: { key: 'anthropic' | 'aiGateway' | 'openai' | 'google' | 'groq' | 'morph'; label: string; env: string }[] = [
   { key: 'anthropic', label: 'Anthropic', env: 'ANTHROPIC_API_KEY' },
@@ -81,7 +82,7 @@ export default function AiPanel({ model, onModelChange }: { model: string; onMod
             <div className="text-[15px] font-semibold">
               Your tokens <InfoTip about="Tokens">AI is measured in tokens: small pieces of the text it reads and writes. Small changes use few, building a whole new page uses more.</InfoTip>
             </div>
-            <p className="mt-4 text-[13px] text-[var(--lm-ink-2)]">{companyUsageText(company) || 'Loading…'}</p>
+            <div className="mt-14">{company ? <CompanyLimits company={company} /> : <p className="text-[13px] text-[var(--lm-ink-2)]">Loading…</p>}</div>
             <div className={`mt-14 flex flex-wrap gap-8 ${access?.plan ? '' : 'hidden'}`}>
               <button type="button" className="lm-btn lm-btn-dark" onClick={() => openPlanPopup('tokens')}>Add tokens</button>
               <a href="/billing" className="lm-btn lm-btn-outline">Plan and billing</a>

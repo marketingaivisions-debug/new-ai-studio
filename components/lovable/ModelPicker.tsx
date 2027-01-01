@@ -10,9 +10,10 @@ import { apiModelShortName, parseApiModelId } from '@/lib/ai/api-providers';
 import { useStoredAnthropicKey, useStoredProviderKeys } from './ApiKeySettings';
 import { isFreeModel, FREE_MODEL_ID, FREE_MODEL_NAME } from '@/lib/ai/free-ai';
 import { isCompanyModel, COMPANY_AI_BY, COMPANY_AI_NAME, COMPANY_AI_PRO_NAME, COMPANY_MODEL_ID, COMPANY_PRO_MODEL_ID } from '@/lib/ai/company-ai';
+import { CompanyLimits } from './UsageLimits';
 import { openPlanPopup } from '@/lib/billing-client';
 import { brandedStudioName } from '@/lib/ai/brand';
-import { buildsWithWorkspaceKey, claudeCodeOnly, companyUsageText, freeUsageText, ownAiOff, planAiOnly, planAllows, useCompanyAi, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
+import { buildsWithWorkspaceKey, claudeCodeOnly, freeUsageText, ownAiOff, planAiOnly, planAllows, useCompanyAi, useFreeAi, modelAllowed, useAiAccess, useApiModels, workspaceAiReady, workspaceBuildsLeft, workspaceUsageText, type ApiModelGroup } from './useAiConfig';
 
 /** How the model is paid for: the person's own plan, an API key, or another provider */
 type Tab = 'claude-code' | 'free' | 'anthropic' | 'other';
@@ -102,7 +103,7 @@ export default function ModelPicker({
         ? {
             ...t,
             label: planName ? brand.shortName : t.label,
-            note: companyUsageText(company),
+            note: '',
           }
         : { ...t, note: freeUsageText(free) }
       : t.key === 'anthropic' && workspace
@@ -121,6 +122,7 @@ export default function ModelPicker({
   const showTabs = tabs.length > 1;
   const activeTab: Tab = tabs.some((t) => t.key === tab) ? tab : (tabs[0]?.key ?? 'claude-code');
   const activeInfo = tabs.find((t) => t.key === activeTab);
+  const limitsShown = activeTab === 'free' && companyOpen;
   // More providers' models (set up on the server), loaded when the menu opens for someone who may use them
   const api = useApiModels(open && tabs.some((t) => t.key === 'other'));
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -140,7 +142,7 @@ export default function ModelPicker({
       const dir = preferred >= 360 || preferred >= other ? direction : direction === 'up' ? 'down' : 'up';
       const space = dir === 'up' ? above : below;
       // Room left for the list after the tabs, the note and the padding
-      const chrome = showTabs ? 96 : 56;
+      const chrome = (showTabs ? 96 : 56) + (limitsShown ? 120 : 0);
       // On a phone the menu (300px, or the screen minus a margin) can be wider than the room beside
       // its button: slide it back by however much would run past the edge
       const screen = document.documentElement.clientWidth;
@@ -155,7 +157,7 @@ export default function ModelPicker({
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
-  }, [open, direction, showTabs, align]);
+  }, [open, direction, showTabs, align, limitsShown]);
 
   // Each time it opens: start on the current model's tab, with its version in view
   useEffect(() => {
@@ -407,7 +409,7 @@ export default function ModelPicker({
           </div>
 
           <div className="mt-4 px-10 pt-6 pb-2 border-t border-[var(--lm-line)] text-[11px] leading-[16px] text-[var(--lm-ink-3)]">
-            {activeInfo?.note}
+            {limitsShown && company ? <div className="py-4"><CompanyLimits company={company} /></div> : activeInfo?.note}
             {includedOnly && !ownAiOff(access) && (
               <button type="button" className="block mt-2 mb-2 font-medium text-[var(--lm-ink)] underline underline-offset-2" onClick={() => (setOpen(false), openPlanPopup('upgrade'))}>
                 Upgrade to Pro to use your own AI

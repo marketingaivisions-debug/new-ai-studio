@@ -280,14 +280,22 @@ export function companyUsageText(c: CompanyAiStatus | null): string {
   const parts: string[] = [];
   if (c.windowTokens != null) parts.push(`${formatTokens(Math.max(0, c.windowTokens - c.usedWindow))} of ${formatTokens(c.windowTokens)} tokens left today`);
   if (c.monthlyTokens != null) parts.push(`${formatTokens(Math.max(0, c.monthlyTokens - c.usedMonth))} of ${formatTokens(c.monthlyTokens)} left this month`);
-  if (c.extraTokens > 0) parts.push(`${formatTokens(c.extraTokens)} extra tokens`);
+  const extras = companyExtrasText(c);
+  if (extras) parts.push(extras.replace(/\.$/, ''));
+  return parts.length ? parts.join(' · ') + '.' : 'No token limit.';
+}
+
+/** What comes beside the limits: extra tokens, pay-per-use, and why it is paused */
+export function companyExtrasText(c: CompanyAiStatus): string {
+  const parts: string[] = [];
+  if (c.extraTokens > 0) parts.push(`${formatTokens(c.extraTokens)} extra tokens, used after your limits`);
   if (c.blocked === 'budget') parts.push('Paused until the 1st: your company reached its monthly spending limit');
   else if (c.blocked && !c.paygAllowed) parts.push('The tokens your company shares are used up for now');
   if (c.paygAllowed && c.paygPricePerMillion > 0) {
-    parts.push(`Pay-per-use on: ${c.paygPricePerMillion.toFixed(2)} per million extra tokens`);
+    parts.push(`Pay-per-use on: $${c.paygPricePerMillion.toFixed(2)} per million extra tokens`);
   }
-  if (c.owed > 0) parts.push(`${c.owed.toFixed(2)} owed for pay-per-use${c.paygCapUsd != null ? ` (limit ${c.paygCapUsd.toFixed(2)})` : ''}`);
-  return parts.length ? parts.join(' · ') + '.' : 'No token limit.';
+  if (c.owed > 0) parts.push(`$${c.owed.toFixed(2)} owed for pay-per-use${c.paygCapUsd != null ? ` (limit $${c.paygCapUsd.toFixed(2)})` : ''}`);
+  return parts.length ? parts.join(' · ') + '.' : '';
 }
 
 /** "7 of 10 free builds left today", or that there's no limit */

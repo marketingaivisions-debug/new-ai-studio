@@ -7,6 +7,7 @@ import { ArrowLeft, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import Logo from "@/components/lovable/Logo";
 import AccountMenu from "@/components/lovable/AccountMenu";
+import { LimitBars } from "@/components/lovable/UsageLimits";
 import { BuyTokens, cannotPay, PeriodPicker, PlanCard, usePay } from "@/components/lovable/billing/parts";
 import { ErrorNote, Field, InfoNote, TextInput } from "@/components/auth/AuthUI";
 import { formatTokens } from "@/lib/ai/company-ai";
@@ -116,23 +117,6 @@ function Billing({ mine }: { mine: MyPlan }) {
   );
 }
 
-function Bar({ label, used, limit }: { label: string; used: number; limit: number | null }) {
-  const part = limit ? Math.min(100, (used / limit) * 100) : 0;
-  return (
-    <div>
-      <div className="flex justify-between gap-12 text-[13px]">
-        <span className="text-[var(--lm-ink-2)]">{label}</span>
-        <span className="font-medium tabular-nums">{limit ? `${formatTokens(used)} of ${formatTokens(limit)}` : "No limit"}</span>
-      </div>
-      {!!limit && (
-        <div className="mt-6 h-6 rounded-full bg-[var(--lm-chip)] overflow-hidden" role="progressbar" aria-label={label} aria-valuenow={Math.round(part)} aria-valuemin={0} aria-valuemax={100}>
-          <div className={`h-full rounded-full ${part >= 100 ? "bg-[var(--lm-danger-ink)]" : "bg-[var(--lm-brand)]"}`} style={{ width: `${part}%` }} />
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Current({ mine }: { mine: MyPlan }) {
   const [busy, setBusy] = useState(false);
   const plan = mine.plan!;
@@ -182,9 +166,12 @@ function Current({ mine }: { mine: MyPlan }) {
         )}
       </div>
       {plan.state !== "none" && plan.state !== "ended" && (
-        <div className="mt-18 grid gap-16 sm:grid-cols-2">
-          <Bar label={`This month, until ${day(mine.usage.month_ends)}`} used={mine.usage.used_month} limit={mine.usage.monthly_tokens} />
-          <Bar label={mine.usage.window_tokens ? "Today, until midnight (India time)" : "Today"} used={mine.usage.used_window} limit={mine.usage.window_tokens} />
+        <div className="mt-18">
+          <LimitBars
+            className="grid gap-16 sm:grid-cols-2"
+            usage={{ windowTokens: mine.usage.window_tokens, monthlyTokens: mine.usage.monthly_tokens, usedWindow: mine.usage.used_window, usedMonth: mine.usage.used_month, monthEnds: mine.usage.month_ends }}
+          />
+          {!mine.usage.window_tokens && <p className="mt-10 text-[12px] text-[var(--lm-ink-3)]">Your plan has no daily limit.</p>}
         </div>
       )}
     </section>
