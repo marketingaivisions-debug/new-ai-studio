@@ -302,6 +302,30 @@ export function answerWithoutCode(answer: string, request: string): string {
   return /<explanation>/.test(answer) && !claims.test(said) ? said : '';
 }
 
+/** What Tailwind already has among the classes written as one plain word */
+const PLAIN_CLASSES = new Set(
+  'flex grid block inline hidden contents table relative absolute fixed sticky static visible invisible collapse isolate truncate uppercase lowercase capitalize italic underline overline antialiased border rounded shadow outline ring blur filter transition transform resize grow shrink group peer container prose ordinal'.split(' '),
+);
+
+/** Classes the app uses that only its own style sheet can give a meaning, such as "serif" or "animate-slide-in" */
+export function ownClasses(files: Files): string[] {
+  const found = new Set<string>();
+  for (const [path, code] of Object.entries(files)) {
+    if (!/\.[jt]sx$/.test(path)) continue;
+    for (const m of code.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g))
+      for (const c of (m[1] ?? m[2]).replace(/\$\{[^}]*\}/g, ' ').split(/\s+/)) {
+        if (/^animate-(?!spin$|ping$|pulse$|bounce$|none$)[a-z-]+$/.test(c) || /^font-(display|heading|body|brand|title)$/.test(c) || (/^[a-z]{3,}$/.test(c) && !PLAIN_CLASSES.has(c))) found.add(c);
+      }
+  }
+  return [...found].slice(0, 20);
+}
+
+/** What the repair is asked for when a file of a new app was started and never finished */
+export function cutProblem(path: string, files: Files): string {
+  const classes = path.endsWith('.css') ? ownClasses(files) : [];
+  return `the file ${path} was cut off and is not in the app: write it in full as <file path="${path}">${path.endsWith('.css') ? `, starting with the three @tailwind lines, with the fonts index.html loads${classes.length ? ` and these classes the app uses: ${classes.join(', ')}` : ''}` : ''}`;
+}
+
 /** What the reply says when something could not be put right */
 export function stillMissing(problems: string[]): string {
   if (!problems.length) return '';

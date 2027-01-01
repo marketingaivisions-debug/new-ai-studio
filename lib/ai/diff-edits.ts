@@ -72,6 +72,14 @@ export function replaceIn(code: string, search: string, replace: string, all = f
  * Leaves out a file or edit that was started and never finished: at the end of an answer that was cut off, or before
  * the same block starts again. `cut` lists the files that are missing because of it.
  */
+/** A style sheet that is whole except for its closing tag: the next file starts right after its last rule */
+function wholeStyles(block: string): string {
+  const body = block.replace(/\s*<\/?[a-z]*>?\s*$/i, '').trimEnd();
+  const css = body.slice(body.indexOf('>') + 1);
+  const open = css.split('{').length;
+  return open > 1 && open === css.split('}').length && /[};]$/.test(css) ? `${body}\n</file>\n\n` : '';
+}
+
 export function withoutUnfinished(text: string): { text: string; cut: string[] } {
   const starts = [...text.matchAll(/<(file|edit) path="([^"]+)"[^>]*>/g)];
   let out = '';
@@ -83,7 +91,9 @@ export function withoutUnfinished(text: string): { text: string; cut: string[] }
     if (text.slice(m.index!, next).includes(`</${m[1]}>`)) return;
     out += text.slice(from, m.index!);
     from = next;
-    cut.add(m[2]);
+    const styles = m[1] === 'file' && m[2].endsWith('.css') && starts[i + 1] && starts[i + 1][2] !== m[2] ? wholeStyles(text.slice(m.index!, next)) : '';
+    if (styles) out += styles;
+    else cut.add(m[2]);
   });
   out += text.slice(from);
   for (const m of out.matchAll(/<(?:file|edit) path="([^"]+)"/g)) cut.delete(m[1]);

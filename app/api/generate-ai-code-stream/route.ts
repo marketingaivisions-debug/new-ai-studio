@@ -21,7 +21,7 @@ import { apiChatModel, apiEnvForRequest } from '@/lib/ai/api-provider-server';
 import { isApiModelId } from '@/lib/ai/api-providers';
 import { isFreeModel } from '@/lib/ai/free-ai';
 import { hideProviderNames } from '@/lib/ai/brand';
-import { answerWithoutCode, checkInput, CHECK_SYSTEM, filesIn, missingFiles, mustHaves, needsCheck, OPEN_FIRST, readCheck, repairFiles, repairInput, stillMissing, unusedParts, wholeRequest, withFiles, wroteNothing, WRITE_IT } from '@/lib/ai/requirements';
+import { answerWithoutCode, checkInput, cutProblem, CHECK_SYSTEM, filesIn, missingFiles, mustHaves, needsCheck, OPEN_FIRST, readCheck, repairFiles, repairInput, stillMissing, unusedParts, wholeRequest, withFiles, wroteNothing, WRITE_IT } from '@/lib/ai/requirements';
 import { isCopyRequest, newAppSystem } from '@/lib/ai/new-app';
 import { cleanBrief, DESIGN_QUALITY_RULES, POLISH_EDIT_SYSTEM, POLISH_SYSTEM, polishEditInput, shouldPolish, withBrief } from '@/lib/ai/prompt-polish';
 import { freeChatModel } from '@/lib/ai/free-ai-server';
@@ -1387,7 +1387,9 @@ Write every file the change needs, each one complete.`
           const absent = checks ? await check(isEdit ? written : app) : [];
           const gaps = parts(app);
           const loose = unusedParts(app, Object.keys(written).filter((p) => !(p in before)));
-          const problems = [...gaps.slice(0, 12).map(partProblem), ...loose.slice(0, 6).map((p) => `the new file ${p} is not used anywhere: import it where it belongs, so it shows and can be reached`), ...(await codeMistakes(written)), ...absent];
+          // Started and never finished, and no other file needs it by name: the style sheet, for example
+          const lost = isEdit ? [] : missed.filter((p) => !(projectPath(p) in app) && !gaps.some((g) => projectPath(p).startsWith(g)));
+          const problems = [...lost.slice(0, 4).map((p) => cutProblem(p, app)), ...gaps.slice(0, 12).map(partProblem), ...loose.slice(0, 6).map((p) => `the new file ${p} is not used anywhere: import it where it belongs, so it shows and can be reached`), ...(await codeMistakes(written)), ...absent];
           if (problems.length) {
             console.log('[generate-ai-code-stream] Still missing:', problems);
             await sendProgress({ type: 'status', message: 'Adding what was still missing...', step: 'repair' });
@@ -1412,7 +1414,7 @@ Write every file the change needs, each one complete.`
             }
             // Said only when it is still so
             const left = parts(after);
-            missed = missed.filter((p) => project || left.some((g) => projectPath(p).startsWith(g)));
+            missed = missed.filter((p) => project || !(projectPath(p) in after));
             unfinished = [...left.map((p) => `the ${p.split('/').pop()} part`), ...(await codeMistakes(written)).map((m) => `a mistake in ${m.split(' ')[0].split('/').pop()}`), ...(absent.length ? (after === app ? absent : await check(isEdit ? written : after)) : [])];
           }
         }

@@ -133,4 +133,14 @@ assert.equal(noCode('<explanation>You are welcome!</explanation>', 'thank you'),
 assert.equal(noCode('Your site has 12 sections.', 'how many sections does it have?'), 'Your site has 12 sections.');
 assert.ok(t.colourMap({ 'public/favicon.svg': '<svg><rect fill="#4F46E5"/></svg>' }).includes('public/favicon.svg: '), 'the tab icon gets the new colour too');
 
+// ---------- what the live test of 2027-01-01 showed: the style sheet was dropped, and with it the fonts
+const css = '@tailwind base;\n.serif {\n  font-family: serif;\n}';
+for (const end of ['', '\n</style>', '\n</css>']) {
+  const whole = t.withoutUnfinished('<file path="src/index.css">\n' + css + end + '\n<file path="src/App.jsx">\na\n</file>');
+  assert.deepEqual([t.filesIn(whole.text)['src/index.css'], t.filesIn(whole.text)['src/App.jsx'], whole.cut], [css, 'a', []], end);
+}
+assert.deepEqual(t.withoutUnfinished('<file path="src/index.css">\n.a {\n  color:\n<file path="src/App.jsx">\na\n</file>').cut, ['src/index.css']);
+assert.deepEqual(t.ownClasses({ 'src/A.jsx': '<h1 className="serif flex text-xl animate-slide-in animate-spin"><p className={`reveal ${x ? "b" : "c"} font-display hover:underline`} /></h1>' }), ['serif', 'animate-slide-in', 'reveal', 'font-display']);
+assert.ok(t.cutProblem('src/index.css', { 'src/A.jsx': '<h1 className="serif">' }).includes('classes the app uses: serif'));
+
 console.log('prompt accuracy: ok');

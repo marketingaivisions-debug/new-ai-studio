@@ -52,7 +52,7 @@ CODE
 - Tailwind classes for the styling. Exact colours as bg-[#0b0b0b] or text-[#d4af37], or the Tailwind colour that matches. Not bg-background, bg-primary or text-foreground: they are not set up here.
 - src/index.css is the only CSS file. Fonts, colour variables and keyframes may go in there.
 - Packages you import are installed for you: lucide-react for icons, recharts for charts. lucide-react has no company logos such as Facebook, Instagram, X or LinkedIn: write their names. Use react-router-dom only when they ask for separate pages. Do not draw icons or pictures as SVG code unless asked.
-- Real state for what should react: carts, filters, tabs, forms and menus do what they say.
+- Real state for what should react: carts, filters, tabs, forms and menus do what they say. What the texts promise is also in the sums: with "free shipping over 200", the total above 200 has no shipping in it.
 - Responsive from 360px phones up. No emojis in the app.
 - Straight quotes only. A text with an apostrophe goes in double quotes. Curly braces in shown text go in a string, like {'{'}.
 - Never write tailwind.config.js, vite.config.js or package.json; they are set up already.${copying ? COPY_RULES : ''}`;
